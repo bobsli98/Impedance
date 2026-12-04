@@ -15,6 +15,8 @@ export interface ChartOptions {
   yFormat: (v: number) => string;
   marker?: number;
   hline?: { y: number; label: string };
+  /** short name of the x quantity, used to annotate target crossings */
+  xName?: string;
 }
 
 function niceTicks(lo: number, hi: number, n = 6): number[] {
@@ -38,7 +40,7 @@ export class LineChart {
   private hoverX: number | null = null;
   private w = 600;
   private h = 260;
-  private pad = { l: 58, r: 52, t: 30, b: 38 };
+  private pad = { l: 58, r: 52, t: 26, b: 34 };
   onPick: (x: number) => void = () => {};
 
   constructor() {
@@ -134,7 +136,12 @@ export class LineChart {
     if (!b) {
       ctx.fillStyle = text;
       ctx.textAlign = 'center';
-      ctx.fillText('Noch keine Daten – Sweep starten', w / 2, h / 2);
+      ctx.font = '12px var(--font-ui, system-ui)';
+      ctx.fillText('Noch keine Daten – Sweep starten', w / 2, h / 2 - 8);
+      ctx.font = '11px var(--font-ui, system-ui)';
+      ctx.globalAlpha = 0.6;
+      ctx.fillText('Durchgezogen: Feldlöser · gestrichelt: Formel · Klick ins Diagramm übernimmt den Wert', w / 2, h / 2 + 12);
+      ctx.globalAlpha = 1;
       ctx.textAlign = 'left';
       return;
     }
@@ -195,6 +202,27 @@ export class LineChart {
       ctx.setLineDash([]);
       ctx.fillStyle = 'rgba(120,220,140,0.9)';
       ctx.fillText(this.opts.hline.label, pad.l + 6, y - 5);
+      // where the (solver) curve crosses the target
+      const pts = this.series[0]?.points ?? [];
+      const ty = this.opts.hline.y;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], c = pts[i];
+        if ((a.y - ty) * (c.y - ty) > 0 || a.y === c.y) continue;
+        const xc = a.x + ((ty - a.y) / (c.y - a.y)) * (c.x - a.x);
+        const px = X(xc);
+        ctx.fillStyle = 'rgba(120,220,140,1)';
+        ctx.beginPath();
+        ctx.arc(px, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        const lbl = `${this.opts.xName ? this.opts.xName + ' = ' : ''}${this.opts.xFormat(xc)}`;
+        const tw = ctx.measureText(lbl).width;
+        const lx = Math.min(Math.max(px - tw / 2, pad.l + 2), w - pad.r - tw - 2);
+        const ly = y + 16;
+        ctx.fillStyle = 'rgba(10,14,20,0.85)';
+        ctx.fillRect(lx - 4, ly - 11, tw + 8, 15);
+        ctx.fillStyle = 'rgba(140,235,160,1)';
+        ctx.fillText(lbl, lx, ly);
+      }
     } else if (this.opts.hline) {
       // off-scale target: small hint at the edge it lies beyond
       const above = this.opts.hline.y > b.y[1];

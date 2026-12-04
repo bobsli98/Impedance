@@ -164,7 +164,7 @@ const setBottomHeight = (h: number) => {
   bottom.root.classList.toggle('collapsed', clamped <= 46);
   localStorage.setItem('impedance-bottom-h', String(clamped));
 };
-setBottomHeight(Number(localStorage.getItem('impedance-bottom-h')) || 310);
+setBottomHeight(Number(localStorage.getItem('impedance-bottom-h')) || 330);
 splitter.addEventListener('pointerdown', (e) => {
   splitter.setPointerCapture(e.pointerId);
   const y0 = e.clientY, h0 = bottom.root.getBoundingClientRect().height;
@@ -176,7 +176,7 @@ splitter.addEventListener('pointerdown', (e) => {
   splitter.addEventListener('pointermove', move);
   splitter.addEventListener('pointerup', up);
 });
-let lastOpenH = 310;
+let lastOpenH = 330;
 splitter.addEventListener('dblclick', () => {
   const h = bottom.root.getBoundingClientRect().height;
   if (h > 46) {

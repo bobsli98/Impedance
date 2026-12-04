@@ -104,7 +104,6 @@ export class BottomPanel {
         this.sweepStatus,
       ]),
       this.chart.root,
-      el('div', { class: 'muted small hint' }, ['Klick in das Diagramm übernimmt den Parameterwert. Durchgezogen: Feldlöser, gestrichelt: Formel.']),
     ]);
   }
 
@@ -214,6 +213,7 @@ export class BottomPanel {
         yLabel: q === 'eeff' ? 'εeff' : `${Q_LABEL[q]} [Ω]`,
         xFormat: (v) => fmt(v, 4),
         yFormat: (v) => fmt(v, 4),
+        xName: def.symbol(p),
         marker: conv(s.params[key]),
         hline: tgt !== undefined && s.ui.targetOn ? { y: tgt, label: `Ziel ${fmt(tgt, 4)} Ω` } : undefined,
       },
