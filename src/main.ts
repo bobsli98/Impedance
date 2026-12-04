@@ -1,0 +1,326 @@
+import './styles.css';
+import { Store, PRECISION_LEVELS, type ViewMode, type Colormap, type Precision } from './app/store';
+import { LiveSolver, BatchRunner } from './app/solverClient';
+import { ControlsPanel } from './ui/controls';
+import { ResultsPanel } from './ui/results';
+import { CrossSectionView } from './ui/view';
+import { BottomPanel } from './ui/bottom';
+import { el, icon, segmented, toggle, toast, download } from './ui/dom';
+import { DEFAULT_PARAMS } from './app/defaults';
+import { TOPOLOGY_LABEL } from './app/paramDefs';
+import { isDiff } from './core/structure';
+import { fmt, type LengthUnit } from './app/units';
+import type { ComputeResult } from './core/compute';
+
+const store = new Store();
+const targetBatch = new BatchRunner();
+
+const view = new CrossSectionView(store);
+const controls = new ControlsPanel(store);
+const results = new ResultsPanel(store, targetBatch);
+const bottom = new BottomPanel(store);
+let lastResult: ComputeResult | null = null;
+
+const solver = new LiveSolver(
+  (u) => {
+    if (u.error) {
+      results.setError(u.error);
+      view.setStatus(`<span class="err">⚠ ${u.error}</span>`);
+      return;
+    }
+    if (!u.result) return;
+    lastResult = u.result;
+    results.setResult(u.result, u.params, u.stage);
+    if (u.result.field) view.setField(u.result.field, u.params);
+  },
+  () => ({ live: [1, 2], final: PRECISION_LEVELS[store.ui.precision] }),
+  () => store.interacting,
+);
+solver.busyChanged = (busy, stage) => {
+  results.setBusy(busy, stage);
+  document.body.classList.toggle('solving', busy);
+};
+
+controls.onHighlight = (d) => view.setHighlight(d);
+controls.onRelease = () => solver.refine(store.params);
+view.onDragEnd = () => solver.refine(store.params);
+
+// ------------------------------------------------------------------ header
+const unitSeg = segmented<LengthUnit>(
+  [
+    { value: 'mm', label: 'mm' },
+    { value: 'um', label: 'µm' },
+    { value: 'mil', label: 'mil' },
+  ],
+  () => store.ui.unit,
+  (v) => store.setUI({ unit: v }),
+);
+const precSeg = segmented<Precision>(
+  [
+    { value: 'standard', label: 'Standard', title: 'Netzstufen 3+4, ca. 0,01 %' },
+    { value: 'high', label: 'Hoch', title: 'Netzstufen 4+5, ca. 0,005 %' },
+    { value: 'max', label: 'Maximal', title: 'Netzstufen 5+6, ca. 0,001 %' },
+  ],
+  () => store.ui.precision,
+  (v) => {
+    store.setUI({ precision: v });
+    solver.refine(store.params);
+  },
+);
+
+const exportMenu = el('div', { class: 'menu hidden' }, [
+  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
+  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter laden (JSON)']),
+  el('button', { type: 'button', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image'), 'Querschnitt als PNG']),
+  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
+  el('button', {
+    type: 'button',
+    onclick: () => {
+      if (confirm('Alle Parameter auf Standardwerte zurücksetzen?')) store.setParams({ ...DEFAULT_PARAMS });
+    },
+  }, [icon('reset'), 'Zurücksetzen']),
+]);
+const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), 'Export']);
+exportBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  exportMenu.classList.toggle('hidden');
+});
+document.addEventListener('click', () => exportMenu.classList.add('hidden'));
+
+const header = el('header', { class: 'app-header' }, [
+  el('div', { class: 'brand' }, [
+    el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 24h26" class="g"/><path d="M10 20l2-7h8l2 7z" class="c"/><path d="M4 9c4 0 4-4 8-4s4 4 8 4 4-4 8-4" class="w"/></svg>` }),
+    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['2D-Feldlöser für Leiterbahnen'])]),
+  ]),
+  el('div', { class: 'header-tools' }, [
+    el('button', { type: 'button', class: 'btn icon-only', title: 'Rückgängig (Strg+Z)', onclick: () => store.undo() }, [icon('undo')]),
+    el('button', { type: 'button', class: 'btn icon-only', title: 'Wiederholen (Strg+Y)', onclick: () => store.redo() }, [icon('redo')]),
+    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
+    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
+    el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern kopieren', onclick: () => share() }, [icon('share'), 'Teilen']),
+    el('div', { class: 'menu-wrap' }, [exportBtn, exportMenu]),
+  ]),
+]);
+
+// ------------------------------------------------------------------ view toolbar
+const viewSeg = segmented<ViewMode>(
+  [
+    { value: 'geometry', label: 'Geometrie' },
+    { value: 'emag', label: '|E|', title: 'Elektrische Feldstärke' },
+    { value: 'potential', label: 'Potential' },
+    { value: 'energy', label: 'Energie', title: 'Elektrische Energiedichte εr|E|²' },
+  ],
+  () => store.ui.view,
+  (v) => store.setUI({ view: v }),
+);
+const modeSel = el('select', { class: 'mode-select', title: 'Anregung' }) as HTMLSelectElement;
+modeSel.addEventListener('change', () => store.setUI({ mode: Number(modeSel.value) }));
+const cmapSel = el('select', { title: 'Farbskala' }) as HTMLSelectElement;
+for (const c of ['inferno', 'magma', 'plasma', 'viridis', 'turbo'] as Colormap[]) cmapSel.append(el('option', { value: c }, [c]));
+cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value as Colormap }));
+const tLines = toggle('Feldlinien', () => store.ui.showLines, (v) => store.setUI({ showLines: v }));
+const tAnim = toggle('Animation', () => store.ui.animate, (v) => store.setUI({ animate: v }));
+const tCont = toggle('Äquipotential', () => store.ui.showContours, (v) => store.setUI({ showContours: v }));
+const tMesh = toggle('Netz', () => store.ui.showMesh, (v) => store.setUI({ showMesh: v }));
+const tDims = toggle('Maße', () => store.ui.showDims, (v) => store.setUI({ showDims: v }));
+const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), 'Logarithmische Farbskala');
+const densSel = el('select', { title: 'Feldliniendichte' }) as HTMLSelectElement;
+for (const [l, v] of [['dünn', 0.6], ['normal', 1], ['dicht', 1.7], ['sehr dicht', 2.6]] as [string, number][]) densSel.append(el('option', { value: String(v) }, [l]));
+densSel.addEventListener('change', () => store.setUI({ lineDensity: Number(densSel.value) }));
+const fitBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Einpassen (Doppelklick)', onclick: () => view.fit() }, [icon('fit')]);
+const pngBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Als PNG speichern', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image')]);
+const viewTitle = el('div', { class: 'view-title' });
+const dispPanel = el('div', { class: 'menu disp hidden' }, [
+  el('div', { class: 'disp-row' }, [el('span', {}, ['Farbskala']), cmapSel]),
+  el('div', { class: 'disp-row' }, [el('span', {}, ['Feldliniendichte']), densSel]),
+  tLog.root,
+  tAnim.root,
+  tMesh.root,
+  tDims.root,
+]);
+dispPanel.addEventListener('click', (e) => e.stopPropagation());
+const dispBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Darstellungsoptionen' }, [icon('sliders'), 'Darstellung']);
+dispBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  dispPanel.classList.toggle('hidden');
+});
+document.addEventListener('click', () => dispPanel.classList.add('hidden'));
+const viewToolbar = el('div', { class: 'view-toolbar' }, [
+  viewSeg.root,
+  modeSel,
+  el('div', { class: 'tb-group' }, [tLines.root, tCont.root]),
+  el('div', { class: 'tb-spacer' }),
+  el('div', { class: 'menu-wrap' }, [dispBtn, dispPanel]),
+  fitBtn,
+  pngBtn,
+]);
+view.root.append(viewTitle);
+
+// ------------------------------------------------------------------ layout
+const splitter = el('div', { class: 'splitter', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
+const setBottomHeight = (h: number) => {
+  const clamped = Math.max(44, Math.min(window.innerHeight * 0.7, h));
+  bottom.root.style.height = clamped + 'px';
+  bottom.root.classList.toggle('collapsed', clamped <= 46);
+  localStorage.setItem('impedance-bottom-h', String(clamped));
+};
+setBottomHeight(Number(localStorage.getItem('impedance-bottom-h')) || 310);
+splitter.addEventListener('pointerdown', (e) => {
+  splitter.setPointerCapture(e.pointerId);
+  const y0 = e.clientY, h0 = bottom.root.getBoundingClientRect().height;
+  const move = (ev: PointerEvent) => setBottomHeight(h0 - (ev.clientY - y0));
+  const up = () => {
+    splitter.removeEventListener('pointermove', move);
+    splitter.removeEventListener('pointerup', up);
+  };
+  splitter.addEventListener('pointermove', move);
+  splitter.addEventListener('pointerup', up);
+});
+let lastOpenH = 310;
+splitter.addEventListener('dblclick', () => {
+  const h = bottom.root.getBoundingClientRect().height;
+  if (h > 46) {
+    lastOpenH = h;
+    setBottomHeight(44);
+  } else setBottomHeight(lastOpenH);
+});
+const center = el('main', { class: 'center' }, [
+  el('div', { class: 'view-card' }, [viewToolbar, view.root]),
+  splitter,
+  bottom.root,
+]);
+const app = el('div', { class: 'app' }, [
+  header,
+  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
+]);
+document.getElementById('app')!.replaceWith(app);
+
+// ------------------------------------------------------------------ syncing
+function syncToolbar(): void {
+  const ui = store.ui;
+  viewSeg.sync();
+  unitSeg.sync();
+  precSeg.sync();
+  [tLines, tAnim, tCont, tMesh, tDims, tLog].forEach((t) => t.sync());
+  cmapSel.value = ui.colormap;
+  densSel.value = String(ui.lineDensity);
+  const fieldView = ui.view !== 'geometry';
+  viewToolbar.classList.toggle('geometry', !fieldView);
+  const diff = isDiff(store.params);
+  modeSel.style.display = diff && fieldView ? '' : 'none';
+  const names = ['Differenziell (odd)', 'Gleichtakt (even)', 'Nur Leiter 1'];
+  if (modeSel.options.length !== names.length) {
+    modeSel.innerHTML = '';
+    names.forEach((n, i) => modeSel.append(el('option', { value: String(i) }, [n])));
+  }
+  modeSel.value = String(diff ? ui.mode : 0);
+  const p = store.params;
+  viewTitle.innerHTML = `<b>${TOPOLOGY_LABEL[p.topology]}</b> · ${diff ? 'differenziell' : 'single-ended'}${
+    p.topology === 'stripline' ? (p.symmetric ? ' · symmetrisch' : ' · asymmetrisch') : ''
+  }${p.topology === 'microstrip' && p.mask ? ' · mit Lötstopplack' : ''}`;
+}
+
+store.subscribe(({ params, ui }) => {
+  if (params) {
+    if (!isDiff(store.params) && store.ui.mode !== 0) store.ui.mode = 0;
+    view.setParams(store.params);
+    controls.sync();
+    results.sync();
+    bottom.sync();
+    syncToolbar();
+    solver.request(store.params);
+  }
+  if (ui) {
+    controls.sync();
+    results.sync();
+    bottom.sync();
+    syncToolbar();
+    view.uiChanged();
+  }
+});
+
+// keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+  const tag = (e.target as HTMLElement).tagName;
+  const inField = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+    if (inField && tag !== 'SELECT' && (e.target as HTMLInputElement).type === 'text') return;
+    e.preventDefault();
+    store.undo();
+  } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
+    if (inField && (e.target as HTMLInputElement).type === 'text') return;
+    e.preventDefault();
+    store.redo();
+  } else if (!inField && e.key === 'f') view.fit();
+});
+
+// ------------------------------------------------------------------ actions
+function share(): void {
+  const url = store.shareURL();
+  navigator.clipboard?.writeText(url).then(
+    () => toast('Link in die Zwischenablage kopiert'),
+    () => prompt('Link kopieren:', url),
+  );
+}
+
+function summaryText(): string {
+  const p = store.params;
+  const r = lastResult?.best;
+  const lines = [`Impedance Studio – ${TOPOLOGY_LABEL[p.topology]} (${isDiff(p) ? 'differenziell' : 'single-ended'})`];
+  if (r) {
+    if (r.nCond === 2) {
+      lines.push(`Zdiff = ${fmt(r.zdiff!, 5)} Ω, Zcm = ${fmt(r.zcomm!, 5)} Ω, Zodd = ${fmt(r.zodd!, 5)} Ω, Zeven = ${fmt(r.zeven!, 5)} Ω`);
+      lines.push(`εeff,odd = ${fmt(r.eeffOdd!, 5)}, εeff,even = ${fmt(r.eeffEven!, 5)}`);
+    } else lines.push(`Z0 = ${fmt(r.z0, 5)} Ω, εeff = ${fmt(r.eeff, 5)}`);
+  }
+  lines.push('Parameter (mm): ' + JSON.stringify(p));
+  lines.push(store.shareURL());
+  return lines.join('\n');
+}
+
+function copySummary(): void {
+  navigator.clipboard?.writeText(summaryText()).then(() => toast('Zusammenfassung kopiert'));
+}
+
+function exportJSON(): void {
+  const r = lastResult;
+  const out = {
+    app: 'Impedance Studio',
+    version: 1,
+    units: 'mm',
+    params: store.params,
+    result: r ? { ...r.best, relErr: r.relErr, levels: r.levels } : null,
+  };
+  download('impedanz.json', JSON.stringify(out, null, 2), 'application/json');
+}
+
+function importJSON(): void {
+  const inp = el('input', { type: 'file', accept: '.json,application/json' }) as HTMLInputElement;
+  inp.addEventListener('change', async () => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    try {
+      store.importJSON(await f.text());
+      toast('Parameter geladen');
+    } catch {
+      toast('Datei konnte nicht gelesen werden', 'err');
+    }
+  });
+  inp.click();
+}
+
+function dataURLtoBlob(url: string): Blob {
+  const [head, b64] = url.split(',');
+  const mime = head.match(/:(.*?);/)![1];
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+// ------------------------------------------------------------------ start
+syncToolbar();
+view.setParams(store.params);
+view.uiChanged();
+results.sync();
+solver.request(store.params);

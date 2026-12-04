@@ -1,0 +1,140 @@
+// Shared types for geometry, solver and UI.
+// All internal lengths are in millimetres.
+
+export type Topology = 'microstrip' | 'embedded' | 'stripline' | 'broadside';
+export type WidthRef = 'base' | 'narrow' | 'mid';
+export type EtchMode = 'none' | 'delta' | 'angle' | 'factor';
+
+export interface Params {
+  topology: Topology;
+  diff: boolean;
+  /** nominal width of trace 1 (at the reference side) */
+  w: number;
+  /** width of trace 2 (differential); used only when !equalWidths */
+  w2: number;
+  equalWidths: boolean;
+  /** edge-to-edge spacing at the reference side (edge-coupled pairs) */
+  s: number;
+  /** copper thickness */
+  t: number;
+  widthRef: WidthRef;
+  etchMode: EtchMode;
+  etchDelta: number; // per side
+  etchAngle: number; // degrees, sidewall angle vs. horizontal
+  etchFactor: number; // T / delta
+  /** microstrip / embedded: put the wide side on top (unusual) */
+  invert: boolean;
+  /** dielectric below the trace(s) */
+  h1: number;
+  er1: number;
+  /** dielectric above the trace(s) */
+  h2: number;
+  er2: number;
+  /** broadside: separation between the traces */
+  hs: number;
+  ers: number;
+  /** broadside: lateral offset between trace centres */
+  offset: number;
+  /** stripline: keep the trace centred */
+  symmetric: boolean;
+  /** stripline: the dielectric the trace was etched on (its base side) */
+  traceOn: 'lower' | 'upper';
+  /** broadside: the core (which carries both traces) lies between them */
+  coreBetween: boolean;
+  /** solder mask (microstrip) */
+  mask: boolean;
+  maskEr: number;
+  c1: number; // over substrate
+  c2: number; // over trace (top and sides)
+  c3: number; // between the traces of a pair
+}
+
+export interface DielectricLayer {
+  y0: number;
+  y1: number;
+  er: number;
+  name: string;
+}
+
+export interface TraceShape {
+  /** centre x */
+  cx: number;
+  /** bottom y */
+  yb: number;
+  /** thickness */
+  t: number;
+  /** width at the bottom face */
+  wb: number;
+  /** width at the top face */
+  wt: number;
+  /** conductor number, 1-based */
+  cond: number;
+}
+
+export interface MaskSpec {
+  er: number;
+  /** substrate surface the mask sits on */
+  y0: number;
+  c1: number;
+  c2: number;
+  c3: number;
+}
+
+export interface Structure {
+  layers: DielectricLayer[];
+  traces: TraceShape[];
+  mask: MaskSpec | null;
+  /** y of the upper reference plane, or null when the structure is open (air above) */
+  topGround: number | null;
+  nCond: number;
+  /** smallest relevant geometric dimension, drives mesh density */
+  minDim: number;
+  /** a characteristic size of the whole structure */
+  extent: number;
+}
+
+export interface MeshQuality {
+  /** refinement level, 1 = coarse/live, 2 = normal, 3 = fine, 4 = very fine */
+  level: number;
+}
+
+export interface SolveResult {
+  nCond: number;
+  /** Maxwell capacitance matrix with dielectrics, F/m (row-major nCond x nCond) */
+  C: number[];
+  /** Maxwell capacitance matrix in vacuum, F/m */
+  C0: number[];
+  /** inductance matrix, H/m */
+  L: number[];
+  // single-ended (or per-line for pairs)
+  z0: number;
+  eeff: number;
+  // differential quantities (nCond === 2)
+  zdiff?: number;
+  zcomm?: number;
+  zodd?: number;
+  zeven?: number;
+  eeffOdd?: number;
+  eeffEven?: number;
+  /** characteristic impedance matrix (nCond===2) */
+  Zc?: number[];
+  nodes: number;
+  iterations: number;
+  ms: number;
+}
+
+export interface FieldData {
+  /** node coordinates [x0,y0,x1,y1,...] in mm */
+  xy: Float32Array;
+  tri: Uint32Array;
+  /** potential per node, one array per mode */
+  phi: Float32Array[];
+  /** |E| per node (V/mm per V excitation), one array per mode */
+  emag: Float32Array[];
+  /** per-element Ex, Ey for each mode (packed ex,ey) */
+  eTri: Float32Array[];
+  /** per-element relative permittivity */
+  erTri: Float32Array;
+  modeNames: string[];
+  bounds: { x0: number; x1: number; y0: number; y1: number };
+}

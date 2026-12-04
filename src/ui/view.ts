@@ -1,0 +1,1052 @@
+import type { FieldData, Params, Structure } from '../core/types';
+import { buildStructure, traceCorners, maskPolygon, trapWidths, width2, isDiff, effH2, etchDelta } from '../core/structure';
+import type { Store, ViewMode } from '../app/store';
+import { fmtLen, UNIT_LABEL, fmt } from '../app/units';
+import { FieldGL } from './fieldGL';
+import { scalarField, contourSegments, SampleGrid, fieldLines, potentialRange, type FieldLine, type ScalarField } from './fieldTools';
+import { cssGradient } from './colormaps';
+import { el } from './dom';
+
+interface Cam {
+  cx: number;
+  cy: number;
+  scale: number; // CSS px per mm
+  w: number;
+  h: number;
+}
+
+interface Handle {
+  id: string;
+  hit: (x: number, y: number) => boolean; // screen coords
+  cursor: string;
+  title: string;
+}
+
+const COPPER = '#d4924f';
+const COPPER_DARK = '#8a5527';
+const COPPER_LIGHT = '#f3c08a';
+
+/** Fill colour for a dielectric depending on its permittivity. */
+function dielectricColor(er: number, alpha = 1): string {
+  // low er: bluish-grey, FR-4 range: olive green, high er: amber
+  const t = Math.min(1, Math.max(0, (er - 1) / 9));
+  const h = 200 - t * 150;
+  const s = 18 + t * 30;
+  const l = 20 + t * 6;
+  return `hsla(${h}, ${s}%, ${l}%, ${alpha})`;
+}
+
+export class CrossSectionView {
+  readonly root: HTMLElement;
+  private gl: FieldGL;
+  private overlay: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private cam: Cam = { cx: 0, cy: 0, scale: 100, w: 800, h: 500 };
+  private autoFit = true;
+  private st: Structure;
+  private field: FieldData | null = null;
+  private fieldKey = '';
+  private stale = false;
+  private scalar: ScalarField | null = null;
+  private contours: Float32Array[] = [];
+  private lines: FieldLine[] = [];
+  private grid: SampleGrid | null = null;
+  private gridDirty = true;
+  private handles: Handle[] = [];
+  private highlight: string | null = null;
+  private hover: { x: number; y: number } | null = null;
+  private legend: HTMLElement;
+  private tooltip: HTMLElement;
+  private status: HTMLElement;
+  private animT = 0;
+  private animRaf = 0;
+  private dpr = 1;
+  private drag: null | { kind: 'pan' | 'handle'; id?: string; sx: number; sy: number; cam: Cam; p0: Params; axis?: 'x' | 'y' } = null;
+  onDragEnd: () => void = () => {};
+
+  constructor(private store: Store) {
+    this.st = buildStructure(store.params);
+    const glCanvas = el('canvas', { class: 'view-gl' }) as HTMLCanvasElement;
+    this.overlay = el('canvas', { class: 'view-overlay' }) as HTMLCanvasElement;
+    this.legend = el('div', { class: 'legend' });
+    this.tooltip = el('div', { class: 'tooltip hidden' });
+    this.status = el('div', { class: 'view-status' });
+    this.root = el('div', { class: 'view' }, [glCanvas, this.overlay, this.legend, this.tooltip, this.status]);
+    this.gl = new FieldGL(glCanvas);
+    this.ctx = this.overlay.getContext('2d')!;
+    new ResizeObserver(() => this.resize()).observe(this.root);
+    this.bindEvents();
+  }
+
+  // ------------------------------------------------------------ public API
+  setParams(p: Params): void {
+    this.st = buildStructure(p);
+    this.stale = this.field !== null && JSON.stringify(p) !== this.fieldKey;
+    if (this.autoFit) this.fit(false);
+    this.render();
+  }
+
+  setField(field: FieldData, params: Params): void {
+    this.field = field;
+    this.fieldKey = JSON.stringify(params);
+    this.stale = JSON.stringify(this.store.params) !== this.fieldKey;
+    const origin: [number, number] = [0, 0];
+    this.gl.setMesh(field.xy, field.tri, origin);
+    if (this.store.ui.mode >= field.modeNames.length) this.store.ui.mode = 0;
+    this.updateScalar();
+    this.render();
+  }
+
+  setHighlight(dim: string | null): void {
+    if (dim === this.highlight) return;
+    this.highlight = dim;
+    this.drawOverlay();
+  }
+
+  setStatus(html: string): void {
+    this.status.innerHTML = html;
+  }
+
+  uiChanged(): void {
+    this.updateScalar();
+    this.render();
+    this.syncAnimation();
+  }
+
+  fit(render = true): void {
+    const b = this.focusBox();
+    const pad = { l: 70, r: 110, t: 50, b: 40 };
+    const w = Math.max(50, this.cam.w - pad.l - pad.r), h = Math.max(50, this.cam.h - pad.t - pad.b);
+    const scale = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0));
+    this.cam.scale = scale;
+    this.cam.cx = (b.x0 + b.x1) / 2 + (pad.r - pad.l) / 2 / scale;
+    if (this.st.topGround === null) {
+      // open structure: put the ground plane near the bottom, extra room goes to the air above
+      this.cam.cy = Math.min(b.y0 + (this.cam.h / 2 - pad.b) / scale, (b.y0 + b.y1) / 2 + (pad.t - pad.b) / 2 / scale + (b.y1 - b.y0) * 0.6);
+    } else this.cam.cy = (b.y0 + b.y1) / 2 + (pad.t - pad.b) / 2 / scale;
+    this.gridDirty = true;
+    if (render) {
+      this.autoFit = true;
+      this.render();
+    }
+  }
+
+  /** composite PNG of field + overlay */
+  exportPNG(): string {
+    const c = document.createElement('canvas');
+    c.width = this.overlay.width;
+    c.height = this.overlay.height;
+    const x = c.getContext('2d')!;
+    x.fillStyle = getComputedStyle(this.root).getPropertyValue('--view-bg') || '#0b0f15';
+    x.fillRect(0, 0, c.width, c.height);
+    if (this.showField()) x.drawImage(this.gl.canvas, 0, 0);
+    x.drawImage(this.overlay, 0, 0);
+    return c.toDataURL('image/png');
+  }
+
+  // ------------------------------------------------------------ geometry helpers
+  private focusBox(): { x0: number; x1: number; y0: number; y1: number } {
+    const st = this.st;
+    let x0 = Infinity, x1 = -Infinity, yTop = 0;
+    for (const tr of st.traces) {
+      x0 = Math.min(x0, tr.cx - Math.max(tr.wb, tr.wt) / 2);
+      x1 = Math.max(x1, tr.cx + Math.max(tr.wb, tr.wt) / 2);
+      yTop = Math.max(yTop, tr.yb + tr.t);
+    }
+    for (const l of st.layers) yTop = Math.max(yTop, l.y1);
+    if (st.mask) yTop = Math.max(yTop, st.mask.y0 + st.mask.c1, ...st.traces.map((t) => t.yb + t.t + st.mask!.c2));
+    const H = st.topGround ?? yTop;
+    const span = x1 - x0;
+    const mx = st.topGround !== null ? Math.max(H * 0.8, span * 0.3, 0.05) : Math.max(H * 1.4, span * 0.35, 0.05);
+    const plane = this.planeThickness();
+    const top = st.topGround !== null ? st.topGround + plane : yTop + Math.max(H * 0.9, span * 0.25);
+    return { x0: x0 - mx, x1: x1 + mx, y0: -plane, y1: top };
+  }
+
+  private planeThickness(): number {
+    const st = this.st;
+    const H = st.topGround ?? Math.max(...st.layers.map((l) => l.y1), 0.1);
+    return Math.max(st.traces[0]?.t ?? 0, H * 0.06);
+  }
+
+  private wx(x: number): number {
+    return (x - this.cam.cx) * this.cam.scale + this.cam.w / 2;
+  }
+  private wy(y: number): number {
+    return this.cam.h / 2 - (y - this.cam.cy) * this.cam.scale;
+  }
+  private sx(px: number): number {
+    return (px - this.cam.w / 2) / this.cam.scale + this.cam.cx;
+  }
+  private sy(py: number): number {
+    return (this.cam.h / 2 - py) / this.cam.scale + this.cam.cy;
+  }
+
+  private showField(): boolean {
+    return this.store.ui.view !== 'geometry' && this.field !== null;
+  }
+
+  private viewRegion() {
+    return { x0: this.sx(0), x1: this.sx(this.cam.w), y0: this.sy(this.cam.h), y1: this.sy(0) };
+  }
+
+  // ------------------------------------------------------------ field preparation
+  private updateScalar(): void {
+    const f = this.field;
+    if (!f) return;
+    const ui = this.store.ui;
+    const mode = Math.min(ui.mode, f.modeNames.length - 1);
+    const fb = this.focusBox();
+    const kind = ui.view === 'potential' ? 'potential' : ui.view === 'energy' ? 'energy' : 'emag';
+    this.scalar = scalarField(f, mode, kind, ui.logScale, fb);
+    this.gl.setValues(this.scalar.values);
+    const pr = potentialRange(f, mode);
+    const levels: number[] = [];
+    const nL = 20;
+    for (let i = 1; i < nL; i++) levels.push(pr[0] + ((pr[1] - pr[0]) * i) / nL);
+    this.contours = ui.showContours || ui.view === 'potential' ? contourSegments(f, f.phi[mode], levels) : [];
+    this.gridDirty = true;
+    this.gl.setColormap(kind === 'potential' && pr[0] < 0 ? 'diverging' : ui.colormap);
+    this.updateLegend();
+  }
+
+  private ensureGrid(): void {
+    if (!this.field || !this.gridDirty) return;
+    const r = this.viewRegion();
+    const cell = 1.5 / this.cam.scale;
+    const mode = Math.min(this.store.ui.mode, this.field.modeNames.length - 1);
+    this.grid = new SampleGrid(this.field, this.st, mode, r, cell);
+    this.lines = this.store.ui.showLines ? fieldLines(this.grid, this.st, this.field, mode, Math.round(36 * this.store.ui.lineDensity)) : [];
+    this.gridDirty = false;
+  }
+
+  private updateLegend(): void {
+    const s = this.scalar;
+    const ui = this.store.ui;
+    if (!s || !this.showField()) {
+      this.legend.classList.add('hidden');
+      return;
+    }
+    this.legend.classList.remove('hidden');
+    const pr = this.field ? potentialRange(this.field, Math.min(ui.mode, this.field.modeNames.length - 1)) : [0, 1];
+    const cmap = ui.view === 'potential' && pr[0] < 0 ? 'diverging' : ui.colormap;
+    const title = ui.view === 'potential' ? 'Potential φ' : ui.view === 'energy' ? 'Energiedichte εr|E|²' : 'Feldstärke |E|';
+    const lo = s.legend[0], hi = s.legend[1];
+    const unit = ui.view === 'potential' ? 'V' : ui.view === 'emag' ? 'V/mm' : 'rel.';
+    const fmtv = (v: number) => (ui.view === 'energy' ? v.toExponential(1) : fmt(v, 3));
+    this.legend.innerHTML = '';
+    this.legend.append(
+      el('div', { class: 'legend-title' }, [title, el('span', { class: 'muted' }, [` · ${unit}${s.log ? ' · log' : ''}`])]),
+      el('div', { class: 'legend-bar', style: `background:${cssGradient(cmap)}` }),
+      el('div', { class: 'legend-ticks' }, [el('span', {}, [fmtv(lo)]), el('span', {}, [fmtv(hi)])]),
+      el('div', { class: 'legend-note muted' }, [ui.view === 'potential' ? 'Anregung 1 V' : 'bei 1 V Anregung']),
+    );
+  }
+
+  // ------------------------------------------------------------ rendering
+  private resize(): void {
+    const r = this.root.getBoundingClientRect();
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.cam.w = Math.max(10, r.width);
+    this.cam.h = Math.max(10, r.height);
+    this.gl.resize(this.cam.w, this.cam.h, this.dpr);
+    this.overlay.width = Math.round(this.cam.w * this.dpr);
+    this.overlay.height = Math.round(this.cam.h * this.dpr);
+    this.overlay.style.width = this.cam.w + 'px';
+    this.overlay.style.height = this.cam.h + 'px';
+    this.gl.canvas.style.width = this.cam.w + 'px';
+    this.gl.canvas.style.height = this.cam.h + 'px';
+    if (this.autoFit) this.fit(false);
+    this.gridDirty = true;
+    this.render();
+  }
+
+  render(): void {
+    const sf = this.showField();
+    this.root.classList.toggle('stale', this.stale && sf);
+    if (sf && this.scalar) {
+      this.gl.draw(this.cam, this.scalar.range, this.store.ui.view === 'potential' ? 0 : 0);
+      this.gl.canvas.style.visibility = 'visible';
+    } else {
+      this.gl.canvas.style.visibility = 'hidden';
+    }
+    this.updateLegend();
+    this.drawOverlay();
+  }
+
+  private drawOverlay(): void {
+    const ctx = this.ctx;
+    const ui = this.store.ui;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.cam.w, this.cam.h);
+    const sf = this.showField();
+    if (sf && !this.stale) this.ensureGrid();
+    this.handles = [];
+
+    this.drawLayers(sf);
+    if (sf && !this.stale) {
+      if (ui.showMesh) this.drawMesh();
+      this.drawContours();
+      if (ui.showLines) this.drawFieldLines();
+    }
+    this.drawPlanes();
+    this.drawMask(sf);
+    this.drawTraces(sf);
+    if (ui.showDims) this.drawDimensions();
+    this.drawHover();
+  }
+
+  private drawLayers(sf: boolean): void {
+    const ctx = this.ctx;
+    const st = this.st;
+    const W = this.cam.w;
+    if (!sf) {
+      // air
+      ctx.fillStyle = '#0d131b';
+      ctx.fillRect(0, 0, W, this.cam.h);
+      for (const l of st.layers) {
+        const y0 = this.wy(l.y0), y1 = this.wy(l.y1);
+        const hl = this.highlight && this.isLayerHighlighted(l);
+        ctx.fillStyle = dielectricColor(l.er, 1);
+        ctx.fillRect(0, y1, W, y0 - y1);
+        // subtle glass-fibre texture
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, y1, W, y0 - y1);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(255,255,255,0.025)';
+        ctx.lineWidth = 1;
+        const step = 7;
+        for (let x = -this.cam.h; x < W; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x, y0);
+          ctx.lineTo(x + (y0 - y1), y1);
+          ctx.stroke();
+        }
+        ctx.restore();
+        if (hl) {
+          ctx.fillStyle = 'rgba(80,200,255,0.12)';
+          ctx.fillRect(0, y1, W, y0 - y1);
+        }
+      }
+    }
+    // interfaces and labels
+    ctx.font = '600 11px var(--font-ui, system-ui)';
+    for (let i = 0; i < st.layers.length; i++) {
+      const l = st.layers[i];
+      const y0 = this.wy(l.y0), y1 = this.wy(l.y1);
+      if (sf) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1;
+        for (const y of [l.y0, l.y1]) {
+          if (y <= 0 || (st.topGround !== null && y >= st.topGround)) continue;
+          ctx.beginPath();
+          ctx.moveTo(0, this.wy(y));
+          ctx.lineTo(W, this.wy(y));
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      // label at the right
+      const midY = (y0 + y1) / 2;
+      if (y0 - y1 > 16) {
+        const txt = `εr ${fmt(l.er, 3)}`;
+        const hl = this.highlight && this.isLayerHighlighted(l);
+        const tw = ctx.measureText(txt).width;
+        const x = W - tw - 18;
+        ctx.fillStyle = hl ? 'rgba(20,120,170,0.85)' : 'rgba(8,12,18,0.6)';
+        roundRect(ctx, x - 7, midY - 10, tw + 14, 20, 6);
+        ctx.fill();
+        ctx.fillStyle = hl ? '#fff' : 'rgba(230,237,243,0.9)';
+        ctx.fillText(txt, x, midY + 4);
+        if (y0 - y1 > 40) {
+          ctx.font = '500 10px var(--font-ui, system-ui)';
+          ctx.fillStyle = 'rgba(200,210,220,0.55)';
+          const nm = l.name;
+          ctx.fillText(nm, W - ctx.measureText(nm).width - 18, midY + 22);
+          ctx.font = '600 11px var(--font-ui, system-ui)';
+        }
+      }
+    }
+    if (st.topGround === null) {
+      const yTop = Math.max(...st.layers.map((l) => l.y1));
+      const y = this.wy(yTop);
+      const txt = 'Luft  εr 1';
+      ctx.fillStyle = 'rgba(200,210,220,0.5)';
+      ctx.font = '500 11px var(--font-ui, system-ui)';
+      ctx.fillText(txt, W - ctx.measureText(txt).width - 18, Math.max(16, y - 40));
+    }
+  }
+
+  private isLayerHighlighted(l: { y0: number; y1: number; er: number; name: string }): boolean {
+    const h = this.highlight;
+    const p = this.store.params;
+    if (!h) return false;
+    if (h === 'er1') return l.y0 === 0;
+    if (h === 'er2') return this.st.layers.indexOf(l as never) === this.st.layers.length - 1 && p.topology !== 'microstrip';
+    if (h === 'ers') return this.st.layers.indexOf(l as never) === 1;
+    return false;
+  }
+
+  private drawPlanes(): void {
+    const ctx = this.ctx;
+    const st = this.st;
+    const pt = this.planeThickness();
+    const draw = (y0: number, y1: number) => {
+      const a = this.wy(y1), b = this.wy(y0);
+      const g = ctx.createLinearGradient(0, a, 0, b);
+      g.addColorStop(0, COPPER_LIGHT);
+      g.addColorStop(0.25, COPPER);
+      g.addColorStop(1, COPPER_DARK);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, a, this.cam.w, b - a);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, a, this.cam.w, b - a);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(80,40,10,0.22)';
+      for (let x = -40; x < this.cam.w + 40; x += 9) {
+        ctx.beginPath();
+        ctx.moveTo(x, b);
+        ctx.lineTo(x + (b - a), a);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    // board material beyond the reference planes
+    const fillBeyond = (yFrom: number, up: boolean) => {
+      const y = this.wy(yFrom);
+      const a = up ? 0 : y, h = up ? y : this.cam.h - y;
+      if (h <= 0) return;
+      ctx.fillStyle = '#0c1117';
+      ctx.fillRect(0, a, this.cam.w, h);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, a, this.cam.w, h);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+      for (let x = -this.cam.h; x < this.cam.w + this.cam.h; x += 12) {
+        ctx.beginPath();
+        ctx.moveTo(x, a + h);
+        ctx.lineTo(x + h, a);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    fillBeyond(-pt, false);
+    if (st.topGround !== null) fillBeyond(st.topGround + pt, true);
+    draw(-pt, 0);
+    if (st.topGround !== null) draw(st.topGround, st.topGround + pt);
+    ctx.font = '600 10px var(--font-ui, system-ui)';
+    ctx.fillStyle = 'rgba(40,20,5,0.75)';
+    const lbl = 'GND';
+    if (this.wy(-pt) - this.wy(0) > 11) ctx.fillText(lbl, 10, (this.wy(0) + this.wy(-pt)) / 2 + 4);
+    if (st.topGround !== null && this.wy(st.topGround) - this.wy(st.topGround + pt) > 11)
+      ctx.fillText(lbl, 10, (this.wy(st.topGround) + this.wy(st.topGround + pt)) / 2 + 4);
+  }
+
+  private drawMask(sf: boolean): void {
+    const st = this.st;
+    if (!st.mask) return;
+    const ctx = this.ctx;
+    const poly = maskPolygon(st, this.sx(-20), this.sx(this.cam.w + 20));
+    if (!poly) return;
+    ctx.beginPath();
+    poly.forEach(([x, y], i) => (i ? ctx.lineTo(this.wx(x), this.wy(y)) : ctx.moveTo(this.wx(x), this.wy(y))));
+    ctx.closePath();
+    const hl = this.highlight && ['mask', 'c1', 'c2', 'c3'].includes(this.highlight);
+    if (!sf) {
+      ctx.fillStyle = hl ? 'rgba(60,200,120,0.75)' : 'rgba(34,150,80,0.62)';
+      ctx.fill();
+    }
+    ctx.strokeStyle = sf ? 'rgba(120,255,170,0.75)' : 'rgba(150,255,190,0.85)';
+    ctx.lineWidth = hl ? 2 : 1.2;
+    ctx.stroke();
+  }
+
+  private drawTraces(sf: boolean): void {
+    const ctx = this.ctx;
+    for (const tr of this.st.traces) {
+      const c = traceCorners(tr);
+      const pts = c.map(([x, y]) => [this.wx(x), this.wy(y)] as [number, number]);
+      ctx.beginPath();
+      if (tr.t > 0) {
+        pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.closePath();
+      } else {
+        ctx.moveTo(pts[0][0], pts[0][1] + 1.5);
+        ctx.lineTo(pts[1][0], pts[1][1] + 1.5);
+        ctx.lineTo(pts[1][0], pts[1][1] - 1.5);
+        ctx.lineTo(pts[0][0], pts[0][1] - 1.5);
+        ctx.closePath();
+      }
+      const top = Math.min(pts[2][1], pts[3][1]), bot = pts[0][1];
+      const g = ctx.createLinearGradient(0, top, 0, bot);
+      g.addColorStop(0, COPPER_LIGHT);
+      g.addColorStop(0.35, COPPER);
+      g.addColorStop(1, COPPER_DARK);
+      ctx.fillStyle = g;
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = sf ? 6 : 10;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = sf ? 'rgba(255,230,200,0.9)' : 'rgba(255,220,180,0.6)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // polarity marker in diff field view
+      if (sf && this.field && this.st.nCond === 2) {
+        const name = this.field.modeNames[this.store.ui.mode] ?? '';
+        const sign = name.startsWith('Differenziell') ? (tr.cond === 1 ? '+' : '−') : name.startsWith('Gleichtakt') ? '+' : tr.cond === 1 ? '1 V' : '0';
+        const cx = (pts[0][0] + pts[1][0]) / 2, cy = (top + bot) / 2;
+        if (bot - top > 9) {
+          ctx.font = '700 11px var(--font-ui, system-ui)';
+          ctx.fillStyle = 'rgba(60,25,0,0.85)';
+          ctx.textAlign = 'center';
+          ctx.fillText(sign, cx, cy + 4);
+          ctx.textAlign = 'left';
+        }
+      }
+      // handles (edges)
+      const tolPx = 6;
+      const L = (y: number) => {
+        const s = (this.sy(y) - tr.yb) / (tr.t || 1);
+        return this.wx(c[0][0] + (c[3][0] - c[0][0]) * Math.min(1, Math.max(0, s)));
+      };
+      const R = (y: number) => {
+        const s = (this.sy(y) - tr.yb) / (tr.t || 1);
+        return this.wx(c[1][0] + (c[2][0] - c[1][0]) * Math.min(1, Math.max(0, s)));
+      };
+      const yTopPx = top - 4, yBotPx = bot + 4;
+      const inY = (y: number) => y >= yTopPx - 2 && y <= yBotPx + 2;
+      this.handles.push({
+        id: `edge-${tr.cond}-L`,
+        hit: (x, y) => inY(y) && Math.abs(x - L(y)) < tolPx,
+        cursor: 'ew-resize',
+        title: 'Breite ziehen',
+      });
+      this.handles.push({
+        id: `edge-${tr.cond}-R`,
+        hit: (x, y) => inY(y) && Math.abs(x - R(y)) < tolPx,
+        cursor: 'ew-resize',
+        title: 'Breite ziehen',
+      });
+      this.handles.push({
+        id: `body-${tr.cond}`,
+        hit: (x, y) => inY(y) && x > L(y) + tolPx && x < R(y) - tolPx,
+        cursor: 'move',
+        title: 'Leiter verschieben',
+      });
+    }
+  }
+
+  private drawMesh(): void {
+    const f = this.field!;
+    const ctx = this.ctx;
+    const r = this.viewRegion();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    const { tri, xy } = f;
+    const nt = tri.length / 3;
+    for (let t = 0; t < nt; t++) {
+      const a = tri[3 * t], b = tri[3 * t + 1], c = tri[3 * t + 2];
+      const ax = xy[2 * a], ay = xy[2 * a + 1];
+      if (ax < r.x0 - 1 || ax > r.x1 + 1 || ay < r.y0 - 1 || ay > r.y1 + 1) continue;
+      const px = this.wx(ax), py = this.wy(ay);
+      ctx.moveTo(px, py);
+      ctx.lineTo(this.wx(xy[2 * b]), this.wy(xy[2 * b + 1]));
+      ctx.lineTo(this.wx(xy[2 * c]), this.wy(xy[2 * c + 1]));
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  private drawContours(): void {
+    if (!this.contours.length) return;
+    const ctx = this.ctx;
+    const pot = this.store.ui.view === 'potential';
+    ctx.lineWidth = pot ? 1 : 0.8;
+    this.contours.forEach((seg, li) => {
+      const major = (li + 1) % 5 === 0;
+      ctx.strokeStyle = pot ? (major ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.35)') : major ? 'rgba(170,230,255,0.7)' : 'rgba(170,230,255,0.35)';
+      ctx.beginPath();
+      for (let i = 0; i < seg.length; i += 4) {
+        ctx.moveTo(this.wx(seg[i]), this.wy(seg[i + 1]));
+        ctx.lineTo(this.wx(seg[i + 2]), this.wy(seg[i + 3]));
+      }
+      ctx.stroke();
+    });
+  }
+
+  private drawFieldLines(): void {
+    const ctx = this.ctx;
+    const anim = this.store.ui.animate;
+    ctx.lineWidth = 1.15;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const ln of this.lines) {
+      const p = ln.pts;
+      ctx.strokeStyle = 'rgba(235,245,255,0.78)';
+      if (anim) {
+        ctx.setLineDash([7, 9]);
+        ctx.lineDashOffset = -this.animT * 0.03 * ln.sign;
+      }
+      ctx.beginPath();
+      ctx.moveTo(this.wx(p[0]), this.wy(p[1]));
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(this.wx(p[i]), this.wy(p[i + 1]));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // direction arrow at about 40 % of the line length
+      if (!anim && p.length > 12) {
+        let len = 0;
+        for (let i = 2; i < p.length; i += 2) len += Math.hypot(this.wx(p[i]) - this.wx(p[i - 2]), this.wy(p[i + 1]) - this.wy(p[i - 1]));
+        if (len < 50) continue;
+        let acc = 0;
+        const target = len * 0.35;
+        for (let i = 2; i < p.length; i += 2) {
+          const x0 = this.wx(p[i - 2]), y0 = this.wy(p[i - 1]), x1 = this.wx(p[i]), y1 = this.wy(p[i + 1]);
+          const d = Math.hypot(x1 - x0, y1 - y0);
+          acc += d;
+          if (acc >= target && d > 0) {
+            let ux = (x1 - x0) / d, uy = (y1 - y0) / d;
+            if (ln.sign < 0) {
+              ux = -ux;
+              uy = -uy;
+            }
+            const s = 4.5;
+            ctx.fillStyle = 'rgba(235,245,255,0.85)';
+            ctx.beginPath();
+            ctx.moveTo(x1 + ux * s, y1 + uy * s);
+            ctx.lineTo(x1 - ux * s - uy * s * 0.75, y1 - uy * s + ux * s * 0.75);
+            ctx.lineTo(x1 - ux * s + uy * s * 0.75, y1 - uy * s - ux * s * 0.75);
+            ctx.closePath();
+            ctx.fill();
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ dimensions
+  private drawDimensions(): void {
+    const p = this.store.params;
+    const st = this.st;
+    const u = this.store.ui.unit;
+    const ctx = this.ctx;
+    const unit = UNIT_LABEL[u];
+    const L = (v: number) => `${fmtLen(v, u, 4)} ${unit}`;
+    const trs = [...st.traces].sort((a, b) => a.cx - b.cx);
+    const t1 = st.traces[0];
+    const diff = isDiff(p);
+    const yTopAll = Math.max(...st.traces.map((t) => t.yb + t.t), st.mask ? Math.max(...st.traces.map((t) => t.yb + t.t + st.mask!.c2)) : 0);
+    const gap = 26; // px above the structure
+
+    // reference x positions of a trace (at the reference side)
+    const refEdges = (tr: typeof t1, w: number): [number, number, number] => {
+      const baseDown = tr.wb >= tr.wt;
+      const tw2 = trapWidths(p, w);
+      let wref: number, y: number;
+      const yBase = baseDown ? tr.yb : tr.yb + tr.t;
+      const yNarrow = baseDown ? tr.yb + tr.t : tr.yb;
+      if (p.widthRef === 'base') { wref = tw2.base; y = yBase; }
+      else if (p.widthRef === 'narrow') { wref = tw2.narrow; y = yNarrow; }
+      else { wref = (tw2.base + tw2.narrow) / 2; y = tr.yb + tr.t / 2; }
+      return [tr.cx - wref / 2, tr.cx + wref / 2, y];
+    };
+
+    // W of trace 1 (and W2)
+    {
+      const traceForW = st.traces[0];
+      const [xa, xb, yr] = refEdges(traceForW, p.w);
+      const yLine = this.wy(yTopAll) - gap;
+      this.dimH(xa, xb, yLine, `${p.equalWidths || !diff ? 'W' : 'W₁'} ${L(p.w)}`, 'w', yr);
+      if (diff && !p.equalWidths) {
+        const [xa2, xb2, yr2] = refEdges(st.traces[1], width2(p));
+        const yl = p.topology === 'broadside' ? this.wy(st.traces[1].yb + st.traces[1].t) - gap : yLine;
+        this.dimH(xa2, xb2, yl, `W₂ ${L(width2(p))}`, 'w2', yr2);
+      } else if (diff && p.topology === 'broadside') {
+        // nothing extra
+      }
+    }
+    // spacing S
+    if (diff && p.topology !== 'broadside') {
+      const [, xb] = refEdges(trs[0], trs[0].cond === 1 ? p.w : width2(p));
+      const [xa2, , yr] = refEdges(trs[1], trs[1].cond === 1 ? p.w : width2(p));
+      const yLine = this.wy(yTopAll) - gap;
+      this.dimH(xb, xa2, yLine, `S ${L(p.s)}`, 's', yr, true);
+    }
+    // broadside offset
+    if (p.topology === 'broadside' && Math.abs(p.offset) > 1e-9) {
+      const a = st.traces[0], b = st.traces[1];
+      const yLine = this.wy(Math.max(a.yb + a.t, b.yb + b.t)) - gap * 2;
+      this.dimH(a.cx, b.cx, yLine, `X ${L(p.offset)}`, 'offset', b.yb + b.t);
+    }
+    // T at the right of the rightmost trace
+    if (t1.t > 0) {
+      const tr = trs[trs.length - 1];
+      const x = this.wx(tr.cx + Math.max(tr.wb, tr.wt) / 2) + 16;
+      this.dimV(x, tr.yb, tr.yb + tr.t, `T ${L(p.t)}`, 't', 'right');
+    }
+    // etch
+    const d = etchDelta(p);
+    if (d > 0 && t1.t > 0 && (this.highlight === 'etch' || d * this.cam.scale > 3)) {
+      const tr = trs[trs.length - 1];
+      const baseDown = tr.wb >= tr.wt;
+      const yBase = baseDown ? tr.yb : tr.yb + tr.t;
+      const yN = baseDown ? tr.yb + tr.t : tr.yb;
+      const xb = tr.cx + Math.max(tr.wb, tr.wt) / 2, xn = tr.cx + Math.min(tr.wb, tr.wt) / 2;
+      const lbl = p.etchMode === 'angle' ? `θ ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? `EF ${fmt(p.etchFactor, 3)}` : `Δ ${L(d)}`;
+      const y = this.wy(yN) + (baseDown ? -1 : 1) * 12;
+      this.dimH(xn, xb, y, lbl, 'etch', yN, true, true);
+      void yBase;
+    }
+    // heights at the left of the leftmost trace
+    const leftX = this.wx(trs[0].cx - Math.max(trs[0].wb, trs[0].wt) / 2) - 22;
+    const h2 = effH2(p);
+    switch (p.topology) {
+      case 'microstrip':
+        this.dimV(leftX, 0, p.h1, `H ${L(p.h1)}`, 'h1', 'left');
+        break;
+      case 'embedded':
+        this.dimV(leftX, 0, p.h1, `H₁ ${L(p.h1)}`, 'h1', 'left');
+        this.dimV(leftX, p.h1 + p.t, p.h1 + p.t + h2, `H₂ ${L(h2)}`, 'h2', 'left');
+        break;
+      case 'stripline':
+        this.dimV(leftX, 0, p.h1, `H₁ ${L(p.h1)}`, 'h1', 'left');
+        this.dimV(leftX, p.h1 + p.t, p.h1 + p.t + h2, `${p.symmetric ? 'H₁' : 'H₂'} ${L(h2)}`, p.symmetric ? 'h1' : 'h2', 'left');
+        break;
+      case 'broadside': {
+        const a = st.traces[0], b = st.traces[1];
+        const lx = this.wx(Math.min(a.cx - Math.max(a.wb, a.wt) / 2, b.cx - Math.max(b.wb, b.wt) / 2)) - 22;
+        this.dimV(lx, 0, a.yb, `H₁ ${L(p.h1)}`, 'h1', 'left');
+        this.dimV(lx, a.yb + a.t, b.yb, `Hₛ ${L(p.hs)}`, 'hs', 'left');
+        this.dimV(lx, b.yb + b.t, st.topGround!, `H₂ ${L(h2)}`, 'h2', 'left');
+        break;
+      }
+    }
+    // solder mask thickness labels
+    if (st.mask && (this.highlight === 'c1' || this.highlight === 'c2' || this.highlight === 'c3' || this.highlight === 'mask')) {
+      const m = st.mask;
+      const tr = trs[trs.length - 1];
+      const xr = tr.cx + Math.max(tr.wb, tr.wt) / 2 + Math.max(0.15 * (this.cam.w / this.cam.scale) * 0.2, m.c2 * 4, 0.05);
+      this.dimV(this.wx(xr), m.y0, m.y0 + m.c1, `C₁ ${L(m.c1)}`, 'c1', 'right');
+      this.dimV(this.wx(tr.cx), tr.yb + tr.t, tr.yb + tr.t + m.c2, `C₂ ${L(m.c2)}`, 'c2', 'right');
+      if (diff) {
+        const xm = (trs[0].cx + trs[1].cx) / 2;
+        this.dimV(this.wx(xm), m.y0, m.y0 + m.c3, `C₃ ${L(m.c3)}`, 'c3', 'right');
+      }
+    }
+    void ctx;
+  }
+
+  private dimStyle(id: string): { color: string; width: number; bg: string } {
+    const hl = this.highlight === id;
+    return hl
+      ? { color: '#5fd4ff', width: 1.6, bg: 'rgba(10,70,100,0.92)' }
+      : { color: 'rgba(225,235,245,0.82)', width: 1, bg: 'rgba(8,12,18,0.72)' };
+  }
+
+  /** horizontal dimension between world x0..x1 at screen y; extension lines down to world yRef */
+  private dimH(x0: number, x1: number, py: number, label: string, id: string, yRef: number, inner = false, small = false): void {
+    const ctx = this.ctx;
+    const s = this.dimStyle(id);
+    const a = this.wx(Math.min(x0, x1)), b = this.wx(Math.max(x0, x1));
+    const yr = this.wy(yRef);
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle = s.color;
+    ctx.lineWidth = s.width;
+    // extension lines
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(a, yr);
+    ctx.lineTo(a, py);
+    ctx.moveTo(b, yr);
+    ctx.lineTo(b, py);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const span = b - a;
+    ctx.beginPath();
+    if (span > 22) {
+      ctx.moveTo(a, py);
+      ctx.lineTo(b, py);
+      ctx.stroke();
+      arrow(ctx, a, py, -1, 0);
+      arrow(ctx, b, py, 1, 0);
+    } else {
+      ctx.moveTo(a - 16, py);
+      ctx.lineTo(b + 16, py);
+      ctx.stroke();
+      arrow(ctx, a, py, 1, 0);
+      arrow(ctx, b, py, -1, 0);
+    }
+    this.label((a + b) / 2, py - (small ? 0 : 0), label, s, inner ? 'above' : 'above', small);
+  }
+
+  private dimV(px: number, y0: number, y1: number, label: string, id: string, side: 'left' | 'right'): void {
+    const ctx = this.ctx;
+    const s = this.dimStyle(id);
+    const a = this.wy(y1), b = this.wy(y0);
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle = s.color;
+    ctx.lineWidth = s.width;
+    const span = b - a;
+    ctx.beginPath();
+    if (span > 22) {
+      ctx.moveTo(px, a);
+      ctx.lineTo(px, b);
+      ctx.stroke();
+      arrow(ctx, px, a, 0, -1);
+      arrow(ctx, px, b, 0, 1);
+    } else {
+      ctx.moveTo(px, a - 14);
+      ctx.lineTo(px, b + 14);
+      ctx.stroke();
+      arrow(ctx, px, a, 0, 1);
+      arrow(ctx, px, b, 0, -1);
+    }
+    this.label(px, (a + b) / 2, label, s, side, false);
+  }
+
+  private label(x: number, y: number, text: string, s: { color: string; bg: string }, pos: 'above' | 'left' | 'right', small: boolean): void {
+    const ctx = this.ctx;
+    ctx.font = `${small ? 600 : 600} ${small ? 10.5 : 11.5}px var(--font-ui, system-ui)`;
+    const tw = ctx.measureText(text).width;
+    const h = small ? 16 : 19;
+    let bx: number, by: number;
+    if (pos === 'above') {
+      bx = x - tw / 2 - 7;
+      by = y - h - 5;
+    } else if (pos === 'left') {
+      bx = x - tw - 14 - 8;
+      by = y - h / 2;
+    } else {
+      bx = x + 8;
+      by = y - h / 2;
+    }
+    bx = Math.max(4, Math.min(this.cam.w - tw - 18, bx));
+    ctx.fillStyle = s.bg;
+    roundRect(ctx, bx, by, tw + 14, h, 5);
+    ctx.fill();
+    ctx.fillStyle = s.color === 'rgba(225,235,245,0.82)' ? '#e8eef5' : '#fff';
+    ctx.fillText(text, bx + 7, by + h / 2 + 4);
+  }
+
+  // ------------------------------------------------------------ hover readout
+  private drawHover(): void {
+    const tip = this.tooltip;
+    if (!this.hover || !this.showField() || !this.grid || this.stale || this.drag) {
+      tip.classList.add('hidden');
+      return;
+    }
+    const { x, y } = this.hover;
+    const wx = this.sx(x), wy = this.sy(y);
+    const idx = this.grid.index(wx, wy);
+    if (idx < 0 || !this.grid.set[idx]) {
+      tip.classList.add('hidden');
+      return;
+    }
+    const u = this.store.ui.unit;
+    const g = this.grid;
+    const solid = g.solid[idx];
+    const em = Math.hypot(g.ex[idx], g.ey[idx]);
+    const rows: [string, string][] = [
+      ['x, y', `${fmtLen(wx, u, 4)}, ${fmtLen(wy, u, 4)} ${UNIT_LABEL[u]}`],
+    ];
+    if (solid > 0 && solid < 255) rows.push(['Leiter', `${solid}`]);
+    else if (solid === 255) rows.push(['Bereich', 'Masse']);
+    else {
+      rows.push(['φ', `${fmt(g.phi[idx], 4)} V`]);
+      rows.push(['|E|', `${fmt(em, 4)} V/mm`]);
+      rows.push(['εr', fmt(g.er[idx], 3)]);
+    }
+    tip.innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+    tip.classList.remove('hidden');
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let tx = x + 16, ty = y + 16;
+    if (tx + tw > this.cam.w - 6) tx = x - tw - 16;
+    if (ty + th > this.cam.h - 6) ty = y - th - 16;
+    tip.style.transform = `translate(${tx}px, ${ty}px)`;
+    // crosshair
+    const ctx = this.ctx;
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // ------------------------------------------------------------ interaction
+  private bindEvents(): void {
+    const c = this.overlay;
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = c.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      const wx = this.sx(mx), wy = this.sy(my);
+      const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
+      this.cam.scale = Math.min(1e6, Math.max(2, this.cam.scale * f));
+      this.cam.cx = wx - (mx - this.cam.w / 2) / this.cam.scale;
+      this.cam.cy = wy + (my - this.cam.h / 2) / this.cam.scale;
+      this.autoFit = false;
+      this.gridDirty = true;
+      this.render();
+    }, { passive: false });
+
+    c.addEventListener('pointerdown', (e) => {
+      const r = c.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const h = this.handles.find((hh) => hh.hit(x, y));
+      c.setPointerCapture(e.pointerId);
+      if (h && e.button === 0) {
+        this.drag = { kind: 'handle', id: h.id, sx: x, sy: y, cam: { ...this.cam }, p0: { ...this.store.params } };
+        this.store.interacting = true;
+      } else {
+        this.drag = { kind: 'pan', sx: x, sy: y, cam: { ...this.cam }, p0: this.store.params };
+        c.style.cursor = 'grabbing';
+      }
+    });
+    c.addEventListener('pointermove', (e) => {
+      const r = c.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      if (this.drag) {
+        const d = this.drag;
+        if (d.kind === 'pan') {
+          this.cam.cx = d.cam.cx - (x - d.sx) / this.cam.scale;
+          this.cam.cy = d.cam.cy + (y - d.sy) / this.cam.scale;
+          this.autoFit = false;
+          this.gridDirty = true;
+          this.render();
+        } else this.dragHandle(x, y);
+        return;
+      }
+      this.hover = { x, y };
+      const h = this.handles.find((hh) => hh.hit(x, y));
+      c.style.cursor = h ? h.cursor : 'crosshair';
+      c.title = h ? h.title : '';
+      this.drawOverlay();
+    });
+    const end = () => {
+      if (!this.drag) return;
+      const wasHandle = this.drag.kind === 'handle';
+      this.drag = null;
+      c.style.cursor = 'crosshair';
+      if (wasHandle) {
+        this.store.interacting = false;
+        this.onDragEnd();
+      }
+    };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('pointerleave', () => {
+      this.hover = null;
+      this.drawOverlay();
+    });
+    c.addEventListener('dblclick', () => this.fit());
+  }
+
+  private dragHandle(x: number, y: number): void {
+    const d = this.drag!;
+    const p0 = d.p0;
+    const dxw = (x - d.sx) / d.cam.scale;
+    const dyw = -(y - d.sy) / d.cam.scale;
+    const id = d.id!;
+    const patch: Partial<Params> = {};
+    const diff = isDiff(p0);
+    const min = 0.001;
+    if (id.startsWith('edge-')) {
+      const [, condS, side] = id.split('-');
+      const cond = Number(condS);
+      const sgn = side === 'R' ? 1 : -1;
+      // which trace is on which side
+      const st0 = buildStructure(p0);
+      const tr = st0.traces.find((t) => t.cond === cond)!;
+      const other = st0.traces.find((t) => t.cond !== cond);
+      const outer = !other || (side === 'R' ? tr.cx > other.cx : tr.cx < other.cx) || p0.topology === 'broadside';
+      if (diff && p0.topology !== 'broadside' && !outer) {
+        // inner edge: change the spacing, keep width
+        patch.s = Math.max(min, p0.s - sgn * dxw * 2 * (cond === 1 ? 1 : 1) * 0.5 * 2);
+        patch.s = Math.max(min, p0.s - 2 * sgn * dxw);
+      } else {
+        const key = cond === 2 && !p0.equalWidths ? 'w2' : 'w';
+        const factor = diff && p0.topology !== 'broadside' ? 1 : 2;
+        patch[key] = Math.max(min, p0[key] + sgn * dxw * factor);
+      }
+    } else if (id.startsWith('body-')) {
+      if (!d.axis) {
+        if (Math.hypot(x - d.sx, y - d.sy) < 4) return;
+        d.axis = Math.abs(x - d.sx) > Math.abs(y - d.sy) ? 'x' : 'y';
+      }
+      const cond = Number(id.split('-')[1]);
+      if (d.axis === 'x') {
+        if (p0.topology === 'broadside') patch.offset = p0.offset + (cond === 2 ? 1 : -1) * dxw * 2;
+        else if (diff) {
+          const st0 = buildStructure(p0);
+          const tr = st0.traces.find((t) => t.cond === cond)!;
+          const other = st0.traces.find((t) => t.cond !== cond)!;
+          const dir = tr.cx > other.cx ? 1 : -1;
+          patch.s = Math.max(min, p0.s + dir * dxw * 2);
+        }
+      } else {
+        if (p0.topology === 'broadside') {
+          if (cond === 1) {
+            patch.h1 = Math.max(min, p0.h1 + dyw);
+            patch.hs = Math.max(min, p0.hs - dyw);
+          } else {
+            patch.hs = Math.max(min, p0.hs + dyw);
+            patch.h2 = Math.max(min, p0.h2 - dyw);
+          }
+        } else if (p0.topology === 'stripline' && !p0.symmetric) {
+          const dy = Math.max(-p0.h1 + min, Math.min(p0.h2 - min, dyw));
+          patch.h1 = p0.h1 + dy;
+          patch.h2 = p0.h2 - dy;
+        } else {
+          patch.h1 = Math.max(min, p0.h1 + dyw);
+        }
+      }
+    }
+    this.store.setParams(patch);
+  }
+
+  // ------------------------------------------------------------ animation
+  private syncAnimation(): void {
+    const want = this.store.ui.animate && this.store.ui.showLines && this.showField();
+    if (want && !this.animRaf) {
+      const loop = (t: number) => {
+        this.animT = t;
+        this.drawOverlay();
+        this.animRaf = requestAnimationFrame(loop);
+      };
+      this.animRaf = requestAnimationFrame(loop);
+    } else if (!want && this.animRaf) {
+      cancelAnimationFrame(this.animRaf);
+      this.animRaf = 0;
+      this.drawOverlay();
+    }
+  }
+
+  currentView(): ViewMode {
+    return this.store.ui.view;
+  }
+}
+
+function arrow(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number): void {
+  const s = 6, w = 3;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x - dx * s - dy * w, y - dy * s + dx * w);
+  ctx.lineTo(x - dx * s + dy * w, y - dy * s - dx * w);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}

@@ -1,0 +1,250 @@
+import type { Params } from '../core/types';
+import type { ComputeResult, Quantity } from '../core/compute';
+import { estimate } from '../core/analytic';
+import { isDiff } from '../core/structure';
+import { C0 } from '../core/solve';
+import type { Store } from '../app/store';
+import type { BatchRunner, Stage } from '../app/solverClient';
+import { NUM_DEFS, DEF_BY_KEY, type NumKey } from '../app/paramDefs';
+import { fmt, fmtLen, UNIT_LABEL } from '../app/units';
+import { el, icon, toast } from './dom';
+
+export class ResultsPanel {
+  readonly root: HTMLElement;
+  private hero: HTMLElement;
+  private heroLabel: HTMLElement;
+  private heroValue: HTMLElement;
+  private heroSub: HTMLElement;
+  private statusChip: HTMLElement;
+  private targetBox: HTMLElement;
+  private grid: HTMLElement;
+  private formulas: HTMLElement;
+  private info: HTMLElement;
+  private last: { r: ComputeResult; params: Params; stage: Stage } | null = null;
+  private error: string | null = null;
+  private targetInput!: HTMLInputElement;
+  private targetKey!: HTMLSelectElement;
+  private targetBtn!: HTMLButtonElement;
+  private targetDev!: HTMLElement;
+  private targetProgress!: HTMLElement;
+
+  constructor(private store: Store, private batch: BatchRunner) {
+    this.heroLabel = el('div', { class: 'hero-label' });
+    this.heroValue = el('div', { class: 'hero-value' });
+    this.heroSub = el('div', { class: 'hero-sub' });
+    this.statusChip = el('span', { class: 'chip status' });
+    this.hero = el('section', { class: 'card hero' }, [
+      el('div', { class: 'hero-top' }, [this.heroLabel, this.statusChip]),
+      this.heroValue,
+      this.heroSub,
+    ]);
+    this.targetBox = this.buildTarget();
+    this.grid = el('div', { class: 'kv-grid' });
+    this.formulas = el('div', { class: 'formulas' });
+    this.info = el('div', { class: 'solver-info' });
+    this.root = el('div', { class: 'results' }, [
+      this.hero,
+      this.targetBox,
+      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Leitungsparameter'])]), this.grid]),
+      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Vergleich mit Formeln'])]), this.formulas]),
+      this.info,
+    ]);
+  }
+
+  private targetQuantity(): Quantity {
+    return isDiff(this.store.params) ? 'zdiff' : 'z0';
+  }
+
+  private buildTarget(): HTMLElement {
+    const s = this.store;
+    this.targetInput = el('input', { type: 'text', inputmode: 'decimal', class: 'target-input' }) as HTMLInputElement;
+    const commit = () => {
+      const v = Number(this.targetInput.value.replace(',', '.'));
+      if (isFinite(v) && v > 0) s.setUI(isDiff(s.params) ? { targetDiff: v } : { target: v });
+      this.sync();
+    };
+    this.targetInput.addEventListener('change', commit);
+    this.targetInput.addEventListener('keydown', (e) => e.key === 'Enter' && commit());
+    this.targetKey = el('select', { class: 'target-key', title: 'Parameter, der variiert wird' }) as HTMLSelectElement;
+    this.targetBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('target'), 'Anpassen']) as HTMLButtonElement;
+    this.targetBtn.addEventListener('click', () => this.runTarget());
+    this.targetDev = el('div', { class: 'target-dev' });
+    this.targetProgress = el('div', { class: 'target-progress' });
+    return el('section', { class: 'card target' }, [
+      el('header', { class: 'card-head' }, [el('h3', {}, ['Zielimpedanz'])]),
+      el('div', { class: 'target-row' }, [
+        el('label', { class: 'target-label' }, [el('span', { class: 'tq' }), this.targetInput, el('span', { class: 'unit' }, ['Ω'])]),
+        this.targetDev,
+      ]),
+      el('div', { class: 'target-row' }, [this.targetKey, this.targetBtn]),
+      this.targetProgress,
+    ]);
+  }
+
+  private runTarget(): void {
+    const s = this.store;
+    if (this.batch.running) {
+      this.batch.cancel();
+      this.targetBtn.classList.remove('busy');
+      this.targetProgress.textContent = 'Abgebrochen';
+      return;
+    }
+    const key = this.targetKey.value as NumKey;
+    const target = isDiff(s.params) ? s.ui.targetDiff : s.ui.target;
+    const q = this.targetQuantity();
+    const p0 = { ...s.params };
+    this.targetBtn.classList.add('busy');
+    this.targetProgress.textContent = 'Suche …';
+    let steps = 0;
+    this.batch.run({ type: 'target', params: p0, key, quantity: q, target }, (m) => {
+      if (m.type === 'targetStep') {
+        steps++;
+        const def = DEF_BY_KEY[key];
+        const xv = def.kind === 'len' ? `${fmtLen(m.x, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(m.x, 4);
+        this.targetProgress.textContent = `Schritt ${steps}: ${def.symbol(p0)} = ${xv} → ${fmt(m.z, 5)} Ω`;
+      } else if (m.type === 'target') {
+        this.targetBtn.classList.remove('busy');
+        const r = m.result;
+        s.setParams({ [key]: r.value } as Partial<Params>);
+        this.targetProgress.textContent = '';
+        const def = DEF_BY_KEY[key];
+        const xv = def.kind === 'len' ? `${fmtLen(r.value, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(r.value, 4);
+        if (r.ok) toast(`${def.symbol(p0)} = ${xv} → ${fmt(r.achieved, 5)} Ω`);
+        else toast(`${r.message ?? 'Kein exaktes Ergebnis'} (${fmt(r.achieved, 4)} Ω)`, 'err');
+      } else if (m.type === 'error') {
+        this.targetBtn.classList.remove('busy');
+        this.targetProgress.textContent = '';
+        toast('Fehler: ' + m.message, 'err');
+      }
+    });
+  }
+
+  setBusy(busy: boolean, stage: Stage | null): void {
+    this.statusChip.className = 'chip status ' + (busy ? (stage === 'final' ? 'refining' : 'busy') : this.error ? 'error' : 'done');
+    this.statusChip.textContent = busy ? (stage === 'final' ? 'verfeinert …' : 'rechnet …') : this.error ? 'Fehler' : this.last?.stage === 'final' ? 'präzise' : 'live';
+  }
+
+  setResult(r: ComputeResult, params: Params, stage: Stage): void {
+    this.last = { r, params, stage };
+    this.error = null;
+    this.sync();
+  }
+
+  setError(msg: string): void {
+    this.error = msg;
+    this.sync();
+  }
+
+  sync(): void {
+    const s = this.store;
+    const p = s.params;
+    const diff = isDiff(p);
+    const u = s.ui.unit;
+    // target controls
+    const tq = this.targetBox.querySelector('.tq')!;
+    tq.textContent = diff ? 'Z_diff' : 'Z₀';
+    const tv = diff ? s.ui.targetDiff : s.ui.target;
+    if (document.activeElement !== this.targetInput) this.targetInput.value = fmt(tv, 4);
+    const keys = NUM_DEFS.filter((d) => d.sweepable && d.visible(p) && d.kind === 'len' && d.key !== 'offset');
+    const prev = this.targetKey.value;
+    this.targetKey.innerHTML = '';
+    for (const d of keys) this.targetKey.append(el('option', { value: d.key }, [`${d.symbol(p)} – ${d.label(p)}`]));
+    if (keys.some((k) => k.key === prev)) this.targetKey.value = prev;
+    else this.targetKey.value = diff && p.topology !== 'broadside' ? 's' : 'w';
+
+    if (this.error) {
+      this.heroValue.innerHTML = `<span class="err">—</span>`;
+      this.heroSub.textContent = this.error;
+      return;
+    }
+    if (!this.last) {
+      this.heroLabel.textContent = diff ? 'Differenzielle Impedanz' : 'Wellenwiderstand Z₀';
+      this.heroValue.innerHTML = '<span class="muted">…</span>';
+      return;
+    }
+    const { r, params } = this.last;
+    const b = r.best;
+    const lastDiff = b.nCond === 2;
+    const z = lastDiff ? b.zdiff! : b.z0;
+    this.heroLabel.textContent = lastDiff ? 'Differenzielle Impedanz' : 'Wellenwiderstand Z₀';
+    const stale = JSON.stringify(params) !== JSON.stringify(p);
+    this.hero.classList.toggle('stale', stale);
+    this.heroValue.innerHTML = `${fmt(z, 5, true)}<span class="unit">Ω</span>`;
+    const unc = isFinite(r.relErr) ? r.relErr * z : NaN;
+    this.heroSub.innerHTML = `2D-Feldlöser · ±${fmt(Math.max(unc, 0.0005), 1)} Ω <span class="muted">(${fmt(r.relErr * 100, 1)} %)</span>`;
+
+    // target deviation
+    if (lastDiff === diff) {
+      const dev = z - tv;
+      const rel = dev / tv;
+      const cls = Math.abs(rel) < 0.01 ? 'good' : Math.abs(rel) < 0.05 ? 'warn' : 'bad';
+      this.targetDev.className = 'target-dev ' + cls;
+      this.targetDev.innerHTML =
+        Math.abs(dev) < 5e-4
+          ? `✓ <span>getroffen</span>`
+          : `${dev >= 0 ? '+' : '−'}${fmt(Math.abs(dev), 3)} Ω <span>(${rel >= 0 ? '+' : '−'}${fmt(Math.abs(rel) * 100, 2)} %)</span>`;
+    }
+
+    // key values
+    const items: [string, string, string?, string?][] = [];
+    const ee = b.eeff;
+    const delayPsMm = (Math.sqrt(lastDiff ? b.eeffOdd! : ee) / C0) * 1e9; // ps per mm
+    if (lastDiff) {
+      items.push(['Z_odd', `${fmt(b.zodd!, 5, true)} Ω`, 'Odd-Mode-Impedanz (= Z_diff/2)']);
+      items.push(['Z_even', `${fmt(b.zeven!, 5, true)} Ω`, 'Even-Mode-Impedanz']);
+      items.push(['Z_cm', `${fmt(b.zcomm!, 5, true)} Ω`, 'Gleichtaktimpedanz (= Z_even/2)']);
+      items.push(['Z₁₁ (Matrix)', `${fmt(b.Zc![0], 5, true)} Ω`, 'Diagonalelement der Wellenwiderstandsmatrix Zc (Leiter 1)']);
+      items.push(['εeff odd', fmt(b.eeffOdd!, 5, true)]);
+      items.push(['εeff even', fmt(b.eeffEven!, 5, true)]);
+      const k = (b.zeven! - b.zodd!) / (b.zeven! + b.zodd!);
+      items.push(['Kopplung k', fmt(k, 4, true), 'Kopplungsfaktor (Z_even − Z_odd)/(Z_even + Z_odd)']);
+      const L11 = b.L[0], L12 = b.L[1], C11 = b.C[0], C12 = b.C[1];
+      items.push(['L₁₁ / L₁₂', `${fmt(L11 * 1e6, 4, true)} / ${fmt(L12 * 1e6, 4, true)} nH/mm`, 'Induktivitätsmatrix', 'wide']);
+      items.push(['C₁₁ / C₁₂', `${fmt(C11 * 1e9, 4, true)} / ${fmt(C12 * 1e9, 4, true)} pF/mm`, 'Maxwell-Kapazitätsmatrix', 'wide']);
+      items.push(['Laufzeit (odd)', `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
+      items.push(['v/c (odd)', fmt(1 / Math.sqrt(b.eeffOdd!), 4, true)]);
+    } else {
+      items.push(['εeff', fmt(ee, 5, true), 'Effektive Permittivität']);
+      items.push(['v/c', fmt(1 / Math.sqrt(ee), 4, true), 'Ausbreitungsgeschwindigkeit relativ zu c₀']);
+      items.push(['Laufzeit', `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
+      items.push(['L′', `${fmt(b.L[0] * 1e6, 4, true)} nH/mm`, 'Induktivitätsbelag']);
+      items.push(['C′', `${fmt(b.C[0] * 1e9, 4, true)} pF/mm`, 'Kapazitätsbelag']);
+      items.push(['C′ (Luft)', `${fmt(b.C0[0] * 1e9, 4, true)} pF/mm`]);
+      const lam = 1000 * (C0 / 1e9) / Math.sqrt(ee);
+      items.push(['λ bei 1 GHz', `${fmt(lam, 4, true)} mm`]);
+      items.push(['λ/10 bei 1 GHz', `${fmt(lam / 10, 4, true)} mm`, 'Grenze für „elektrisch kurz“']);
+    }
+    this.grid.innerHTML = '';
+    for (const [k, v, t, c] of items) this.grid.append(el('div', { class: 'kv ' + (c ?? ''), title: t ?? '' }, [el('span', {}, [k]), el('b', {}, [v])]));
+
+    // formula comparison
+    const est = estimate(params);
+    this.formulas.innerHTML = '';
+    const tbl = el('table', { class: 'ftable' });
+    tbl.append(el('tr', {}, [el('th', {}, ['Methode']), el('th', {}, [lastDiff ? 'Z_diff' : 'Z₀']), el('th', {}, ['Abw.'])]));
+    tbl.append(
+      el('tr', { class: 'solver' }, [el('td', {}, ['Feldlöser (FEM)']), el('td', {}, [`${fmt(z, 5, true)} Ω`]), el('td', {}, ['—'])]),
+    );
+    for (const e of est) {
+      const ez = lastDiff ? e.zdiff : e.z0;
+      if (ez === undefined) continue;
+      const dev = (ez - z) / z;
+      const cls = Math.abs(dev) < 0.01 ? 'good' : Math.abs(dev) < 0.04 ? 'warn' : 'bad';
+      tbl.append(
+        el('tr', { title: e.note ?? '' }, [
+          el('td', {}, [e.method, e.note ? el('span', { class: 'note' }, [' *']) : null]),
+          el('td', {}, [`${fmt(ez, 4)} Ω`]),
+          el('td', { class: cls }, [`${dev >= 0 ? '+' : ''}${fmt(dev * 100, 2)} %`]),
+        ]),
+      );
+    }
+    this.formulas.append(tbl);
+    const notes = est.filter((e) => e.note).map((e) => e.note!);
+    if (notes.length) this.formulas.append(el('div', { class: 'muted small' }, ['* ' + notes.join(' · ')]));
+
+    // solver info
+    const lv = r.levels.join('+');
+    this.info.innerHTML = `<span>${fmt(r.fine.nodes / 1000, 3)}k Knoten</span><span>Stufen ${lv}</span><span>${fmt(r.ms, 3)} ms</span><span>Richardson-extrapoliert</span>`;
+    void u;
+  }
+}

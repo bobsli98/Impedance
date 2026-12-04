@@ -1,0 +1,231 @@
+import type { Params, Structure } from '../core/types';
+import { combineResults, type ComputeResult } from '../core/compute';
+import { buildStructure } from '../core/structure';
+import { planTasks, type TaskResult, type TaskSpec } from '../core/solve';
+import type { WorkerRequest, WorkerResponse } from '../worker/protocol';
+
+function makeWorker(): Worker {
+  return new Worker(new URL('../worker/solver.worker.ts', import.meta.url), { type: 'module' });
+}
+
+export const CORES = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+
+export type Stage = 'live' | 'final';
+type ReqNoId = WorkerRequest extends infer R ? (R extends WorkerRequest ? Omit<R, 'id'> : never) : never;
+
+export interface LiveUpdate {
+  stage: Stage;
+  result?: ComputeResult;
+  error?: string;
+  params: Params;
+}
+
+interface Job {
+  id: number;
+  st: Structure;
+  params: Params;
+  stage: Stage;
+  levels: number[];
+  pending: TaskSpec[];
+  running: number;
+  results: TaskResult[];
+  failed: string | null;
+  t0: number;
+  cancelled: boolean;
+}
+
+/**
+ * Parallel solver: one parameter set is split into independent excitation
+ * tasks (mesh level x medium x conductor) that run on a pool of workers.
+ * Newer requests supersede older ones (latest wins); after a fast "live"
+ * stage the high-precision "final" stage follows automatically.
+ */
+export class LiveSolver {
+  private workers: { w: Worker; job: Job | null }[] = [];
+  private job: Job | null = null;
+  private nextId = 1;
+  private latestKey = '';
+  busyChanged: (busy: boolean, stage: Stage | null) => void = () => {};
+
+  constructor(
+    private onUpdate: (u: LiveUpdate) => void,
+    private levels: () => { live: [number, number]; final: [number, number] },
+    private isInteracting: () => boolean,
+  ) {
+    for (let i = 0; i < CORES; i++) {
+      const w = makeWorker();
+      const slot = { w, job: null as Job | null };
+      w.onmessage = (ev: MessageEvent<WorkerResponse>) => this.handle(slot, ev.data);
+      w.onerror = (e) => {
+        console.error(e);
+        const j = slot.job;
+        slot.job = null;
+        if (j) {
+          j.running--;
+          j.failed = 'Worker-Fehler';
+          this.check(j);
+        }
+        this.pump();
+      };
+      this.workers.push(slot);
+    }
+  }
+
+  request(params: Params): void {
+    this.start(params, 'live');
+  }
+
+  /** run the precise stage for the current parameters */
+  refine(params: Params): void {
+    this.start(params, 'final');
+  }
+
+  private start(params: Params, stage: Stage): void {
+    const key = JSON.stringify(params);
+    this.latestKey = key;
+    if (this.job && !this.job.cancelled) {
+      // supersede: drop queued tasks; running ones finish but are ignored
+      this.job.cancelled = true;
+      this.job.pending = [];
+    }
+    let st: Structure;
+    try {
+      st = buildStructure(params);
+    } catch (e) {
+      this.onUpdate({ stage, error: String((e as Error).message ?? e), params });
+      return;
+    }
+    const lv = this.levels();
+    const levels = stage === 'live' ? lv.live : lv.final;
+    const job: Job = {
+      id: this.nextId++,
+      st,
+      params,
+      stage,
+      levels,
+      pending: planTasks(st, levels, true),
+      running: 0,
+      results: [],
+      failed: null,
+      t0: performance.now(),
+      cancelled: false,
+    };
+    this.job = job;
+    this.busyChanged(true, stage);
+    this.pump();
+  }
+
+  private pump(): void {
+    const job = this.job;
+    if (!job || job.cancelled) return;
+    for (const slot of this.workers) {
+      if (slot.job) continue;
+      const spec = job.pending.shift();
+      if (!spec) break;
+      slot.job = job;
+      job.running++;
+      const req: WorkerRequest = { type: 'task', id: job.id, st: job.st, spec };
+      slot.w.postMessage(req);
+    }
+  }
+
+  private handle(slot: { w: Worker; job: Job | null }, msg: WorkerResponse): void {
+    const job = slot.job;
+    slot.job = null;
+    if (job) {
+      job.running--;
+      if (msg.type === 'task') job.results.push(msg.result);
+      else if (msg.type === 'error') job.failed = msg.message;
+      this.check(job);
+    }
+    this.pump();
+  }
+
+  private check(job: Job): void {
+    if (job.cancelled || job !== this.job) return;
+    if (job.failed && job.running === 0) {
+      this.job = null;
+      this.onUpdate({ stage: job.stage, error: job.failed, params: job.params });
+      this.busyChanged(false, null);
+      return;
+    }
+    if (job.pending.length || job.running) return;
+    this.job = null;
+    let result: ComputeResult;
+    try {
+      result = combineResults(job.st, job.levels, job.results, job.t0);
+    } catch (e) {
+      this.onUpdate({ stage: job.stage, error: String((e as Error).message ?? e), params: job.params });
+      this.busyChanged(false, null);
+      return;
+    }
+    this.onUpdate({ stage: job.stage, result, params: job.params });
+    if (job.stage === 'live' && JSON.stringify(job.params) === this.latestKey && !this.isInteracting()) {
+      this.start(job.params, 'final');
+      return;
+    }
+    this.busyChanged(false, null);
+  }
+}
+
+/**
+ * Runs one batch job at a time on dedicated workers; starting a new job
+ * cancels the old one. Sweeps and sensitivity analyses are split across
+ * several workers.
+ */
+export class BatchRunner {
+  private workers: Worker[] = [];
+  private nextId = 1;
+  private activeId = 0;
+
+  run(req: ReqNoId, onMsg: (m: WorkerResponse) => void): () => void {
+    this.cancel();
+    const id = this.nextId++;
+    this.activeId = id;
+    let parts: ReqNoId[] = [req.type === 'sens' ? { ...req, nominal: true } : req];
+    const n = CORES;
+    if (req.type === 'sweep' && req.values.length > 1) {
+      parts = [];
+      for (let k = 0; k < Math.min(n, req.values.length); k++) {
+        const idx = req.indices.filter((_, i) => i % n === k);
+        parts.push({ ...req, values: idx.map((i) => req.values[req.indices.indexOf(i)]), indices: idx });
+      }
+    } else if (req.type === 'sens' && req.keys.length > 1) {
+      parts = [];
+      for (let k = 0; k < Math.min(n, req.keys.length); k++) parts.push({ ...req, keys: req.keys.filter((_, i) => i % n === k), nominal: k === 0 });
+    }
+    let open = parts.length;
+    for (const part of parts) {
+      const w = makeWorker();
+      this.workers.push(w);
+      w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+        const m = ev.data;
+        if (m.id !== this.activeId) return;
+        if (m.type === 'error') {
+          this.cancel();
+          onMsg(m);
+          return;
+        }
+        if (m.type === 'done' || m.type === 'target') {
+          w.terminate();
+          this.workers = this.workers.filter((x) => x !== w);
+          if (--open > 0) return;
+          this.activeId = 0;
+        }
+        onMsg(m);
+      };
+      w.postMessage({ ...part, id } as WorkerRequest);
+    }
+    return () => this.cancel();
+  }
+
+  get running(): boolean {
+    return this.workers.length > 0;
+  }
+
+  cancel(): void {
+    for (const w of this.workers) w.terminate();
+    this.workers = [];
+    this.activeId = 0;
+  }
+}

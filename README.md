@@ -1,0 +1,74 @@
+# Impedance Studio
+
+Interaktiver Impedanzrechner für Leiterbahnen im Browser, mit einem echten
+2D-Feldlöser (quasi-TEM, Finite Elemente) und Live-Darstellung der Feldverteilung
+im Querschnitt.
+
+```bash
+npm install
+npm run dev      # Entwicklungsserver auf http://localhost:5173
+npm run build    # statischer Build nach dist/ (läuft ohne Server-Backend)
+npm test         # Genauigkeits- und Funktionstests
+```
+
+## Funktionen
+
+- **Leitungstypen:** Microstrip, Embedded Microstrip, Stripline (symmetrisch und
+  asymmetrisch, mit unterschiedlichen εr oben und unten) und Broadside-gekoppelte
+  Stripline. Alle außer Broadside gibt es single-ended und differenziell
+  (edge-coupled), auch mit ungleichen Leiterbreiten.
+- **Leiterform:** Ätzung als Rückgang je Flanke (Δ), Flankenwinkel oder Ätzfaktor.
+  Die Breite W kann sich auf die breite Basis, die Mitte oder die schmale Seite
+  beziehen. Die Ausrichtung des Trapezes ist umschaltbar, je nachdem, auf welchem
+  Dielektrikum der Leiter sitzt.
+- **Lötstopplack** mit eigenem εr und den Dicken C₁ (über dem Substrat),
+  C₂ (über dem Leiter) und C₃ (zwischen den Leitern).
+- **Eingabe** per Slider (logarithmisch für Längen), per Textfeld mit Einheiten
+  und Rechenausdrücken (`5mil`, `0.1+0.02`, `35um`), per Pfeiltasten oder Mausrad
+  und per Ziehen direkt im Querschnitt (Kanten, Abstand, Höhen).
+- **Visualisierung** mit WebGL: |E|, Potential und Energiedichte, jeweils mit
+  Feldlinien (Dichte proportional zum Fluss, optional animiert), Äquipotentiallinien,
+  Netzansicht und Bemaßung. Ein Tooltip zeigt beim Überfahren φ, |E| und εr am
+  Cursor. Bei Paaren lassen sich Odd- und Even-Mode umschalten.
+- **Ergebnisse:** Z₀, Z_diff, Z_cm, Z_odd und Z_even, εeff je Mode,
+  Laufzeitverzögerung, L- und C-Matrix, Kopplungsfaktor und Wellenlänge.
+  Daneben steht der Vergleich mit Näherungsformeln (Hammerstad-Jensen, IPC-2141,
+  Cohn, Wheeler, Wadell) samt Abweichung.
+- **Zielimpedanz:** Die App passt einen beliebigen Parameter (W, S, H, εr, …)
+  automatisch an, bis die Zielimpedanz erreicht ist.
+- **Parameter-Sweep** als Diagramm, mit Formelkurve und CSV-Export. Ein Klick ins
+  Diagramm übernimmt den Wert.
+- **Toleranzanalyse:** Empfindlichkeiten ∂Z/∂x per Feldlöser, daraus Worst Case
+  und RSS gegen eine einstellbare Spezifikation.
+- **Komfort:** Einheiten mm, µm und mil; Undo/Redo; der Zustand steckt in der URL
+  (Teilen-Link). Dazu kommen JSON-Export und -Import, PNG-Export und das Kopieren
+  einer Zusammenfassung.
+
+## Feldlöser und Genauigkeit
+
+Für jede Geometrie entsteht ein randangepasstes, zu Ecken hin geometrisch
+verfeinertes Dreiecksnetz. Die Netzlinien folgen den Trapezflanken exakt. Gelöst
+wird ∇·(εr∇φ)=0 mit linearen finiten Elementen und einem IC(0)-vorkonditionierten
+CG-Verfahren. Je Leiter gibt es eine Rechnung mit und eine ohne Dielektrikum.
+Daraus ergeben sich die Maxwell-Kapazitätsmatrix **C**, die Induktivitätsmatrix
+**L** = c⁻²·C₀⁻¹ und per Modalanalyse alle Leitungsparameter.
+
+Gerechnet wird immer auf zwei Netzstufen. Aus dem O(h²)-Fehlerverhalten
+extrapoliert die App per Richardson und schätzt daraus die angezeigte Unsicherheit.
+Gegen die exakte konforme Abbildung (Cohn, t=0) liegt die Abweichung bei
+Standardpräzision unter 0.03 %, auf der Stufe „Maximal“ im Bereich von 0.001 %.
+Die Tests in `tests/accuracy.test.ts` prüfen das.
+
+Die Rechnung läuft in mehreren Web Workern parallel. Während man an einem Slider
+zieht, rechnet ein grobes Netz live mit. Beim Loslassen folgt automatisch die
+präzise Lösung.
+
+## Struktur
+
+```
+src/core/     Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz
+src/worker/   Web-Worker-Protokoll und Solver-Worker
+src/app/      Zustand (Undo, URL, Persistenz), Parameterdefinitionen, Einheiten
+src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Diagramm
+tests/        Genauigkeit gegen analytische Lösungen, Funktions- und Topologietests
+```
