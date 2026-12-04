@@ -68,8 +68,24 @@ export class Store {
   private history: string[] = [];
   private future: string[] = [];
   private lastHistoryPush = 0;
-  /** true while the user drags a slider or handle */
-  interacting = false;
+  private dragging = false;
+  private dragPushed = false;
+
+  /** true while the user drags a slider or handle; a whole drag is one undo step */
+  get interacting(): boolean {
+    return this.dragging;
+  }
+  set interacting(v: boolean) {
+    if (v && !this.dragging) this.dragPushed = false;
+    this.dragging = v;
+  }
+
+  get canUndo(): boolean {
+    return this.history.length > 0;
+  }
+  get canRedo(): boolean {
+    return this.future.length > 0;
+  }
 
   constructor() {
     this.params = { ...DEFAULT_PARAMS };
@@ -92,11 +108,14 @@ export class Store {
     sanitize(next);
     if (JSON.stringify(next) === before) return;
     const now = performance.now();
-    if (opts.history !== false && now - this.lastHistoryPush > 600) {
+    // typing/nudging in quick succession is merged; a drag is a single step
+    const push = this.dragging ? !this.dragPushed : now - this.lastHistoryPush > 600;
+    if (opts.history !== false && push) {
       this.history.push(before);
       if (this.history.length > 200) this.history.shift();
       this.future = [];
       this.lastHistoryPush = now;
+      if (this.dragging) this.dragPushed = true;
     }
     this.params = next;
     this.emit(true, false);
@@ -164,6 +183,7 @@ export class Store {
       }
     }
     sanitize(this.params);
+    this.ui = sanitizeUI(this.ui);
   }
 
   importJSON(text: string): void {
@@ -176,6 +196,27 @@ export class Store {
 function encodeState(p: Params, unit: LengthUnit): string {
   const json = JSON.stringify({ v: 1, u: unit, p });
   return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+const UI_ENUMS: Partial<Record<keyof UIState, readonly unknown[]>> = {
+  unit: ['mm', 'um', 'mil'],
+  view: ['geometry', 'emag', 'potential', 'energy'],
+  colormap: ['inferno', 'viridis', 'turbo', 'magma', 'plasma'],
+  precision: ['standard', 'high', 'max'],
+  bottomTab: ['sweep', 'tol', 'formulas'],
+  lens: ['auto', 'on', 'off'],
+};
+
+/** Stored UI state may come from an older version or a foreign link: keep only well-typed values. */
+export function sanitizeUI(raw: Partial<UIState>): UIState {
+  const ui = { ...DEFAULT_UI };
+  for (const k of Object.keys(DEFAULT_UI) as (keyof UIState)[]) {
+    const v = raw[k];
+    const allowed = UI_ENUMS[k];
+    const ok = allowed ? allowed.includes(v) : typeof v === typeof DEFAULT_UI[k] && (typeof v !== 'number' || isFinite(v));
+    if (ok) (ui as Record<string, unknown>)[k] = v;
+  }
+  return ui;
 }
 
 function decodeState(s: string): { params: Partial<Params>; unit?: LengthUnit } | null {

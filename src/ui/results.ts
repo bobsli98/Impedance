@@ -3,7 +3,7 @@ import type { ComputeResult, Quantity } from '../core/compute';
 import { estimate } from '../core/analytic';
 import { isDiff } from '../core/structure';
 import { C0 } from '../core/solve';
-import type { Store } from '../app/store';
+import { PRECISION_LEVELS, type Store } from '../app/store';
 import type { BatchRunner, Stage } from '../app/solverClient';
 import { NUM_DEFS, DEF_BY_KEY, type NumKey } from '../app/paramDefs';
 import { fmt, fmtLen, UNIT_LABEL } from '../app/units';
@@ -40,7 +40,7 @@ export class ResultsPanel {
     this.statusChip = el('span', { class: 'chip status' });
     this.preciseBtn = el('button', { type: 'button', class: 'btn precise', title: 'Feines Netz mit der gewählten Präzision rechnen (Strg+Enter)' }) as HTMLButtonElement;
     this.preciseBtn.addEventListener('click', () => this.onPrecise());
-    this.autoToggle = toggle('automatisch', () => store.ui.autoPrecise, (v) => {
+    this.autoToggle = toggle('Auto', () => store.ui.autoPrecise, (v) => {
       store.setUI({ autoPrecise: v });
       if (v) this.onPrecise();
     }, 'Präzise Rechnung nach jeder Änderung automatisch starten');
@@ -109,7 +109,9 @@ export class ResultsPanel {
     this.targetBtn.classList.add('busy');
     this.targetProgress.textContent = 'Suche …';
     let steps = 0;
-    this.batch.run({ type: 'target', params: p0, key, quantity: q, target }, (m) => {
+    // polish on the chosen precision, so the precise result afterwards hits the target
+    const levels = PRECISION_LEVELS[s.ui.precision];
+    this.batch.run({ type: 'target', params: p0, key, quantity: q, target, levels }, (m) => {
       if (m.type === 'targetStep') {
         steps++;
         const def = DEF_BY_KEY[key];
@@ -173,7 +175,6 @@ export class ResultsPanel {
     const s = this.store;
     const p = s.params;
     const diff = isDiff(p);
-    const u = s.ui.unit;
     this.syncStatus();
     // target controls
     const tq = this.targetBox.querySelector('.tq')!;
@@ -231,13 +232,17 @@ export class ResultsPanel {
       items.push(['Z₁₁ (Matrix)', `${fmt(b.Zc![0], 5, true)} Ω`, 'Diagonalelement der Wellenwiderstandsmatrix Zc (Leiter 1)']);
       items.push(['εeff odd', fmt(b.eeffOdd!, 5, true)]);
       items.push(['εeff even', fmt(b.eeffEven!, 5, true)]);
+      const delayEven = (Math.sqrt(b.eeffEven!) / C0) * 1e9;
+      items.push(['Laufzeit odd', `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
+      items.push(['Laufzeit even', `${fmt(delayEven, 4, true)} ps/mm`, `${fmt(delayEven * 25.4, 4, true)} ps/inch`]);
       const k = (b.zeven! - b.zodd!) / (b.zeven! + b.zodd!);
       items.push(['Kopplung k', fmt(k, 4, true), 'Kopplungsfaktor (Z_even − Z_odd)/(Z_even + Z_odd)']);
-      const L11 = b.L[0], L12 = b.L[1], C11 = b.C[0], C12 = b.C[1];
+      const [L11, L12, , L22] = b.L;
+      const [C11, C12, , C22] = b.C;
+      const kb = 0.25 * (Math.abs(C12) / Math.sqrt(C11 * C22) + Math.abs(L12) / Math.sqrt(L11 * L22));
+      items.push(['NEXT', `${fmt(kb * 100, 3, true)} %`, 'Sättigendes Nahnebensprechen K_b = ¼(C_m/C + L_m/L) aus den Matrizen']);
       items.push(['L₁₁ / L₁₂', `${fmt(L11 * 1e6, 4, true)} / ${fmt(L12 * 1e6, 4, true)} nH/mm`, 'Induktivitätsmatrix', 'wide']);
       items.push(['C₁₁ / C₁₂', `${fmt(C11 * 1e9, 4, true)} / ${fmt(C12 * 1e9, 4, true)} pF/mm`, 'Maxwell-Kapazitätsmatrix', 'wide']);
-      items.push(['Laufzeit (odd)', `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
-      items.push(['v/c (odd)', fmt(1 / Math.sqrt(b.eeffOdd!), 4, true)]);
     } else {
       items.push(['εeff', fmt(ee, 5, true), 'Effektive Permittivität']);
       items.push(['v/c', fmt(1 / Math.sqrt(ee), 4, true), 'Ausbreitungsgeschwindigkeit relativ zu c₀']);
@@ -280,6 +285,5 @@ export class ResultsPanel {
     // solver info
     const lv = r.levels.join('+');
     this.info.innerHTML = `<span>${fmt(r.fine.nodes / 1000, 3)}k Knoten</span><span>Stufen ${lv}</span><span>${fmt(r.ms, 3)} ms</span><span>Richardson-extrapoliert</span>`;
-    void u;
   }
 }

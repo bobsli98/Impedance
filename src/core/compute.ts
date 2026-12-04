@@ -53,7 +53,8 @@ export function compute(p: Params, levels: [number, number] | [number], wantFiel
   return combineResults(st, levels, results, t0);
 }
 
-export type Quantity = 'z0' | 'zdiff' | 'zcomm' | 'zodd' | 'zeven' | 'eeff';
+export type Quantity = 'z0' | 'zdiff' | 'zcomm' | 'zodd' | 'zeven' | 'eeff' | 'eeffOdd' | 'eeffEven';
+export const QUANTITIES: Quantity[] = ['z0', 'zdiff', 'zcomm', 'zodd', 'zeven', 'eeff', 'eeffOdd', 'eeffEven'];
 
 export function quantity(r: SolveResult, q: Quantity): number {
   const v = r[q];

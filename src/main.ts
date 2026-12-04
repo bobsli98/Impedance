@@ -84,7 +84,8 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', {
     type: 'button',
     onclick: () => {
-      if (confirm('Alle Parameter auf Standardwerte zurücksetzen?')) store.setParams({ ...DEFAULT_PARAMS });
+      store.setParams({ ...DEFAULT_PARAMS });
+      toast('Auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
     },
   }, [icon('reset'), 'Zurücksetzen']),
 ]);
@@ -95,14 +96,16 @@ exportBtn.addEventListener('click', (e) => {
 });
 document.addEventListener('click', () => exportMenu.classList.add('hidden'));
 
+const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Rückgängig (Strg+Z)', onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
+const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Wiederholen (Strg+Y)', onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
 const header = el('header', { class: 'app-header' }, [
   el('div', { class: 'brand' }, [
     el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 24h26" class="g"/><path d="M10 20l2-7h8l2 7z" class="c"/><path d="M4 9c4 0 4-4 8-4s4 4 8 4 4-4 8-4" class="w"/></svg>` }),
     el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['2D-Feldlöser für Leiterbahnen'])]),
   ]),
   el('div', { class: 'header-tools' }, [
-    el('button', { type: 'button', class: 'btn icon-only', title: 'Rückgängig (Strg+Z)', onclick: () => store.undo() }, [icon('undo')]),
-    el('button', { type: 'button', class: 'btn icon-only', title: 'Wiederholen (Strg+Y)', onclick: () => store.redo() }, [icon('redo')]),
+    undoBtn,
+    redoBtn,
     el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
     el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
     el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern kopieren', onclick: () => share() }, [icon('share'), 'Teilen']),
@@ -211,6 +214,8 @@ document.getElementById('app')!.replaceWith(app);
 // ------------------------------------------------------------------ syncing
 function syncToolbar(): void {
   const ui = store.ui;
+  undoBtn.disabled = !store.canUndo;
+  redoBtn.disabled = !store.canRedo;
   viewSeg.sync();
   unitSeg.sync();
   precSeg.sync();

@@ -2,7 +2,7 @@ import type { Params, Topology } from '../core/types';
 import type { Store } from '../app/store';
 import { NUM_DEFS, type NumDef, type NumKey, TOPOLOGY_LABEL } from '../app/paramDefs';
 import { MATERIALS, MASK_MATERIALS, topologyDefaults } from '../app/defaults';
-import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM } from '../app/units';
+import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM, type LengthUnit } from '../app/units';
 import { isDiff, trapWidths, etchDelta } from '../core/structure';
 import { el, segmented, toggle } from './dom';
 
@@ -173,10 +173,12 @@ export class ControlsPanel {
       const d = etchDelta(p);
       const ang = p.t > 0 ? (d > 0 ? (Math.atan2(p.t, d) * 180) / Math.PI : 90) : 90;
       const u = s.ui.unit;
+      const clipped = p.etchMode !== 'none' && p.t > 0 && tw.narrow <= tw.base * 0.0201;
       etchInfo.innerHTML =
         p.etchMode === 'none'
           ? 'Rechteckiger Querschnitt'
-          : `Basis <b>${fmtLen(tw.base, u)}</b> · Schmal <b>${fmtLen(tw.narrow, u)}</b> ${UNIT_LABEL[u]} · θ <b>${fmt(ang, 3)}°</b> · Δ <b>${fmtLen(d, u, 3)}</b>`;
+          : `<span>Basis <b>${fmtLen(tw.base, u)}</b></span> · <span>Schmal <b>${fmtLen(tw.narrow, u)}</b> ${UNIT_LABEL[u]}</span> · <span>θ <b>${fmt(ang, 3)}°</b></span> · <span>Δ <b>${fmtLen(d, u, 3)}</b></span>` +
+            (clipped ? `<div class="warn">Ätzung größer als die Leiterbreite zulässt: schmale Seite auf 2 % der Basis begrenzt (Dreieck).</div>` : '');
     });
     const refWrap = el('div', { class: 'sub' }, [el('div', { class: 'sub-label' }, ['W bezieht sich auf']), refSeg.root]);
     this.root.append(
@@ -314,14 +316,16 @@ export class ControlsPanel {
     let v: number;
     try {
       // allow simple arithmetic like 0.2+0.05 or 5mil
-      const m = txt.match(/^([-+*/().\d\seE]+)\s*(mm|um|µm|mil)?$/);
+      // (copper thickness also accepts ounces: "1oz", "0.5 oz")
+      const m = txt.match(/^([-+*/().\d\seE]+)\s*(mm|um|µm|mil|oz)?$/i);
       if (!m) throw new Error();
+      const unit = m[2]?.toLowerCase();
+      if (unit && row.def.kind !== 'len') throw new Error();
+      if (unit === 'oz' && row.def.key !== 't') throw new Error();
       // eslint-disable-next-line no-new-func
       v = Function(`"use strict";return (${m[1]})`)();
-      if (row.def.kind === 'len') {
-        const u = m[2] ? (m[2] === 'µm' ? 'um' : (m[2] as 'mm' | 'um' | 'mil')) : this.store.ui.unit;
-        v = fromUnit(v, u);
-      }
+      if (unit === 'oz') v *= OZ_MM;
+      else if (row.def.kind === 'len') v = fromUnit(v, unit ? (unit === 'µm' ? 'um' : (unit as LengthUnit)) : this.store.ui.unit);
     } catch {
       row.input.classList.add('invalid');
       setTimeout(() => row.input.classList.remove('invalid'), 800);

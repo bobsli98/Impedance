@@ -57,21 +57,43 @@ export class LiveSolver {
     private autoPrecise: () => boolean = () => false,
   ) {
     for (let i = 0; i < CORES; i++) {
-      const w = makeWorker();
-      const slot = { w, job: null as Job | null };
-      w.onmessage = (ev: MessageEvent<WorkerResponse>) => this.handle(slot, ev.data);
-      w.onerror = (e) => {
-        console.error(e);
-        const j = slot.job;
-        slot.job = null;
-        if (j) {
-          j.running--;
-          j.failed = 'Worker-Fehler';
-          this.check(j);
-        }
-        this.pump();
-      };
+      const slot = { w: null as unknown as Worker, job: null as Job | null };
+      this.spawn(slot);
       this.workers.push(slot);
+    }
+  }
+
+  private spawn(slot: { w: Worker; job: Job | null }): void {
+    const w = makeWorker();
+    slot.w = w;
+    slot.job = null;
+    w.onmessage = (ev: MessageEvent<WorkerResponse>) => this.handle(slot, ev.data);
+    w.onerror = (e) => {
+      console.error(e);
+      const j = slot.job;
+      slot.job = null;
+      if (j) {
+        j.running--;
+        j.failed = 'Worker-Fehler';
+        this.check(j);
+      }
+      this.pump();
+    };
+  }
+
+  /**
+   * Drop a superseded job. Cheap tasks may finish (their workers keep warm
+   * caches); workers busy with expensive fine-mesh tasks are replaced at once,
+   * otherwise a precise run would block live updates for seconds.
+   */
+  private supersede(job: Job): void {
+    job.cancelled = true;
+    job.pending = [];
+    if (Math.max(...job.levels) < 4) return;
+    for (const slot of this.workers) {
+      if (slot.job !== job) continue;
+      slot.w.terminate();
+      this.spawn(slot);
     }
   }
 
@@ -90,30 +112,20 @@ export class LiveSolver {
     return f.join(',') + '|' + JSON.stringify(params);
   }
 
-  /** precise result already known for these parameters? */
-  hasFinal(params: Params): boolean {
-    return this.finalCache.has(this.cacheKey(params));
-  }
-
   private start(params: Params, stage: Stage): void {
     const key = JSON.stringify(params);
     this.latestKey = key;
     const cached = this.finalCache.get(this.cacheKey(params));
     if (cached && stage !== 'drag') {
       if (this.job) {
-        this.job.cancelled = true;
-        this.job.pending = [];
+        this.supersede(this.job);
         this.job = null;
       }
       this.onUpdate({ stage: 'final', result: cached, params });
       this.busyChanged(false, null);
       return;
     }
-    if (this.job && !this.job.cancelled) {
-      // supersede: drop queued tasks; running ones finish but are ignored
-      this.job.cancelled = true;
-      this.job.pending = [];
-    }
+    if (this.job && !this.job.cancelled) this.supersede(this.job);
     let st: Structure;
     try {
       st = buildStructure(params);
@@ -161,7 +173,10 @@ export class LiveSolver {
     if (job) {
       job.running--;
       if (msg.type === 'task') job.results.push(msg.result);
-      else if (msg.type === 'error') job.failed = msg.message;
+      else if (msg.type === 'error') {
+        job.failed = msg.message;
+        job.pending = [];
+      }
       this.check(job);
     }
     this.pump();

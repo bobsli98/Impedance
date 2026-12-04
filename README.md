@@ -24,22 +24,27 @@ npm test         # Genauigkeits- und Funktionstests
 - **Lötstopplack** mit eigenem εr und den Dicken C₁ (über dem Substrat),
   C₂ (über dem Leiter) und C₃ (zwischen den Leitern).
 - **Eingabe** per Slider (logarithmisch für Längen), per Textfeld mit Einheiten
-  und Rechenausdrücken (`5mil`, `0.1+0.02`, `35um`), per Pfeiltasten oder Mausrad
-  und per Ziehen direkt im Querschnitt (Kanten, Abstand, Höhen).
+  und Rechenausdrücken (`5mil`, `0.1+0.02`, `35um`, bei der Kupferdicke auch `1oz`),
+  per Pfeiltasten oder Mausrad und per Ziehen direkt im Querschnitt (Kanten,
+  Abstand, Höhen).
 - **Visualisierung** mit WebGL: |E|, Potential und Energiedichte, jeweils mit
   Feldlinien (Dichte proportional zum Fluss, optional animiert), Äquipotentiallinien,
   Netzansicht und Bemaßung. Ein Tooltip zeigt beim Überfahren φ, |E| und εr am
   Cursor. Bei Paaren lassen sich Odd- und Even-Mode umschalten.
-- **Ergebnisse:** Z₀, Z_diff, Z_cm, Z_odd und Z_even, εeff je Mode,
-  Laufzeitverzögerung, L- und C-Matrix, Kopplungsfaktor und Wellenlänge.
-  Daneben steht der Vergleich mit Näherungsformeln (Hammerstad-Jensen, IPC-2141,
-  Cohn, Wheeler, Wadell) samt Abweichung.
+- **Ergebnisse:** Z₀, Z_diff, Z_cm, Z_odd und Z_even, εeff und Laufzeit je Mode,
+  L- und C-Matrix, Kopplungsfaktor, Nahnebensprechen (NEXT) und Wellenlänge.
+  Daneben steht der Vergleich mit Näherungsformeln samt Abweichung:
+  Hammerstad-Jensen und IPC-2141 (Microstrip), Kirschning-Jansen (gekoppelte
+  Microstrip), Cohn und Wheeler (Stripline), Kapazitätssumme für asymmetrische
+  Stripline-Lagen und ein Odd-Mode-Wandmodell für Broadside.
 - **Zielimpedanz:** Die App passt einen beliebigen Parameter (W, S, H, εr, …)
-  automatisch an, bis die Zielimpedanz erreicht ist.
-- **Parameter-Sweep** als Diagramm, mit Formelkurve und CSV-Export. Ein Klick ins
-  Diagramm übernimmt den Wert.
+  automatisch an, bis die Zielimpedanz erreicht ist. Die Suche läuft erst grob,
+  dann mit der gewählten Präzision, und hält sich von ungültigen Geometrien fern.
+- **Parameter-Sweep** als Diagramm, mit Formelkurve und CSV-Export, auch für die
+  modalen εeff. Ein Klick ins Diagramm übernimmt den Wert.
 - **Toleranzanalyse:** Empfindlichkeiten ∂Z/∂x per Feldlöser, daraus Worst Case
-  und RSS gegen eine einstellbare Spezifikation.
+  und RSS gegen eine einstellbare Spezifikation. Sweep und Analyse zeigen an,
+  wenn sich die Geometrie seitdem geändert hat.
 - **Komfort:** Einheiten mm, µm und mil; Undo/Redo; der Zustand steckt in der URL
   (Teilen-Link). Dazu kommen JSON-Export und -Import, PNG-Export und das Kopieren
   einer Zusammenfassung.
@@ -51,7 +56,9 @@ verfeinertes Dreiecksnetz. Die Netzlinien folgen den Trapezflanken exakt. Gelös
 wird ∇·(εr∇φ)=0 mit linearen finiten Elementen und einem IC(0)-vorkonditionierten
 CG-Verfahren. Je Leiter gibt es eine Rechnung mit und eine ohne Dielektrikum.
 Daraus ergeben sich die Maxwell-Kapazitätsmatrix **C**, die Induktivitätsmatrix
-**L** = c⁻²·C₀⁻¹ und per Modalanalyse alle Leitungsparameter.
+**L** = c⁻²·C₀⁻¹ und per Modalanalyse alle Leitungsparameter: die
+Wellenwiderstandsmatrix Zc = (LC)^-½·L und die modalen εeff als Eigenwerte von
+C₀⁻¹C. Das gilt auch für asymmetrische Paare.
 
 Gerechnet wird immer auf zwei Netzstufen. Aus dem O(h²)-Fehlerverhalten
 extrapoliert die App per Richardson und schätzt daraus die angezeigte Unsicherheit.

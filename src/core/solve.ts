@@ -28,6 +28,27 @@ function mul2(A: number[], B: number[]): number[] {
   return [A[0] * B[0] + A[1] * B[2], A[0] * B[1] + A[1] * B[3], A[2] * B[0] + A[3] * B[2], A[2] * B[1] + A[3] * B[3]];
 }
 
+/**
+ * Modal effective permittivities: eigenvalues of c0^2 L C = Cv^-1 C. The mode
+ * whose voltage eigenvector has opposite signs on the two lines is the odd
+ * (differential-like) one. For symmetric pairs this reduces to the classic
+ * odd/even capacitance ratios; for asymmetric pairs it is the exact c/pi-mode
+ * value instead of an approximation.
+ */
+export function modalEeff(C: number[], Cv: number[]): { eOdd: number; eEven: number } {
+  const M = mul2(inv2(Cv), C);
+  const tr = M[0] + M[3];
+  const det = M[0] * M[3] - M[1] * M[2];
+  const disc = Math.max(0, (tr * tr) / 4 - det);
+  const r = Math.sqrt(disc);
+  const l1 = tr / 2 + r, l2 = tr / 2 - r;
+  if (r < 1e-12 * tr) return { eOdd: tr / 2, eEven: tr / 2 };
+  // eigenvector of l1: (M01, l1 - M00), or (l1 - M11, M10) if M01 vanishes
+  const v = Math.abs(M[1]) > Math.abs(M[2]) ? [M[1], l1 - M[0]] : [l1 - M[3], M[2]];
+  const l1IsOdd = v[0] * v[1] < 0;
+  return l1IsOdd ? { eOdd: l1, eEven: l2 } : { eOdd: l2, eEven: l1 };
+}
+
 /** Derive line parameters from capacitance matrices (F/m). */
 export function lineParams(nC: number, C: number[], Cv: number[]): Omit<SolveResult, 'nodes' | 'iterations' | 'ms'> {
   if (nC === 1) {
@@ -48,11 +69,7 @@ export function lineParams(nC: number, C: number[], Cv: number[]): Omit<SolveRes
   const Zc = mul2(inv2(S), L);
   const zdiff = Zc[0] + Zc[3] - Zc[1] - Zc[2];
   const zcomm = (Zc[0] + Zc[3] + Zc[1] + Zc[2]) / 4;
-  // odd/even mode capacitances (exact for symmetric pairs)
-  const cOdd = (C[0] + C[3]) / 2 - C[1];
-  const cEven = (C[0] + C[3]) / 2 + C[1];
-  const c0Odd = (Cv[0] + Cv[3]) / 2 - Cv[1];
-  const c0Even = (Cv[0] + Cv[3]) / 2 + Cv[1];
+  const { eOdd, eEven } = modalEeff(C, Cv);
   // self term of the characteristic impedance matrix of line 1
   const z0 = Zc[0];
   return {
@@ -66,8 +83,8 @@ export function lineParams(nC: number, C: number[], Cv: number[]): Omit<SolveRes
     zcomm,
     zodd: zdiff / 2,
     zeven: zcomm * 2,
-    eeffOdd: cOdd / c0Odd,
-    eeffEven: cEven / c0Even,
+    eeffOdd: eOdd,
+    eeffEven: eEven,
     Zc,
   };
 }

@@ -1,0 +1,64 @@
+import { test, expect, beforeAll } from 'vitest';
+import { sanitize } from '../src/app/paramDefs';
+import { DEFAULT_PARAMS } from '../src/app/defaults';
+import type { Params } from '../src/core/types';
+
+// The store touches browser globals; give it a minimal stand-in.
+let mod: typeof import('../src/app/store');
+beforeAll(async () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.window = globalThis;
+  const state = { v: 1, u: 'furlong', p: { topology: 'coax', w: '0.25', evil: '<script>', diff: 'yes' } };
+  const hash = btoa(JSON.stringify(state)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  g.location = { hash: '#p=' + hash, href: 'http://localhost/#p=' + hash };
+  mod = await import('../src/app/store');
+});
+
+test('sanitize repairs untrusted parameters', () => {
+  const p = { ...DEFAULT_PARAMS, topology: 'banana', etchMode: 7, w: 'abc', h1: -5, diff: 1, foo: 'bar' } as unknown as Params;
+  sanitize(p);
+  expect(p.topology).toBe('microstrip');
+  expect(p.etchMode).toBe('delta');
+  expect(isFinite(p.w) && p.w > 0).toBe(true);
+  expect(p.h1).toBeGreaterThan(0);
+  expect(p.diff).toBe(true);
+  expect('foo' in p).toBe(false);
+  const b = { ...DEFAULT_PARAMS, topology: 'broadside', diff: false } as Params;
+  sanitize(b);
+  expect(b.diff).toBe(true);
+});
+
+test('a shared link with invalid content falls back to safe values', () => {
+  const s = new mod.Store();
+  expect(s.ui.unit).toBe('mm');
+  expect(s.params.topology).toBe('microstrip');
+  expect(s.params.w).toBe(0.25);
+  expect(s.params.diff).toBe(true);
+  expect('evil' in s.params).toBe(false);
+});
+
+test('sanitizeUI keeps valid values and drops the rest', () => {
+  const ui = mod.sanitizeUI({ unit: 'mil', precision: 'ultra' as never, target: NaN, lens: 'off', colormap: 'turbo', showMesh: 'yes' as never });
+  expect(ui.unit).toBe('mil');
+  expect(ui.precision).toBe(mod.DEFAULT_UI.precision);
+  expect(ui.target).toBe(mod.DEFAULT_UI.target);
+  expect(ui.lens).toBe('off');
+  expect(ui.colormap).toBe('turbo');
+  expect(ui.showMesh).toBe(mod.DEFAULT_UI.showMesh);
+});
+
+test('a whole drag is one undo step', () => {
+  const s = new mod.Store();
+  const w0 = s.params.w;
+  expect(s.canUndo).toBe(false);
+  s.interacting = true;
+  for (let i = 1; i <= 5; i++) s.setParams({ w: w0 + i * 0.01 });
+  s.interacting = false;
+  expect(s.canUndo).toBe(true);
+  s.undo();
+  expect(s.params.w).toBe(w0);
+  expect(s.canUndo).toBe(false);
+  expect(s.canRedo).toBe(true);
+  s.redo();
+  expect(s.params.w).toBeCloseTo(w0 + 0.05, 12);
+});

@@ -10,19 +10,6 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
   const req = ev.data;
   try {
     switch (req.type) {
-      case 'solve': {
-        const r = compute(req.params, req.levels, req.field);
-        const transfer: Transferable[] = [];
-        if (r.field) {
-          const f = r.field;
-          transfer.push(f.xy.buffer, f.tri.buffer, f.erTri.buffer);
-          f.phi.forEach((a) => transfer.push(a.buffer));
-          f.emag.forEach((a) => transfer.push(a.buffer));
-          f.eTri.forEach((a) => transfer.push(a.buffer));
-        }
-        post({ type: 'solve', id: req.id, result: r }, transfer);
-        break;
-      }
       case 'task': {
         const r = runTask(req.st, req.spec);
         const transfer: Transferable[] = [];
@@ -42,8 +29,13 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         break;
       }
       case 'target': {
-        const r = solveTarget(req.params, req.key, req.quantity, req.target, (x, z) =>
-          post({ type: 'targetStep', id: req.id, x, z }),
+        const r = solveTarget(
+          req.params,
+          req.key,
+          req.quantity,
+          req.target,
+          (x, z) => post({ type: 'targetStep', id: req.id, x, z }),
+          req.levels,
         );
         post({ type: 'target', id: req.id, result: r });
         break;

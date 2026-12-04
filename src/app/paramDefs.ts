@@ -1,5 +1,6 @@
 import type { Params } from '../core/types';
 import { isDiff } from '../core/structure';
+import { DEFAULT_PARAMS } from './defaults';
 
 export type NumKey =
   | 'w' | 'w2' | 's' | 't' | 'etchDelta' | 'etchAngle' | 'etchFactor'
@@ -148,14 +149,23 @@ export const TOPOLOGY_LABEL: Record<Params['topology'], string> = {
   broadside: 'Broadside-Stripline',
 };
 
-/** Validate and repair parameters in place. Returns list of warnings. */
-export function sanitize(p: Params): string[] {
-  const warn: string[] = [];
+/** Validate and repair parameters in place (shared links and imported files are untrusted). */
+export function sanitize(p: Params): void {
   for (const d of NUM_DEFS) {
-    const v = p[d.key];
-    if (!isFinite(v)) p[d.key] = d.min;
+    const v = Number(p[d.key]);
+    p[d.key] = isFinite(v) ? v : d.min;
     p[d.key] = Math.min(d.hardMax, Math.max(d.hardMin, p[d.key]));
   }
+  // unknown keys (old versions, foreign files) are dropped
+  for (const k of Object.keys(p)) if (!(k in DEFAULT_PARAMS)) delete (p as unknown as Record<string, unknown>)[k];
+  // enumerations and flags (imported files and shared links are untrusted)
+  const oneOf = <K extends keyof Params>(k: K, allowed: readonly Params[K][], dflt: Params[K]) => {
+    if (!allowed.includes(p[k])) p[k] = dflt;
+  };
+  oneOf('topology', ['microstrip', 'embedded', 'stripline', 'broadside'], 'microstrip');
+  oneOf('etchMode', ['none', 'delta', 'angle', 'factor'], 'delta');
+  oneOf('widthRef', ['base', 'mid', 'narrow'], 'base');
+  oneOf('traceOn', ['lower', 'upper'], 'lower');
+  for (const k of ['diff', 'equalWidths', 'invert', 'symmetric', 'coreBetween', 'mask'] as const) p[k] = !!p[k];
   if (p.topology === 'broadside') p.diff = true;
-  return warn;
 }

@@ -1,11 +1,11 @@
 import type { Params } from '../core/types';
-import type { Quantity } from '../core/compute';
+import { QUANTITIES, type Quantity } from '../core/compute';
 import type { Sensitivity, SweepPoint } from '../core/batch';
 import { isDiff } from '../core/structure';
 import type { Store } from '../app/store';
 import { BatchRunner } from '../app/solverClient';
 import { NUM_DEFS, DEF_BY_KEY, type NumKey } from '../app/paramDefs';
-import { fmt, toUnit, fromUnit, UNIT_LABEL } from '../app/units';
+import { fmt, toUnit, fromUnit, UNIT_LABEL, type LengthUnit } from '../app/units';
 import { LineChart } from './chart';
 import { el, icon, download, segmented, toast } from './dom';
 
@@ -16,6 +16,8 @@ const Q_LABEL: Record<Quantity, string> = {
   zodd: 'Z_odd',
   zeven: 'Z_even',
   eeff: 'εeff',
+  eeffOdd: 'εeff,odd',
+  eeffEven: 'εeff,even',
 };
 
 const TOL_DEFAULT: Partial<Record<NumKey, number>> = {
@@ -39,15 +41,19 @@ export class BottomPanel {
   private sweepQ!: HTMLSelectElement;
   private sweepBtn!: HTMLButtonElement;
   private sweepStatus!: HTMLElement;
+  private sweepStale!: HTMLElement;
   private tolBody!: HTMLElement;
   private tolSummary!: HTMLElement;
   private tolBtn!: HTMLButtonElement;
   private tolValues: Partial<Record<NumKey, number>> = { ...TOL_DEFAULT };
   private tolEnabled: Partial<Record<NumKey, boolean>> = {};
   private sens: Sensitivity[] = [];
+  private tolParams: Params | null = null;
+  private tolStale!: HTMLElement;
   private nominal = NaN;
   private tolSpec = 10;
   private lastKeyCtx = '';
+  private lastUnit: LengthUnit | null = null;
 
   constructor(private store: Store) {
     this.tabSeg = segmented(
@@ -80,6 +86,7 @@ export class BottomPanel {
     this.sweepQ = el('select') as HTMLSelectElement;
     this.sweepBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), 'Sweep starten']) as HTMLButtonElement;
     this.sweepStatus = el('span', { class: 'muted small' });
+    this.sweepStale = el('span', { class: 'stale-badge', title: 'Die Geometrie wurde seit dem Sweep geändert' }, ['veraltet']);
     const csv = el('button', { type: 'button', class: 'btn ghost', title: 'CSV exportieren' }, [icon('download'), 'CSV']);
     this.sweepKey.addEventListener('change', () => this.defaultRange());
     this.sweepBtn.addEventListener('click', () => this.runSweep());
@@ -102,6 +109,7 @@ export class BottomPanel {
         this.sweepBtn,
         csv,
         this.sweepStatus,
+        this.sweepStale,
       ]),
       this.chart.root,
     ]);
@@ -210,7 +218,7 @@ export class BottomPanel {
       ],
       {
         xLabel: `${def.symbol(p)} ${def.label(p)}${unit ? ` [${unit}]` : ''}`,
-        yLabel: q === 'eeff' ? 'εeff' : `${Q_LABEL[q]} [Ω]`,
+        yLabel: q.startsWith('eeff') ? Q_LABEL[q] : `${Q_LABEL[q]} [Ω]`,
         xFormat: (v) => fmt(v, 4),
         yFormat: (v) => fmt(v, 4),
         xName: def.symbol(p),
@@ -227,7 +235,7 @@ export class BottomPanel {
     }
     const s = this.store;
     const def = DEF_BY_KEY[this.sweepMeta.key];
-    const qs: Quantity[] = ['z0', 'zdiff', 'zcomm', 'zodd', 'zeven', 'eeff'];
+    const qs = QUANTITIES;
     const used = qs.filter((q) => this.sweepData.some((p) => p && p.y[q] !== undefined));
     const head = [`${def.key}${def.kind === 'len' ? `_${s.ui.unit}` : ''}`, ...used, 'formula_' + this.sweepMeta.q];
     const lines = [head.join(';')];
@@ -243,6 +251,7 @@ export class BottomPanel {
   private buildTol(): HTMLElement {
     this.tolBody = el('tbody');
     this.tolSummary = el('div', { class: 'tol-summary' });
+    this.tolStale = el('span', { class: 'stale-badge', title: 'Die Geometrie wurde seit der Analyse geändert' }, ['veraltet']);
     this.tolBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), 'Analysieren']) as HTMLButtonElement;
     this.tolBtn.addEventListener('click', () => this.runTol());
     const spec = el('input', { type: 'text', inputmode: 'decimal', class: 'short', value: String(this.tolSpec) }) as HTMLInputElement;
@@ -255,6 +264,7 @@ export class BottomPanel {
       el('div', { class: 'toolbar-row' }, [
         this.tolBtn,
         el('label', {}, ['Spezifikation ± ', spec, el('span', { class: 'unit' }, ['%'])]),
+        this.tolStale,
         el('span', { class: 'muted small' }, ['Empfindlichkeit per zentraler Differenz (Feldlöser), Worst-Case = Σ|∂Z/∂x·Δx|, RSS = √Σ(∂Z/∂x·Δx)²']),
       ]),
       el('div', { class: 'tol-wrap' }, [
@@ -291,6 +301,7 @@ export class BottomPanel {
     const keys = this.tolKeys().filter((k) => this.tolEnabled[k] !== false);
     const q: Quantity = isDiff(s.params) ? 'zdiff' : 'z0';
     this.sens = [];
+    this.tolParams = { ...s.params };
     this.nominal = NaN;
     this.setTolBusy(true);
     this.renderTol();
@@ -384,7 +395,9 @@ export class BottomPanel {
     this.tabSeg.sync();
     for (const [k, page] of Object.entries(this.pages)) page.style.display = k === s.ui.bottomTab ? '' : 'none';
     // sweep parameter choices
-    const ctx = `${p.topology}|${isDiff(p)}|${p.equalWidths}|${p.etchMode}|${p.mask}|${p.symmetric}|${s.ui.unit}`;
+    if (this.lastUnit !== null && this.lastUnit !== s.ui.unit) this.convertRange(this.lastUnit);
+    this.lastUnit = s.ui.unit;
+    const ctx = `${p.topology}|${isDiff(p)}|${p.equalWidths}|${p.etchMode}|${p.mask}|${p.symmetric}`;
     if (ctx !== this.lastKeyCtx) {
       this.lastKeyCtx = ctx;
       const prev = this.sweepKey.value;
@@ -393,15 +406,41 @@ export class BottomPanel {
       if ([...this.sweepKey.options].some((o) => o.value === prev)) this.sweepKey.value = prev;
       const qPrev = this.sweepQ.value;
       this.sweepQ.innerHTML = '';
-      const qs: Quantity[] = isDiff(p) ? ['zdiff', 'zcomm', 'zodd', 'zeven', 'eeff'] : ['z0', 'eeff'];
+      const qs: Quantity[] = isDiff(p) ? ['zdiff', 'zcomm', 'zodd', 'zeven', 'eeffOdd', 'eeffEven'] : ['z0', 'eeff'];
       for (const q of qs) this.sweepQ.append(el('option', { value: q }, [Q_LABEL[q]]));
       if (qs.includes(qPrev as Quantity)) this.sweepQ.value = qPrev;
-      this.defaultRange();
+      if (this.sweepKey.value !== prev || !this.sweepFrom.value) this.defaultRange();
       this.sens = [];
+      this.tolParams = null;
     }
+    const m = this.sweepMeta;
+    this.sweepStale.hidden = !m || sameParams(m.params, p, m.key);
+    this.tolStale.hidden = !this.tolParams || sameParams(this.tolParams, p);
     this.drawSweep();
     if (s.ui.bottomTab === 'tol') this.renderTol();
   }
+
+  /** Re-express the sweep range in the new length unit instead of resetting it. */
+  private convertRange(from: LengthUnit): void {
+    const def = DEF_BY_KEY[this.sweepKey.value as NumKey];
+    if (!def || def.kind !== 'len') return;
+    const to = this.store.ui.unit;
+    for (const inp of [this.sweepFrom, this.sweepTo]) {
+      const v = Number(inp.value.replace(',', '.'));
+      if (isFinite(v) && inp.value.trim() !== '') inp.value = fmt(toUnit(fromUnit(v, from), to), 4);
+    }
+    const unit = this.pages.sweep?.querySelector('.sweep-unit');
+    if (unit) unit.textContent = UNIT_LABEL[to];
+  }
+}
+
+/** True when both parameter sets describe the same structure (optionally ignoring one key). */
+function sameParams(a: Params, b: Params, ignore?: keyof Params): boolean {
+  for (const k of Object.keys(b) as (keyof Params)[]) {
+    if (k === ignore) continue;
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
 }
 
 const METHOD_HTML = `
@@ -428,7 +467,7 @@ const METHOD_HTML = `
     </table>
     <p><b>Live und präzise:</b> Während man zieht, rechnet die App auf den Stufen 1+2, nach dem Loslassen auf 2+3.
     Diese Live-Werte liegen typisch innerhalb von 0,05 %. <b>Präzise berechnen</b> (Strg+Enter) rechnet mit der gewählten
-    Präzision. Mit <i>automatisch</i> geschieht das nach jeder Änderung. Bereits präzise gerechnete Parameter-Sätze kommen
+    Präzision. Mit <i>Auto</i> geschieht das nach jeder Änderung. Bereits präzise gerechnete Parameter-Sätze kommen
     aus dem Cache, etwa bei Rückgängig/Wiederholen.</p>
     <p class="muted">Die angezeigte Unsicherheit schätzt den Restfehler der Diskretisierung ab. Die reale Genauigkeit wird
     durch die Eingabedaten (ε<sub>r</sub> bei Frequenz, Fertigungstoleranzen) begrenzt.</p>
@@ -438,7 +477,8 @@ const METHOD_HTML = `
     <p>Aus <b>L</b> und <b>C</b> wird die Wellenwiderstandsmatrix <b>Z<sub>c</sub> = (LC)<sup>−½</sup>L</b> bestimmt.
     Daraus: Z<sub>diff</sub> = Z₁₁ + Z₂₂ − 2Z₁₂ und Z<sub>cm</sub> = (Z₁₁ + Z₂₂ + 2Z₁₂)/4 –
     korrekt auch für asymmetrische Paare. Bei symmetrischen Paaren gilt Z<sub>diff</sub> = 2Z<sub>odd</sub>,
-    Z<sub>cm</sub> = Z<sub>even</sub>/2.</p>
+    Z<sub>cm</sub> = Z<sub>even</sub>/2. Die modalen ε<sub>eff</sub> sind die Eigenwerte von <b>C₀⁻¹C</b>,
+    das Nahnebensprechen folgt aus K<sub>b</sub> = ¼(C<sub>m</sub>/C + L<sub>m</sub>/L).</p>
     <h4>Konventionen</h4>
     <ul>
       <li><b>H</b> wird jeweils von der Leiterunter- bzw. -oberkante zur Bezugsebene gemessen.</li>
@@ -448,11 +488,26 @@ const METHOD_HTML = `
     </ul>
   </div>
   <div>
+    <h4>Näherungsformeln zum Vergleich</h4>
+    <ul>
+      <li><b>Microstrip:</b> Hammerstad-Jensen mit Dickenkorrektur, IPC-2141; Paare nach Kirschning-Jansen
+      (Breitenkorrektur für T, Flankenkapazität im Odd-Mode).</li>
+      <li><b>Lötstopplack und Embedded:</b> Korrektur der effektiven Permittivität je Mode.</li>
+      <li><b>Stripline:</b> Cohn (exakt für T = 0), Wheeler für dicke Leiter. Asymmetrische Lagen und
+      versetzte Paare werden als Summe der Kapazitäten beider Hälften gerechnet.</li>
+      <li><b>Broadside:</b> Odd-Mode-Wandmodell, Mittelebene als elektrische Wand.</li>
+    </ul>
+    <p class="muted">Formeln setzen rechteckige Leiter gleicher Breite voraus; Trapeze gehen mit ihrer mittleren Breite ein.
+    Typische Abweichung zum Feldlöser: unter 1 % (Microstrip, Stripline), 1–3 % bei Paaren in geschichteten Medien.</p>
+  </div>
+  <div>
     <h4>Bedienung</h4>
     <ul>
-      <li>Zahlenfelder: Pfeiltasten ↑/↓ (Shift ×10, Alt ×0,1), Mausrad bei Fokus, Rechenausdrücke wie <code>0.2+0.05</code> oder <code>5mil</code>.</li>
-      <li>Im Querschnitt: Leiterkanten ziehen ändert W bzw. S, Leiter ziehen ändert Höhe bzw. Abstand. Mausrad zoomt, Ziehen verschiebt, Doppelklick passt ein.</li>
-      <li>Strg+Z / Strg+Y: Rückgängig / Wiederholen.</li>
+      <li>Zahlenfelder: Pfeiltasten ↑/↓ (Shift ×10, Alt ×0,1), Mausrad bei Fokus, Rechenausdrücke wie <code>0.2+0.05</code>,
+      Einheiten wie <code>5mil</code> oder <code>35um</code>, bei der Kupferdicke auch <code>1oz</code>.</li>
+      <li>Im Querschnitt: Leiterkanten ziehen ändert W bzw. S, Leiter ziehen ändert Höhe bzw. Abstand. Mausrad zoomt, Ziehen verschiebt;
+      <kbd>F</kbd> oder Doppelklick schaltet den Auto-Zoom wieder ein.</li>
+      <li><kbd>Strg</kbd>+<kbd>Enter</kbd>: präzise berechnen · <kbd>Strg</kbd>+<kbd>Z</kbd> / <kbd>Strg</kbd>+<kbd>Y</kbd>: Rückgängig / Wiederholen.</li>
       <li>Der Zustand steckt in der URL – „Teilen“ kopiert einen Link mit allen Parametern.</li>
     </ul>
   </div>

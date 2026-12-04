@@ -595,6 +595,9 @@ input.short {
   border-radius: 7px;
   padding: 6px 8px;
 }
+.info-line span {
+  white-space: nowrap;
+}
 .info-line b {
   color: var(--text);
   font-family: var(--font-num);
@@ -1379,4 +1382,32 @@ table.mini th {
 
 .kv.wide {
   grid-column: span 2;
+}
+
+.btn:disabled,
+.btn:disabled:hover {
+  opacity: 0.38;
+  cursor: default;
+  background: transparent;
+}
+.stale-badge {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.stale-badge[hidden] {
+  display: none;
+}
+.method kbd {
+  font-family: var(--font-num);
+  font-size: 11px;
+  padding: 0 5px;
+  border: 1px solid var(--line, #2a3442);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
 }
