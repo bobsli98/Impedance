@@ -23,6 +23,9 @@ interface Handle {
 }
 
 const COPPER = '#d4924f';
+/** parameters that change the trace shape: editing them shows the detail lens */
+const SHAPE_KEYS: (keyof Params)[] = ['t', 'etchMode', 'etchDelta', 'etchAngle', 'etchFactor', 'widthRef', 'invert', 'traceOn', 'coreBetween', 'c2'];
+const LENS_DIMS = ['t', 'etch', 'c2'];
 const COPPER_DARK = '#8a5527';
 const COPPER_LIGHT = '#f3c08a';
 
@@ -43,6 +46,12 @@ export class CrossSectionView {
   private ctx: CanvasRenderingContext2D;
   private cam: Cam = { cx: 0, cy: 0, scale: 100, w: 800, h: 500 };
   private autoFit = true;
+  private camAnim: { from: Cam; to: { cx: number; cy: number; scale: number }; t0: number; dur: number } | null = null;
+  private tickRaf = 0;
+  private inLens = false;
+  private lensAlpha = 0;
+  private lensUntil = 0;
+  private prevParams: Params | null = null;
   private st: Structure;
   private field: FieldData | null = null;
   private fieldKey = '';
@@ -63,6 +72,7 @@ export class CrossSectionView {
   private dpr = 1;
   private drag: null | { kind: 'pan' | 'handle'; id?: string; sx: number; sy: number; cam: Cam; p0: Params; axis?: 'x' | 'y' } = null;
   onDragEnd: () => void = () => {};
+  onAutoFitChange: (on: boolean) => void = () => {};
 
   constructor(private store: Store) {
     this.st = buildStructure(store.params);
@@ -82,8 +92,29 @@ export class CrossSectionView {
   setParams(p: Params): void {
     this.st = buildStructure(p);
     this.stale = this.field !== null && JSON.stringify(p) !== this.fieldKey;
-    if (this.autoFit) this.fit(false);
+    const first = this.prevParams === null;
+    // the detail lens pops up while the trace shape is being changed
+    if (!first && SHAPE_KEYS.some((k) => p[k] !== this.prevParams![k])) {
+      this.lensUntil = performance.now() + 2600;
+      this.kick();
+    }
+    this.prevParams = { ...p };
+    if (this.autoFit) {
+      if (first) Object.assign(this.cam, this.fitTarget());
+      else if (!this.store.interacting) this.animateTo(this.fitTarget());
+      else if (this.drag?.kind !== 'handle') {
+        // while dragging a slider the frame holds still so changes are visible;
+        // it only zooms out when the structure no longer fits
+        const t = this.fitTarget();
+        if (t.scale < this.cam.scale * 0.92) this.animateTo({ ...t, scale: t.scale * 0.85 });
+      }
+    }
     this.render();
+  }
+
+  /** an interaction (slider or handle drag) has ended */
+  settle(): void {
+    if (this.autoFit) this.animateTo(this.fitTarget());
   }
 
   setField(field: FieldData, params: Params): void {
@@ -101,6 +132,7 @@ export class CrossSectionView {
     if (dim === this.highlight) return;
     this.highlight = dim;
     this.drawOverlay();
+    this.kick();
   }
 
   setStatus(html: string): void {
@@ -111,24 +143,110 @@ export class CrossSectionView {
     this.updateScalar();
     this.render();
     this.syncAnimation();
+    this.kick();
   }
 
+  /** fit to the structure (user action): re-enables auto zoom */
   fit(render = true): void {
+    this.setAutoFit(true);
+    if (render) this.animateTo(this.fitTarget());
+    else {
+      this.camAnim = null;
+      Object.assign(this.cam, this.fitTarget());
+      this.gridDirty = true;
+    }
+  }
+
+  isAutoFit(): boolean {
+    return this.autoFit;
+  }
+
+  private setAutoFit(on: boolean): void {
+    if (!on) this.camAnim = null;
+    if (on === this.autoFit) return;
+    this.autoFit = on;
+    this.onAutoFitChange(on);
+  }
+
+  private animateTo(t: { cx: number; cy: number; scale: number }): void {
+    const c = this.cam;
+    const d = Math.abs(Math.log(t.scale / c.scale)) + (Math.hypot(t.cx - c.cx, t.cy - c.cy) * t.scale) / 400;
+    if (d < 2e-3) return;
+    this.camAnim = { from: { ...c }, to: t, t0: performance.now(), dur: 420 };
+    this.kick();
+  }
+
+  /** run the animation ticker (camera tween, lens fade) while needed */
+  private kick(): void {
+    if (this.tickRaf) return;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(64, now - last);
+      last = now;
+      let changed = false, more = false;
+      const a = this.camAnim;
+      if (a) {
+        const k = Math.min(1, (now - a.t0) / a.dur);
+        const e = 1 - Math.pow(1 - k, 3);
+        this.cam.scale = Math.exp(Math.log(a.from.scale) + (Math.log(a.to.scale) - Math.log(a.from.scale)) * e);
+        this.cam.cx = a.from.cx + (a.to.cx - a.from.cx) * e;
+        this.cam.cy = a.from.cy + (a.to.cy - a.from.cy) * e;
+        changed = true;
+        if (k >= 1) {
+          this.camAnim = null;
+          this.gridDirty = true;
+        } else more = true;
+      }
+      const want = this.lensWanted(now) ? 1 : 0;
+      if (this.lensAlpha !== want) {
+        const step = dt / 170;
+        this.lensAlpha = want > this.lensAlpha ? Math.min(1, this.lensAlpha + step) : Math.max(0, this.lensAlpha - step);
+        changed = true;
+        more = true;
+      }
+      if (this.store.ui.lens === 'auto' && now < this.lensUntil) more = true;
+      if (changed) {
+        if (a) this.render();
+        else this.drawOverlay();
+      }
+      this.tickRaf = more ? requestAnimationFrame(tick) : 0;
+    };
+    this.tickRaf = requestAnimationFrame(tick);
+  }
+
+  private lensWanted(now: number): boolean {
+    const m = this.store.ui.lens;
+    if (m === 'off' || !this.lensPossible()) return false;
+    if (m === 'on') return true;
+    if (this.lensZoom() < 1.8) return false;
+    return (this.highlight !== null && LENS_DIMS.includes(this.highlight)) || now < this.lensUntil;
+  }
+
+  /** magnification the lens would have relative to the main view */
+  private lensZoom(): number {
+    const tr = this.st.traces.find((t) => t.t > 0);
+    if (!tr) return 1;
+    const LW = Math.min(300, this.cam.w * 0.32), LH = LW * 0.66;
+    const spanY = tr.t + (this.st.mask?.c2 ?? 0);
+    return Math.min(LH / (spanY * 1.75), LW / (Math.abs(tr.wb - tr.wt) * 1.5 + 1e-12)) / this.cam.scale;
+  }
+
+  private lensPossible(): boolean {
+    return this.cam.w >= 560 && this.cam.h >= 300 && this.st.traces.some((t) => t.t > 0);
+  }
+
+  private fitTarget(): { cx: number; cy: number; scale: number } {
     const b = this.focusBox();
     const pad = { l: 70, r: 110, t: 50, b: 40 };
     const w = Math.max(50, this.cam.w - pad.l - pad.r), h = Math.max(50, this.cam.h - pad.t - pad.b);
     const scale = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0));
-    this.cam.scale = scale;
-    this.cam.cx = (b.x0 + b.x1) / 2 + (pad.r - pad.l) / 2 / scale;
-    if (this.st.topGround === null) {
-      // open structure: put the ground plane near the bottom, extra room goes to the air above
-      this.cam.cy = Math.min(b.y0 + (this.cam.h / 2 - pad.b) / scale, (b.y0 + b.y1) / 2 + (pad.t - pad.b) / 2 / scale + (b.y1 - b.y0) * 0.6);
-    } else this.cam.cy = (b.y0 + b.y1) / 2 + (pad.t - pad.b) / 2 / scale;
-    this.gridDirty = true;
-    if (render) {
-      this.autoFit = true;
-      this.render();
-    }
+    const cx = (b.x0 + b.x1) / 2 + (pad.r - pad.l) / 2 / scale;
+    // open structure: put the ground plane near the bottom, extra room goes to the air above
+    const cy =
+      this.st.topGround === null
+        ? Math.min(b.y0 + (this.cam.h / 2 - pad.b) / scale, (b.y0 + b.y1) / 2 + (pad.t - pad.b) / 2 / scale + (b.y1 - b.y0) * 0.6)
+        : (b.y0 + b.y1) / 2 + (pad.t - pad.b) / 2 / scale;
+    return { cx, cy, scale };
   }
 
   /** composite PNG of field + overlay */
@@ -256,7 +374,10 @@ export class CrossSectionView {
     this.overlay.style.height = this.cam.h + 'px';
     this.gl.canvas.style.width = this.cam.w + 'px';
     this.gl.canvas.style.height = this.cam.h + 'px';
-    if (this.autoFit) this.fit(false);
+    if (this.autoFit) {
+      this.camAnim = null;
+      Object.assign(this.cam, this.fitTarget());
+    }
     this.gridDirty = true;
     this.render();
   }
@@ -280,7 +401,7 @@ export class CrossSectionView {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.cam.w, this.cam.h);
     const sf = this.showField();
-    if (sf && !this.stale) this.ensureGrid();
+    if (sf && !this.stale && !this.camAnim) this.ensureGrid();
     this.handles = [];
 
     this.drawLayers(sf);
@@ -293,6 +414,7 @@ export class CrossSectionView {
     this.drawMask(sf);
     this.drawTraces(sf);
     if (ui.showDims) this.drawDimensions();
+    this.drawLens();
     this.drawHover();
   }
 
@@ -350,7 +472,7 @@ export class CrossSectionView {
       }
       // label at the right
       const midY = (y0 + y1) / 2;
-      if (y0 - y1 > 16) {
+      if (y0 - y1 > 16 && !this.inLens) {
         const txt = `εr ${fmt(l.er, 3)}`;
         const hl = this.highlight && this.isLayerHighlighted(l);
         const tw = ctx.measureText(txt).width;
@@ -369,7 +491,7 @@ export class CrossSectionView {
         }
       }
     }
-    if (st.topGround === null) {
+    if (st.topGround === null && !this.inLens) {
       const yTop = Math.max(...st.layers.map((l) => l.y1));
       const y = this.wy(yTop);
       const txt = 'Luft  εr 1';
@@ -833,6 +955,123 @@ export class CrossSectionView {
     ctx.fillText(text, bx + 7, by + h / 2 + 4);
   }
 
+  // ------------------------------------------------------------ detail lens
+  /** magnified inset of a trace flank: shows thickness, etch and angle in detail */
+  private drawLens(): void {
+    const alpha = this.lensAlpha;
+    if (alpha <= 0.01 || !this.lensPossible() || this.inLens) return;
+    const tr = [...this.st.traces].filter((t) => t.t > 0).sort((a, b) => b.cx - a.cx)[0];
+    const ctx = this.ctx;
+    const LW = Math.round(Math.min(300, this.cam.w * 0.32)), LH = Math.round(LW * 0.66);
+    const X0 = 12, Y0 = 46;
+    const c = traceCorners(tr); // bl, br, tr, tl
+    const xb = c[1][0], xt = c[2][0];
+    const mask = this.st.mask;
+    const c2 = mask ? mask.c2 : 0;
+    const spanY = tr.t + c2;
+    const frameH = spanY * 1.75;
+    const frameW = Math.max((frameH * LW) / LH, Math.abs(xb - xt) * 3);
+    const scale = Math.min(LW / frameW, LH / frameH);
+    const lensCam: Cam = { cx: (xb + xt) / 2 - (LW * 0.06) / scale, cy: tr.yb + spanY * 0.5, scale, w: LW, h: LH };
+
+    const saved = { cam: this.cam, handles: this.handles };
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#0d131b';
+    roundRect(ctx, X0, Y0, LW, LH, 10);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.save();
+    roundRect(ctx, X0, Y0, LW, LH, 10);
+    ctx.clip();
+    ctx.translate(X0, Y0);
+    this.cam = lensCam;
+    this.handles = [];
+    this.inLens = true;
+    try {
+      this.drawLayers(false);
+      this.drawPlanes();
+      this.drawMask(false);
+      this.drawTraces(false);
+      this.drawLensDims(tr, c);
+    } finally {
+      this.inLens = false;
+      this.cam = saved.cam;
+      this.handles = saved.handles;
+    }
+    ctx.restore();
+    // frame and caption
+    ctx.strokeStyle = 'rgba(95,212,255,0.55)';
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, X0 + 0.5, Y0 + 0.5, LW - 1, LH - 1, 10);
+    ctx.stroke();
+    const zoom = scale / this.cam.scale;
+    const cap = `Flanke · ${zoom >= 10 ? Math.round(zoom) : fmt(zoom, 2)}×`;
+    ctx.font = '600 10.5px var(--font-ui, system-ui)';
+    const tw = ctx.measureText(cap).width;
+    ctx.fillStyle = 'rgba(8,12,18,0.8)';
+    roundRect(ctx, X0 + 8, Y0 + 8, tw + 14, 18, 5);
+    ctx.fill();
+    ctx.fillStyle = '#9fe6ff';
+    ctx.fillText(cap, X0 + 15, Y0 + 21);
+    // where the lens looks in the main view
+    const mx = this.wx((xb + xt) / 2), my = this.wy(tr.yb + tr.t / 2);
+    if (mx > X0 + LW && mx < this.cam.w && my > 0 && my < this.cam.h) {
+      ctx.strokeStyle = 'rgba(95,212,255,0.45)';
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(X0 + LW, Y0 + LH / 2);
+      ctx.lineTo(mx - 7, my);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(mx, my, 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawLensDims(tr: Structure['traces'][number], c: [number, number][]): void {
+    const ctx = this.ctx;
+    const u = this.store.ui.unit;
+    const L = (v: number) => `${fmtLen(v, u, 3)} ${UNIT_LABEL[u]}`;
+    const yb = tr.yb, yt = tr.yb + tr.t;
+    const xb = c[1][0], xt = c[2][0];
+    const right = Math.max(xb, xt);
+    // thickness
+    this.dimV(this.wx(right) + 22, yb, yt, `T ${L(tr.t)}`, 't', 'right');
+    // etch back (horizontal offset of the flank)
+    const dx = Math.abs(xb - xt);
+    const wideY = xb > xt ? yb : yt; // y of the wide edge
+    if (dx > 1e-9) {
+      const narrowY = wideY === yb ? yt : yb;
+      const py = narrowY === yt ? this.wy(yt) - 14 : this.wy(yb) + 30;
+      this.dimH(Math.min(xb, xt), Math.max(xb, xt), py, `Δ ${L(dx)}`, 'etch', narrowY, false, true);
+      // flank angle at the wide corner
+      const ang = Math.atan2(tr.t, dx);
+      const cxp = this.wx(Math.max(xb, xt)), cyp = this.wy(wideY);
+      const r = 24;
+      const s = this.dimStyle('etch');
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width;
+      ctx.beginPath();
+      // from the horizontal (pointing into the trace) to the flank
+      if (wideY === yb) ctx.arc(cxp, cyp, r, Math.PI, Math.PI + ang, false);
+      else ctx.arc(cxp, cyp, r, Math.PI - ang, Math.PI, false);
+      ctx.stroke();
+      const mid = wideY === yb ? Math.PI + ang / 2 : Math.PI - ang / 2;
+      this.label(cxp + Math.cos(mid) * (r + 30), cyp + Math.sin(mid) * (r + 4) + (wideY === yb ? -2 : 18), `θ ${fmt((ang * 180) / Math.PI, 3)}°`, s, 'above', true);
+    }
+    // solder mask over the trace
+    const m = this.st.mask;
+    if (m && m.c2 > 0) {
+      const px = this.wx(Math.min(xb, xt)) - 46;
+      this.dimV(px, yt, yt + m.c2, `C₂ ${L(m.c2)}`, 'c2', 'left');
+    }
+  }
+
   // ------------------------------------------------------------ hover readout
   private drawHover(): void {
     const tip = this.tooltip;
@@ -889,7 +1128,7 @@ export class CrossSectionView {
       this.cam.scale = Math.min(1e6, Math.max(2, this.cam.scale * f));
       this.cam.cx = wx - (mx - this.cam.w / 2) / this.cam.scale;
       this.cam.cy = wy + (my - this.cam.h / 2) / this.cam.scale;
-      this.autoFit = false;
+      this.setAutoFit(false);
       this.gridDirty = true;
       this.render();
     }, { passive: false });
@@ -915,7 +1154,7 @@ export class CrossSectionView {
         if (d.kind === 'pan') {
           this.cam.cx = d.cam.cx - (x - d.sx) / this.cam.scale;
           this.cam.cy = d.cam.cy + (y - d.sy) / this.cam.scale;
-          this.autoFit = false;
+          this.setAutoFit(false);
           this.gridDirty = true;
           this.render();
         } else this.dragHandle(x, y);
@@ -934,6 +1173,7 @@ export class CrossSectionView {
       c.style.cursor = 'crosshair';
       if (wasHandle) {
         this.store.interacting = false;
+        this.settle();
         this.onDragEnd();
       }
     };

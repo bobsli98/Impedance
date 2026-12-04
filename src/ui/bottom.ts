@@ -426,6 +426,10 @@ const METHOD_HTML = `
       <tr><td>Stripline, Stufen 5+6</td><td>0,001 %</td></tr>
       <tr><td>Gekoppelte Stripline Z<sub>odd</sub>/Z<sub>even</sub></td><td>&lt; 0,002 %</td></tr>
     </table>
+    <p><b>Live und präzise:</b> Während man zieht, rechnet die App auf den Stufen 1+2, nach dem Loslassen auf 2+3.
+    Diese Live-Werte liegen typisch innerhalb von 0,05 %. <b>Präzise berechnen</b> (Strg+Enter) rechnet mit der gewählten
+    Präzision. Mit <i>automatisch</i> geschieht das nach jeder Änderung. Bereits präzise gerechnete Parameter-Sätze kommen
+    aus dem Cache, etwa bei Rückgängig/Wiederholen.</p>
     <p class="muted">Die angezeigte Unsicherheit schätzt den Restfehler der Diskretisierung ab. Die reale Genauigkeit wird
     durch die Eingabedaten (ε<sub>r</sub> bei Frequenz, Fertigungstoleranzen) begrenzt.</p>
   </div>

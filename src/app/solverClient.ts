@@ -10,7 +10,8 @@ function makeWorker(): Worker {
 
 export const CORES = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
 
-export type Stage = 'live' | 'final';
+/** drag: coarse while dragging · live: after release · final: precise (on demand) */
+export type Stage = 'drag' | 'live' | 'final';
 type ReqNoId = WorkerRequest extends infer R ? (R extends WorkerRequest ? Omit<R, 'id'> : never) : never;
 
 export interface LiveUpdate {
@@ -45,12 +46,15 @@ export class LiveSolver {
   private job: Job | null = null;
   private nextId = 1;
   private latestKey = '';
+  /** precise results by parameter set, so undo/redo and toggling are instant */
+  private finalCache = new Map<string, ComputeResult>();
   busyChanged: (busy: boolean, stage: Stage | null) => void = () => {};
 
   constructor(
     private onUpdate: (u: LiveUpdate) => void,
-    private levels: () => { live: [number, number]; final: [number, number] },
+    private levels: () => { drag: [number, number]; live: [number, number]; final: [number, number] },
     private isInteracting: () => boolean,
+    private autoPrecise: () => boolean = () => false,
   ) {
     for (let i = 0; i < CORES; i++) {
       const w = makeWorker();
@@ -71,8 +75,9 @@ export class LiveSolver {
     }
   }
 
+  /** live update: coarse while interacting, otherwise the finer live stage */
   request(params: Params): void {
-    this.start(params, 'live');
+    this.start(params, this.isInteracting() ? 'drag' : 'live');
   }
 
   /** run the precise stage for the current parameters */
@@ -80,9 +85,30 @@ export class LiveSolver {
     this.start(params, 'final');
   }
 
+  private cacheKey(params: Params): string {
+    const f = this.levels().final;
+    return f.join(',') + '|' + JSON.stringify(params);
+  }
+
+  /** precise result already known for these parameters? */
+  hasFinal(params: Params): boolean {
+    return this.finalCache.has(this.cacheKey(params));
+  }
+
   private start(params: Params, stage: Stage): void {
     const key = JSON.stringify(params);
     this.latestKey = key;
+    const cached = this.finalCache.get(this.cacheKey(params));
+    if (cached && stage !== 'drag') {
+      if (this.job) {
+        this.job.cancelled = true;
+        this.job.pending = [];
+        this.job = null;
+      }
+      this.onUpdate({ stage: 'final', result: cached, params });
+      this.busyChanged(false, null);
+      return;
+    }
     if (this.job && !this.job.cancelled) {
       // supersede: drop queued tasks; running ones finish but are ignored
       this.job.cancelled = true;
@@ -96,7 +122,7 @@ export class LiveSolver {
       return;
     }
     const lv = this.levels();
-    const levels = stage === 'live' ? lv.live : lv.final;
+    const levels = lv[stage];
     const job: Job = {
       id: this.nextId++,
       st,
@@ -159,10 +185,15 @@ export class LiveSolver {
       this.busyChanged(false, null);
       return;
     }
+    if (job.stage === 'final') {
+      this.finalCache.set(this.cacheKey(job.params), result);
+      if (this.finalCache.size > 40) this.finalCache.delete(this.finalCache.keys().next().value!);
+    }
     this.onUpdate({ stage: job.stage, result, params: job.params });
-    if (job.stage === 'live' && JSON.stringify(job.params) === this.latestKey && !this.isInteracting()) {
-      this.start(job.params, 'final');
-      return;
+    const latest = JSON.stringify(job.params) === this.latestKey;
+    if (latest && !this.isInteracting()) {
+      if (job.stage === 'drag') return this.start(job.params, 'live');
+      if (job.stage === 'live' && this.autoPrecise()) return this.start(job.params, 'final');
     }
     this.busyChanged(false, null);
   }

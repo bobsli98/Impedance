@@ -59,9 +59,16 @@ Gegen die exakte konforme Abbildung (Cohn, t=0) liegt die Abweichung bei
 Standardpräzision unter 0.03 %, auf der Stufe „Maximal“ im Bereich von 0.001 %.
 Die Tests in `tests/accuracy.test.ts` prüfen das.
 
-Die Rechnung läuft in mehreren Web Workern parallel. Während man an einem Slider
-zieht, rechnet ein grobes Netz live mit. Beim Loslassen folgt automatisch die
-präzise Lösung.
+Die Rechnung läuft in mehreren Web Workern parallel. Live gerechnet wird auf
+groben Netzen: Stufen 1+2 beim Ziehen, 2+3 nach dem Loslassen, typisch auf 0.05 %
+genau. Die präzise Lösung startet über den Knopf **Präzise berechnen**
+(Strg+Enter) oder auf Wunsch automatisch nach jeder Änderung. Bereits präzise
+berechnete Parametersätze kommen aus einem Cache.
+
+Die Ansicht folgt der Geometrie mit einem animierten Auto-Zoom. Wer selbst zoomt
+oder verschiebt, schaltet ihn ab; `F` oder ein Doppelklick schaltet ihn wieder
+ein. Bei Änderungen an Dicke, Ätzung oder Trapezform blendet sich eine
+Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
 
 ## Struktur
 

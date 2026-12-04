@@ -1,6 +1,6 @@
 import './styles.css';
 import { Store, PRECISION_LEVELS, type ViewMode, type Colormap, type Precision } from './app/store';
-import { LiveSolver, BatchRunner } from './app/solverClient';
+import { LiveSolver, BatchRunner, type Stage } from './app/solverClient';
 import { ControlsPanel } from './ui/controls';
 import { ResultsPanel } from './ui/results';
 import { CrossSectionView } from './ui/view';
@@ -20,6 +20,7 @@ const controls = new ControlsPanel(store);
 const results = new ResultsPanel(store, targetBatch);
 const bottom = new BottomPanel(store);
 let lastResult: ComputeResult | null = null;
+let lastStage: Stage | null = null;
 
 const solver = new LiveSolver(
   (u) => {
@@ -30,20 +31,26 @@ const solver = new LiveSolver(
     }
     if (!u.result) return;
     lastResult = u.result;
+    lastStage = u.stage;
     results.setResult(u.result, u.params, u.stage);
     if (u.result.field) view.setField(u.result.field, u.params);
   },
-  () => ({ live: [1, 2], final: PRECISION_LEVELS[store.ui.precision] }),
+  () => ({ drag: [1, 2], live: [2, 3], final: PRECISION_LEVELS[store.ui.precision] }),
   () => store.interacting,
+  () => store.ui.autoPrecise,
 );
+results.onPrecise = () => solver.refine(store.params);
 solver.busyChanged = (busy, stage) => {
   results.setBusy(busy, stage);
   document.body.classList.toggle('solving', busy);
 };
 
 controls.onHighlight = (d) => view.setHighlight(d);
-controls.onRelease = () => solver.refine(store.params);
-view.onDragEnd = () => solver.refine(store.params);
+controls.onRelease = () => {
+  view.settle();
+  solver.request(store.params);
+};
+view.onDragEnd = () => solver.request(store.params);
 
 // ------------------------------------------------------------------ header
 const unitSeg = segmented<LengthUnit>(
@@ -64,7 +71,8 @@ const precSeg = segmented<Precision>(
   () => store.ui.precision,
   (v) => {
     store.setUI({ precision: v });
-    solver.refine(store.params);
+    // re-run only if a precise result is (or should be) shown
+    if (store.ui.autoPrecise || lastStage === 'final') solver.refine(store.params);
   },
 );
 
@@ -127,12 +135,17 @@ const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScal
 const densSel = el('select', { title: 'Feldliniendichte' }) as HTMLSelectElement;
 for (const [l, v] of [['dünn', 0.6], ['normal', 1], ['dicht', 1.7], ['sehr dicht', 2.6]] as [string, number][]) densSel.append(el('option', { value: String(v) }, [l]));
 densSel.addEventListener('change', () => store.setUI({ lineDensity: Number(densSel.value) }));
-const fitBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Einpassen (Doppelklick)', onclick: () => view.fit() }, [icon('fit')]);
+const fitBtn = el('button', { type: 'button', class: 'btn icon-only on', title: 'Auto-Zoom: Ansicht folgt der Geometrie (F / Doppelklick). Zoomen oder Verschieben schaltet ihn ab.', onclick: () => view.fit() }, [icon('fit')]);
+view.onAutoFitChange = (on) => fitBtn.classList.toggle('on', on);
+const lensSel = el('select', { title: 'Vergrößerte Ansicht der Leiterflanke' }) as HTMLSelectElement;
+for (const [l, v] of [['automatisch', 'auto'], ['immer', 'on'], ['aus', 'off']]) lensSel.append(el('option', { value: v }, [l]));
+lensSel.addEventListener('change', () => store.setUI({ lens: lensSel.value as 'auto' | 'on' | 'off' }));
 const pngBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Als PNG speichern', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image')]);
 const viewTitle = el('div', { class: 'view-title' });
 const dispPanel = el('div', { class: 'menu disp hidden' }, [
   el('div', { class: 'disp-row' }, [el('span', {}, ['Farbskala']), cmapSel]),
   el('div', { class: 'disp-row' }, [el('span', {}, ['Feldliniendichte']), densSel]),
+  el('div', { class: 'disp-row' }, [el('span', {}, ['Detail-Lupe']), lensSel]),
   tLog.root,
   tAnim.root,
   tMesh.root,
@@ -204,6 +217,7 @@ function syncToolbar(): void {
   [tLines, tAnim, tCont, tMesh, tDims, tLog].forEach((t) => t.sync());
   cmapSel.value = ui.colormap;
   densSel.value = String(ui.lineDensity);
+  lensSel.value = ui.lens;
   const fieldView = ui.view !== 'geometry';
   viewToolbar.classList.toggle('geometry', !fieldView);
   const diff = isDiff(store.params);
@@ -251,6 +265,9 @@ document.addEventListener('keydown', (e) => {
     if (inField && (e.target as HTMLInputElement).type === 'text') return;
     e.preventDefault();
     store.redo();
+  } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    solver.refine(store.params);
   } else if (!inField && e.key === 'f') view.fit();
 });
 

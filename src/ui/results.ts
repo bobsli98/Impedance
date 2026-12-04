@@ -7,7 +7,7 @@ import type { Store } from '../app/store';
 import type { BatchRunner, Stage } from '../app/solverClient';
 import { NUM_DEFS, DEF_BY_KEY, type NumKey } from '../app/paramDefs';
 import { fmt, fmtLen, UNIT_LABEL } from '../app/units';
-import { el, icon, toast } from './dom';
+import { el, icon, toast, toggle } from './dom';
 
 export class ResultsPanel {
   readonly root: HTMLElement;
@@ -27,16 +27,29 @@ export class ResultsPanel {
   private targetBtn!: HTMLButtonElement;
   private targetDev!: HTMLElement;
   private targetProgress!: HTMLElement;
+  private preciseBtn: HTMLButtonElement;
+  private autoToggle: { root: HTMLElement; sync: () => void };
+  private busy: Stage | null = null;
+  /** start the precise solver */
+  onPrecise: () => void = () => {};
 
   constructor(private store: Store, private batch: BatchRunner) {
     this.heroLabel = el('div', { class: 'hero-label' });
     this.heroValue = el('div', { class: 'hero-value' });
     this.heroSub = el('div', { class: 'hero-sub' });
     this.statusChip = el('span', { class: 'chip status' });
+    this.preciseBtn = el('button', { type: 'button', class: 'btn precise', title: 'Feines Netz mit der gewählten Präzision rechnen (Strg+Enter)' }) as HTMLButtonElement;
+    this.preciseBtn.addEventListener('click', () => this.onPrecise());
+    this.autoToggle = toggle('automatisch', () => store.ui.autoPrecise, (v) => {
+      store.setUI({ autoPrecise: v });
+      if (v) this.onPrecise();
+    }, 'Präzise Rechnung nach jeder Änderung automatisch starten');
+    this.autoToggle.root.classList.add('small');
     this.hero = el('section', { class: 'card hero' }, [
       el('div', { class: 'hero-top' }, [this.heroLabel, this.statusChip]),
       this.heroValue,
       this.heroSub,
+      el('div', { class: 'hero-actions' }, [this.preciseBtn, this.autoToggle.root]),
     ]);
     this.targetBox = this.buildTarget();
     this.grid = el('div', { class: 'kv-grid' });
@@ -106,6 +119,7 @@ export class ResultsPanel {
         this.targetBtn.classList.remove('busy');
         const r = m.result;
         s.setParams({ [key]: r.value } as Partial<Params>);
+        this.onPrecise();
         this.targetProgress.textContent = '';
         const def = DEF_BY_KEY[key];
         const xv = def.kind === 'len' ? `${fmtLen(r.value, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(r.value, 4);
@@ -120,8 +134,28 @@ export class ResultsPanel {
   }
 
   setBusy(busy: boolean, stage: Stage | null): void {
-    this.statusChip.className = 'chip status ' + (busy ? (stage === 'final' ? 'refining' : 'busy') : this.error ? 'error' : 'done');
-    this.statusChip.textContent = busy ? (stage === 'final' ? 'verfeinert …' : 'rechnet …') : this.error ? 'Fehler' : this.last?.stage === 'final' ? 'präzise' : 'live';
+    this.busy = busy ? stage : null;
+    this.syncStatus();
+  }
+
+  private isPrecise(): boolean {
+    return !!this.last && this.last.stage === 'final' && JSON.stringify(this.last.params) === JSON.stringify(this.store.params);
+  }
+
+  private syncStatus(): void {
+    const busy = this.busy;
+    const precise = this.isPrecise();
+    this.statusChip.className = 'chip status ' + (busy ? (busy === 'final' ? 'refining' : 'busy') : this.error ? 'error' : precise ? 'done' : 'live');
+    this.statusChip.textContent = busy === 'final' ? 'präzise …' : busy ? 'live …' : this.error ? 'Fehler' : precise ? 'präzise' : 'live';
+    const b = this.preciseBtn;
+    b.replaceChildren();
+    b.disabled = busy === 'final' || precise || !!this.error;
+    b.classList.toggle('done', precise && busy !== 'final');
+    b.classList.toggle('running', busy === 'final');
+    if (busy === 'final') b.append(el('span', { class: 'spinner' }), 'Rechnet …');
+    else if (precise) b.append(icon('check'), 'Aktuell');
+    else b.append(icon('zap'), 'Präzise berechnen');
+    this.autoToggle.sync();
   }
 
   setResult(r: ComputeResult, params: Params, stage: Stage): void {
@@ -140,6 +174,7 @@ export class ResultsPanel {
     const p = s.params;
     const diff = isDiff(p);
     const u = s.ui.unit;
+    this.syncStatus();
     // target controls
     const tq = this.targetBox.querySelector('.tq')!;
     tq.textContent = diff ? 'Z_diff' : 'Z₀';
@@ -171,7 +206,7 @@ export class ResultsPanel {
     this.hero.classList.toggle('stale', stale);
     this.heroValue.innerHTML = `${fmt(z, 5, true)}<span class="unit">Ω</span>`;
     const unc = isFinite(r.relErr) ? r.relErr * z : NaN;
-    this.heroSub.innerHTML = `2D-Feldlöser · ±${fmt(Math.max(unc, 0.0005), 1)} Ω <span class="muted">(${fmt(r.relErr * 100, 1)} %)</span>`;
+    this.heroSub.innerHTML = `${this.last.stage === 'final' ? 'Präzise' : 'Live-Ergebnis'} · ±${fmt(Math.max(unc, 0.0005), 1)} Ω <span class="muted">(${fmt(r.relErr * 100, 1)} %)</span>`;
 
     // target deviation
     if (lastDiff === diff) {

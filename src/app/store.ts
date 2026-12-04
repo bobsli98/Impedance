@@ -24,6 +24,10 @@ export interface UIState {
   targetDiff: number;
   bottomTab: 'sweep' | 'tol' | 'formulas';
   lineDensity: number;
+  /** run the precise solver automatically after every change */
+  autoPrecise: boolean;
+  /** detail lens on the trace flank */
+  lens: 'auto' | 'on' | 'off';
 }
 
 export const DEFAULT_UI: UIState = {
@@ -43,6 +47,8 @@ export const DEFAULT_UI: UIState = {
   targetDiff: 100,
   bottomTab: 'sweep',
   lineDensity: 1,
+  autoPrecise: false,
+  lens: 'auto',
 };
 
 export const PRECISION_LEVELS: Record<Precision, [number, number]> = {
@@ -53,7 +59,7 @@ export const PRECISION_LEVELS: Record<Precision, [number, number]> = {
 
 type Listener = (what: { params: boolean; ui: boolean }) => void;
 
-const UI_PERSIST: (keyof UIState)[] = ['unit', 'view', 'showLines', 'showContours', 'showMesh', 'showDims', 'logScale', 'colormap', 'precision', 'targetOn', 'target', 'targetDiff', 'animate', 'lineDensity'];
+const UI_PERSIST: (keyof UIState)[] = ['unit', 'view', 'showLines', 'showContours', 'showMesh', 'showDims', 'logScale', 'colormap', 'precision', 'targetOn', 'target', 'targetDiff', 'animate', 'lineDensity', 'autoPrecise', 'lens'];
 
 export class Store {
   params: Params;
