@@ -170,9 +170,8 @@ export class ControlsPanel {
     // --- trapezoid / etch
     const etchSeg = segmented<Params['etchMode']>(
       [
-        { value: 'none', label: 'Rechteck' },
-        { value: 'delta', label: 'Δ', title: 'Ätzrückgang je Flanke' },
-        { value: 'angle', label: 'Winkel', title: 'Flankenwinkel' },
+        { value: 'delta', label: 'Rückgang Δ', title: 'Ätzrückgang je Flanke (Δ = 0: rechteckig)' },
+        { value: 'angle', label: 'Winkel θ', title: 'Flankenwinkel zur Horizontalen (90°: rechteckig)' },
         { value: 'factor', label: 'Ätzfaktor', title: 'Ätzfaktor T/Δ' },
       ],
       () => s.params.etchMode,
@@ -224,16 +223,17 @@ export class ControlsPanel {
       traceOnSeg.root.style.display = p.topology === 'stripline' || p.topology === 'embedded' ? '' : 'none';
       coreSeg.root.style.display = p.topology === 'broadside' ? '' : 'none';
       orientLabel.textContent = p.topology === 'broadside' ? 'Dazwischen' : 'Geätzt auf';
-      refWrap.style.display = p.etchMode === 'none' || flat ? 'none' : '';
+      // the width reference only matters for a real trapezoid
+      refWrap.style.display = flat || etchDelta(p) === 0 ? 'none' : '';
       const tw = trapWidths(p, p.w);
       const d = etchDelta(p);
       const ang = p.t > 0 ? (d > 0 ? (Math.atan2(p.t, d) * 180) / Math.PI : 90) : 90;
       const u = s.ui.unit;
-      const clipped = p.etchMode !== 'none' && p.t > 0 && tw.narrow <= tw.base * 0.0201;
+      const clipped = p.t > 0 && tw.narrow <= tw.base * 0.0201;
       etchInfo.innerHTML = flat
         ? 'Leiter ohne Dicke (T = 0): Trapezform und Ausrichtung haben keine Wirkung.'
-        : p.etchMode === 'none'
-          ? 'Rechteckiger Querschnitt'
+        : d === 0
+          ? 'Rechteckiger Querschnitt (keine Ätzflanke)'
           : `<span>Basis <b>${fmtLen(tw.base, u)}</b></span> · <span>Schmal <b>${fmtLen(tw.narrow, u)}</b> ${UNIT_LABEL[u]}</span> · <span>θ <b>${fmt(ang, 3)}°</b></span> · <span>Δ <b>${fmtLen(d, u, 3)}</b></span>` +
             (clipped ? `<div class="warn">Ätzung größer als die Leiterbreite zulässt: schmale Seite auf 2 % der Basis begrenzt (Dreieck).</div>` : '');
     });
@@ -244,7 +244,7 @@ export class ControlsPanel {
         summary: () => {
           const p = s.params;
           if (p.t === 0) return 'ohne Wirkung bei T = 0';
-          if (p.etchMode === 'none') return 'Rechteck';
+          if (etchDelta(p) === 0) return 'rechteckig (Δ = 0)';
           const how = p.etchMode === 'angle' ? `θ ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? `Ätzfaktor ${fmt(p.etchFactor, 3)}` : `Δ ${fmtLen(p.etchDelta, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}`;
           return `${how} · W an ${{ base: 'Basis', mid: 'Mitte', narrow: 'schmaler Seite' }[p.widthRef]}`;
         },
@@ -289,7 +289,7 @@ export class ControlsPanel {
       const u = s.ui.unit;
       const L = (v: number) => `${fmtLen(v, u)} ${UNIT_LABEL[u]}`;
       const items: [string, string][] = [];
-      if (p.etchMode === 'none' || p.t === 0) items.push(['Querschnitt', 'Rechteck']);
+      if (etchDelta(p) === 0) items.push(['Querschnitt', p.t === 0 ? 'ohne Dicke' : 'rechteckig (Δ = 0)']);
       else {
         const how =
           p.etchMode === 'angle' ? `Flanke ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? `Ätzfaktor ${fmt(p.etchFactor, 3)}` : `Δ ${L(etchDelta(p))} je Flanke`;

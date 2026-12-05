@@ -10,7 +10,7 @@ test('all topologies solve', () => {
   for (const topo of topos) for (const diff of [false, true]) for (const variant of ['plain', 'etch', 'upper', 'angle', 'nomask', 'asym', 'thin']) {
     if (topo === 'broadside' && !diff) continue;
     const p: Params = { ...DEFAULT_PARAMS, topology: topo, diff, ...topologyDefaults(topo, diff) };
-    if (variant === 'plain') { p.etchMode = 'none'; }
+    if (variant === 'plain') { p.etchMode = 'delta'; p.etchDelta = 0; }
     if (variant === 'upper') { p.traceOn = 'upper'; p.coreBetween = false; }
     if (variant === 'angle') { p.etchMode = 'angle'; p.etchAngle = 55; p.widthRef = 'mid'; }
     if (variant === 'nomask') p.mask = false;

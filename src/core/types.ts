@@ -3,7 +3,8 @@
 
 export type Topology = 'microstrip' | 'embedded' | 'stripline' | 'broadside';
 export type WidthRef = 'base' | 'narrow' | 'mid';
-export type EtchMode = 'none' | 'delta' | 'angle' | 'factor';
+/** how the sidewall is specified; a rectangle is Δ = 0 (or θ = 90°) */
+export type EtchMode = 'delta' | 'angle' | 'factor';
 
 export interface Params {
   topology: Topology;

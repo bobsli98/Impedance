@@ -4,7 +4,7 @@ import { striplineCohn, coupledStripline, microstripHJ } from '../src/core/analy
 import { DEFAULT_PARAMS } from '../src/app/defaults';
 import type { Params } from '../src/core/types';
 
-const base: Params = { ...DEFAULT_PARAMS, etchMode: 'none', mask: false };
+const base: Params = { ...DEFAULT_PARAMS, etchMode: 'delta', etchDelta: 0, mask: false };
 const rel = (a: number, b: number) => Math.abs(a / b - 1);
 
 describe('field solver vs. exact solutions', () => {
@@ -74,12 +74,12 @@ describe('physical consistency', () => {
     expect(rel(a, b)).toBeLessThan(1e-6);
   });
 
-  test('etch: zero etch equals rectangle, more etch raises Z', () => {
+  test('etch: Δ = 0 and θ = 90° both give the rectangle, more etch raises Z', () => {
     const p: Params = { ...DEFAULT_PARAMS, topology: 'microstrip', mask: false };
-    const rect = compute({ ...p, etchMode: 'none' }, [2, 3]).best.z0;
-    const d0 = compute({ ...p, etchMode: 'delta', etchDelta: 0 }, [2, 3]).best.z0;
+    const rect = compute({ ...p, etchMode: 'delta', etchDelta: 0 }, [2, 3]).best.z0;
+    const a90 = compute({ ...p, etchMode: 'angle', etchAngle: 90 }, [2, 3]).best.z0;
     const d1 = compute({ ...p, etchMode: 'delta', etchDelta: 0.015 }, [2, 3]).best.z0;
-    expect(rel(rect, d0)).toBeLessThan(1e-9);
+    expect(rel(rect, a90)).toBeLessThan(1e-9);
     expect(d1).toBeGreaterThan(rect);
   });
 

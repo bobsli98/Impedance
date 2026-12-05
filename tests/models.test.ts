@@ -10,7 +10,7 @@ import type { Params } from '../src/core/types';
 const rel = (a: number, b: number) => Math.abs(a / b - 1);
 
 test('Kirschning-Jansen matches the field solver for thin coupled microstrip', () => {
-  const base: Params = { ...DEFAULT_PARAMS, topology: 'microstrip', diff: true, mask: false, etchMode: 'none', t: 0 };
+  const base: Params = { ...DEFAULT_PARAMS, topology: 'microstrip', diff: true, mask: false, etchMode: 'delta', etchDelta: 0, t: 0 };
   const cases = [
     { w: 0.2, s: 0.2, h1: 0.2, er1: 4.3 },
     { w: 0.1, s: 0.3, h1: 0.2, er1: 4.3 },
@@ -29,11 +29,11 @@ test('Kirschning-Jansen matches the field solver for thin coupled microstrip', (
 }, 60000);
 
 test('thick coupled microstrip and asymmetric stripline pairs stay close to the solver', () => {
-  const ms: Params = { ...DEFAULT_PARAMS, topology: 'microstrip', diff: true, mask: false, etchMode: 'none', ...topologyDefaults('microstrip', true) };
+  const ms: Params = { ...DEFAULT_PARAMS, topology: 'microstrip', diff: true, mask: false, etchMode: 'delta', etchDelta: 0, ...topologyDefaults('microstrip', true) };
   const rm = compute(ms, [3, 4]).best;
   expect(rel(estimate(ms).find((e) => e.method === 'Kirschning-Jansen')!.zdiff!, rm.zdiff!)).toBeLessThan(0.03);
   const sl: Params = {
-    ...DEFAULT_PARAMS, topology: 'stripline', diff: true, symmetric: false, etchMode: 'none',
+    ...DEFAULT_PARAMS, topology: 'stripline', diff: true, symmetric: false, etchMode: 'delta', etchDelta: 0,
     ...topologyDefaults('stripline', true), h1: 0.15, h2: 0.3, er1: 3.8, er2: 4.4,
   };
   const rs = compute(sl, [3, 4]).best;
@@ -42,7 +42,7 @@ test('thick coupled microstrip and asymmetric stripline pairs stay close to the 
 
 test('broadside wall model covers asymmetric stacks', () => {
   const p: Params = {
-    ...DEFAULT_PARAMS, topology: 'broadside', diff: true, etchMode: 'none', t: 0.018,
+    ...DEFAULT_PARAMS, topology: 'broadside', diff: true, etchMode: 'delta', etchDelta: 0, t: 0.018,
     w: 0.1, h1: 0.15, h2: 0.25, hs: 0.2, er1: 3.6, er2: 4.2, ers: 4, offset: 0,
   };
   const r = compute(p, [3, 4]).best;

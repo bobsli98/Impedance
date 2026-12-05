@@ -4,8 +4,6 @@ import type { Params, Structure, TraceShape, DielectricLayer } from './types';
 export function etchDelta(p: Params): number {
   if (p.t <= 0) return 0;
   switch (p.etchMode) {
-    case 'none':
-      return 0;
     case 'delta':
       return Math.max(0, p.etchDelta);
     case 'angle': {

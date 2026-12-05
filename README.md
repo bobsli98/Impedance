@@ -26,7 +26,9 @@ npm test         # Genauigkeits- und Funktionstests
   asymmetrisch, mit unterschiedlichen εr oben und unten) und Broadside-gekoppelte
   Stripline. Alle außer Broadside gibt es single-ended und differenziell
   (edge-coupled). Beide Leiter eines Paars sind gleich breit.
-- **Leiterform:** Ätzung als Rückgang je Flanke (Δ), Flankenwinkel oder Ätzfaktor.
+- **Leiterform:** Leiterbahnen sind immer trapezförmig. Die Ätzflanke wird als
+  Rückgang je Flanke (Δ), Flankenwinkel oder Ätzfaktor angegeben; Δ = 0 bzw.
+  θ = 90° ergibt den idealisierten Rechteckquerschnitt.
   Die Breite W kann sich auf die breite Basis, die Mitte oder die schmale Seite
   beziehen. Bei Embedded Microstrip und Stripline lässt sich wählen, auf welchem
   Dielektrikum der Leiter geätzt wurde. Das bestimmt, wo die breite Seite liegt

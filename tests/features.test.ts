@@ -31,7 +31,7 @@ test('every topology/variant builds, solves and has a formula estimate', () => {
   for (const topology of topos)
     for (const diff of [false, true]) {
       if (topology === 'broadside' && !diff) continue;
-      for (const etchMode of ['none', 'delta', 'angle', 'factor'] as const)
+      for (const etchMode of ['delta', 'angle', 'factor'] as const)
         for (const widthRef of ['base', 'mid', 'narrow'] as const) {
           const p: Params = { ...DEFAULT_PARAMS, topology, diff, ...topologyDefaults(topology, diff), etchMode, widthRef };
           const r = compute(p, [1]);

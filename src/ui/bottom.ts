@@ -484,7 +484,7 @@ const METHOD_HTML = `
     <ul>
       <li><b>H</b> wird jeweils von der Leiterunter- bzw. -oberkante zur Bezugsebene gemessen.</li>
       <li><b>W</b> bezieht sich auf die gewählte Seite des Trapezes (Basis, Mitte oder schmale Seite), <b>S</b> ebenso.</li>
-      <li>Δ ist der Ätzrückgang je Flanke, θ der Flankenwinkel zur Horizontalen, Ätzfaktor = T/Δ.</li>
+      <li>Δ ist der Ätzrückgang je Flanke, θ der Flankenwinkel zur Horizontalen, Ätzfaktor = T/Δ. Δ = 0 bzw. θ = 90° ergibt ein Rechteck.</li>
       <li>Lötstopplack: C₁ über Substrat, C₂ über und seitlich am Leiter, C₃ zwischen den Leitern.</li>
     </ul>
   </div>

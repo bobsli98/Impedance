@@ -79,3 +79,10 @@ test('links from older versions: unequal widths and the flipped microstrip are d
   sanitize(p);
   for (const k of ['w2', 'equalWidths', 'invert']) expect(k in p).toBe(false);
 });
+
+test('links from older versions: the rectangle mode becomes Δ = 0', () => {
+  const p = { ...DEFAULT_PARAMS, etchMode: 'none', etchDelta: 0.02 } as unknown as Params;
+  sanitize(p);
+  expect(p.etchMode).toBe('delta');
+  expect(p.etchDelta).toBe(0);
+});

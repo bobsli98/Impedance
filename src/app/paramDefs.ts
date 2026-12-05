@@ -165,7 +165,12 @@ export function sanitize(p: Params): void {
     if (!allowed.includes(p[k])) p[k] = dflt;
   };
   oneOf('topology', ['microstrip', 'embedded', 'stripline', 'broadside'], 'microstrip');
-  oneOf('etchMode', ['none', 'delta', 'angle', 'factor'], 'delta');
+  // older links: "rectangle" was a mode of its own, now it is Δ = 0
+  if ((p.etchMode as string) === 'none') {
+    p.etchMode = 'delta';
+    p.etchDelta = 0;
+  }
+  oneOf('etchMode', ['delta', 'angle', 'factor'], 'delta');
   oneOf('widthRef', ['base', 'mid', 'narrow'], 'base');
   oneOf('traceOn', ['lower', 'upper'], 'lower');
   for (const k of ['diff', 'symmetric', 'coreBetween', 'mask'] as const) p[k] = !!p[k];
