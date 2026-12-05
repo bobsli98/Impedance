@@ -1,0 +1,217 @@
+// The printable report: stackup, impedance table of the traces, via table.
+// A standalone HTML document (light, A4 landscape) shown in the project
+// dialog and printed from there (or saved as PDF by the browser).
+
+import type { LengthUnit } from '../app/units';
+import { fmt, fmtLen, toUnit, UNIT_LABEL } from '../app/units';
+import { layerZ, type Stackup } from './stackup';
+import { etchDelta } from '../core/structure';
+import { deviation, traceIsDiff, traceName, viaAutoName, type LinkKey } from './project';
+import type { ReportModel, TraceRow, ViaRow } from './reportData';
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+const TOPO: Record<string, string> = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Broadside-Stripline' };
+
+export interface ReportOptions {
+  unit: LengthUnit;
+  date: Date;
+  /** results still being computed */
+  pending: boolean;
+}
+
+export function reportHTML(m: ReportModel, o: ReportOptions): string {
+  const u = o.unit;
+  const U = UNIT_LABEL[u];
+  const L = (mm: number) => fmtLen(mm, u, 4);
+  const title = m.name || 'Impedanzprofile';
+  const date = o.date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+  // ------------------------------------------------------------ traces
+  const traceCell = (r: TraceRow, k: LinkKey, text: string) => (r.profile.link && r.profile.overrides.includes(k) ? `${text}<sup>*</sup>` : text);
+  const zCell = (z: number | undefined, target: number, err?: string) => {
+    if (err) return `<td class="err" colspan="2">${esc(err)}</td>`;
+    if (z === undefined) return `<td class="num pending">${o.pending ? '…' : '–'}</td><td></td>`;
+    const d = deviation(z, target)!;
+    const cls = Math.abs(d) <= 2 ? 'ok' : Math.abs(d) <= 10 ? 'warn' : 'bad';
+    return `<td class="num"><b>${fmt(z, 4)}</b></td><td class="num ${cls}">${d >= 0 ? '+' : ''}${fmt(d, 2)} %</td>`;
+  };
+  const traceRows = m.traces
+    .map((r, i) => {
+      const p = r.params;
+      const diff = traceIsDiff(p);
+      const res = r.result;
+      const target = diff ? r.profile.targetDiff : r.profile.target;
+      const z = res ? (diff ? res.zdiff : res.z0) : undefined;
+      const two = p.topology !== 'microstrip';
+      const extra = res && diff ? `Z<sub>odd</sub> ${fmt(res.zodd!, 4)} · Z<sub>cm</sub> ${fmt(res.zcomm!, 4)}` : '';
+      const eeff = res ? fmt(diff ? res.eeffOdd! : res.eeff, 4) : '';
+      return `<tr>
+        <td class="num">T${i + 1}</td>
+        <td><b>${esc(traceName(r.profile, m.shared))}</b>${r.linkError ? `<div class="note warn">${esc(r.linkError)}</div>` : ''}</td>
+        <td>${r.profile.link ? esc(r.layer) : '<span class="muted">eigener</span>'}</td>
+        <td>${esc(r.refs)}</td>
+        <td>${traceCell(r, 'topology', TOPO[p.topology])}<div class="note">${diff ? 'differenziell' : 'single-ended'}</div></td>
+        <td class="num">${L(p.w)}${p.t > 0 && etchDelta(p) > 0 ? `<div class="note">${{ base: 'Basis', mid: 'Mitte', narrow: 'schmale Seite' }[p.widthRef]}</div>` : ''}</td>
+        <td class="num">${diff && p.topology !== 'broadside' ? L(p.s) : p.topology === 'broadside' ? `${L(p.hs)}<div class="note">Abstand</div>` : ''}</td>
+        <td class="num">${traceCell(r, 't', L(p.t))}</td>
+        <td class="num">${traceCell(r, 'h1', L(p.h1))} / ${traceCell(r, 'er1', fmt(p.er1, 3))}</td>
+        <td class="num">${two ? `${traceCell(r, 'h2', L(p.h2))} / ${traceCell(r, 'er2', fmt(p.er2, 3))}` : p.mask ? `<span class="note">Lack εr ${fmt(p.maskEr, 3)}</span>` : ''}</td>
+        <td class="num">${fmt(target, 4)}</td>
+        ${zCell(z, target, r.error)}
+        <td class="num small">${extra}${extra && eeff ? '<br>' : ''}${eeff ? `ε<sub>eff</sub> ${eeff}` : ''}</td>
+      </tr>`;
+    })
+    .join('');
+  const anyOverride = m.traces.some((r) => r.profile.link && r.profile.overrides.length);
+  const traceTable = m.traces.length
+    ? `<h2>Leiterbahnen</h2>
+      <table class="grid">
+        <thead><tr>
+          <th>Nr</th><th>Profil</th><th>Lage</th><th>Bezug</th><th>Leitungsart</th>
+          <th class="num">W [${U}]</th><th class="num">S [${U}]</th><th class="num">T [${U}]</th>
+          <th class="num">H₁ [${U}] / εr₁</th><th class="num">H₂ [${U}] / εr₂</th>
+          <th class="num">Ziel [Ω]</th><th class="num">Z [Ω]</th><th class="num">Abw.</th><th class="num">Weitere</th>
+        </tr></thead>
+        <tbody>${traceRows}</tbody>
+      </table>
+      <p class="foot">W und S an der angegebenen Seite des trapezförmigen Leiters; H₁ unter, H₂ über dem Leiter bis zur Bezugsebene. ${
+        anyOverride ? '<sup>*</sup> lokal abweichend vom Lagenaufbau. ' : ''
+      }Z bei differenziellen Paaren: Z<sub>diff</sub>.</p>`
+    : '';
+
+  // ------------------------------------------------------------ vias
+  const viaRows = m.vias
+    .map((r: ViaRow, i) => {
+      const p = r.params, s = r.stack, res = r.result;
+      const nm = (k: number) => s.cu[k]?.name ?? `L${k + 1}`;
+      const target = p.diff ? r.profile.targetDiff : r.profile.target;
+      const span = p.kind === 'through' ? 'durchgehend' : `${p.kind === 'micro' ? 'Microvia' : 'Blind/Buried'} ${nm(p.from)}–${nm(p.to)}`;
+      const bd = [p.bdTop ? 'oben' : '', p.bdBot ? 'unten' : ''].filter(Boolean).join(', ');
+      const board = r.profile.mode === 'quick' ? `${r.profile.quick.n} Lagen, ${L(layerZ(s).H)} ${U}, εr ${fmt(r.profile.quick.er, 3)}` : 'Lagenaufbau';
+      return `<tr>
+        <td class="num">V${i + 1}</td>
+        <td><b>${esc(r.profile.name || viaAutoName(r.profile, s))}</b><div class="note">${esc(board)}</div></td>
+        <td>${esc(nm(p.entry))} → ${esc(nm(p.exit))}<div class="note">${esc(span)}</div></td>
+        <td class="mode">${p.diff ? `differenziell<div class="note">Pitch ${L(p.pitch)}</div>` : 'single-ended'}</td>
+        <td class="num">${L(p.drill)} / ${L(p.pad)} / ${L(p.antipad)}${p.diff ? `<div class="note">${p.antipadShape === 'oval' ? 'ovales Antipad' : 'runde Antipads'}</div>` : ''}</td>
+        <td class="num">${p.gnd ? `${p.gnd} × ${L(p.gndDist)}` : '–'}</td>
+        <td class="num">${res ? L(res.stubLen) : ''}${bd ? `<div class="note">rückgebohrt ${bd}</div>` : ''}</td>
+        <td class="num">${fmt(target, 4)}</td>
+        ${zCell(res?.zvia, target, r.error)}
+        <td class="num">${res ? fmt(res.L * 1e12, 4) : ''}</td>
+        <td class="num">${res ? fmt(res.C * 1e15, 4) : ''}</td>
+        <td class="num">${res ? fmt(res.delay * 1e12, 3) : ''}</td>
+        <td class="num">${res && res.stubLen > 0.02 ? fmt(res.fStub, 3) : '–'}</td>
+        <td class="num small">${res ? `${fmt(res.s21, 3)} / ${fmt(res.s11, 3)} dB<div class="note">bei ${fmt(res.fEval, 3)} GHz</div>` : ''}</td>
+      </tr>`;
+    })
+    .join('');
+  const viaTable = m.vias.length
+    ? `<h2>Vias</h2>
+      <table class="grid">
+        <thead><tr>
+          <th>Nr</th><th>Profil</th><th>Signalpfad</th><th>Modus</th><th class="num">Bohrung / Pad / Antipad Ø [${U}]</th><th class="num">Masse-Vias [${U}]</th>
+          <th class="num">Stub [${U}]</th><th class="num">Ziel [Ω]</th><th class="num">Z [Ω]</th><th class="num">Abw.</th>
+          <th class="num">L [pH]</th><th class="num">C [fF]</th><th class="num">Laufzeit [ps]</th><th class="num">Stub-Res. [GHz]</th><th class="num">|S21| / |S11|</th>
+        </tr></thead>
+        <tbody>${viaRows}</tbody>
+      </table>
+      <p class="foot">Z: Z<sub>via</sub> bzw. Z<sub>diff</sub> des Signalpfads (√(L/C)); L, C und Laufzeit des Signalpfads; Masse-Vias: Anzahl × Abstand Mitte–Mitte.</p>`
+    : '';
+
+  // ------------------------------------------------------------ stackup
+  const stackSec = m.sharedUsed ? `<h2>Lagenaufbau</h2><div class="stack">${stackSVG(m.shared, m.traces)}${stackTable(m.shared, m.traces, m.vias, u)}</div>` : '';
+
+  const empty = !m.traces.length && !m.vias.length ? '<p>Noch keine Profile.</p>' : '';
+  return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>
+    <header><div><h1>${esc(title)}</h1><div class="meta">Impedanzprofile · ${m.traces.length} Leiterbahn${m.traces.length === 1 ? '' : 'en'}, ${m.vias.length} Via${
+      m.vias.length === 1 ? '' : 's'
+    } · Längen in ${U}</div></div><div class="meta right">Impedance Studio<br>${date}</div></header>
+    ${empty}${stackSec}${traceTable}${viaTable}
+    <p class="method">Leiterbahnen: 2D-Feldlöser (quasi-TEM, finite Elemente, Richardson-extrapoliert). Vias: rotationssymmetrischer Feldlöser mit 2D-Randelement-Schnitten, quasistatisch. Rechenwerte, maßgeblich ist die Freigabe durch den Leiterplattenhersteller.</p>
+  </body></html>`;
+}
+
+function stackTable(s: Stackup, traces: TraceRow[], vias: ViaRow[], u: LengthUnit): string {
+  const U = UNIT_LABEL[u];
+  // traces on the layer, vias of the shared stackup entering or leaving there
+  const users = (i: number) =>
+    [
+      ...traces.map((t, k) => (t.layerIdx === i ? `T${k + 1}` : '')),
+      ...vias.map((v, k) => (v.profile.mode === 'shared' && (v.params.entry === i || v.params.exit === i) ? `V${k + 1}` : '')),
+    ]
+      .filter(Boolean)
+      .join(', ');
+  const rows: string[] = [];
+  s.cu.forEach((c, i) => {
+    rows.push(`<tr class="cu ${c.role}"><td><b>${esc(c.name)}</b></td><td>${c.role === 'plane' ? 'Ebene' : 'Signal'}</td><td class="num">${fmtLen(c.t, u, 3)}</td><td></td><td></td><td>${users(i)}</td></tr>`);
+    const d = s.diel[i];
+    if (d) rows.push(`<tr class="diel"><td></td><td>${d.type === 'core' ? 'Core' : 'Prepreg'}</td><td class="num">${fmtLen(d.h, u, 4)}</td><td class="num">${fmt(d.er, 3)}</td><td class="num">${fmt(d.tand, 3)}</td><td></td></tr>`);
+  });
+  return `<table class="grid stk"><thead><tr><th>Lage</th><th>Art</th><th class="num">Dicke [${U}]</th><th class="num">εr</th><th class="num">tan δ</th><th>Profile</th></tr></thead><tbody>${rows.join('')}</tbody>
+    <tfoot><tr><td colspan="2">Gesamt</td><td class="num"><b>${fmt(toUnit(layerZ(s).H, u), 4)}</b></td><td colspan="3"></td></tr></tfoot></table>`;
+}
+
+function stackSVG(s: Stackup, traces: TraceRow[]): string {
+  const W = 230, x0 = 58, w = 150;
+  const H = layerZ(s).H;
+  const cuH = 6;
+  const avail = Math.max(160, Math.min(320, 26 * s.cu.length));
+  const dh = s.diel.map((d) => Math.max(9, (d.h / H) * avail));
+  let y = 8;
+  const parts: string[] = [];
+  s.cu.forEach((c, i) => {
+    const used = traces.some((t) => t.layerIdx === i);
+    if (c.role === 'plane') parts.push(`<rect x="${x0}" y="${y}" width="${w}" height="${cuH}" fill="#c27a3a"/>`);
+    else
+      for (const [a, b] of [[0.06, 0.2], [0.34, 0.5], [0.62, 0.72], [0.82, 0.95]])
+        parts.push(`<rect x="${x0 + a * w}" y="${y}" width="${(b - a) * w}" height="${cuH}" fill="${used ? '#0e7490' : '#c27a3a'}"/>`);
+    parts.push(`<text x="${x0 - 8}" y="${y + cuH - 0.5}" text-anchor="end" class="${used ? 'b' : ''}">${esc(c.name)}</text>`);
+    y += cuH;
+    if (i < s.diel.length) {
+      const d = s.diel[i];
+      parts.push(`<rect x="${x0}" y="${y}" width="${w}" height="${dh[i]}" fill="${d.type === 'core' ? '#b7cfa6' : '#dde9cf'}"/>`);
+      y += dh[i];
+    }
+  });
+  return `<svg class="stk-svg" viewBox="0 0 ${W} ${y + 8}" width="${W}" height="${y + 8}">${parts.join('')}</svg>`;
+}
+
+const CSS = `
+@page { size: A4 landscape; margin: 11mm 12mm; }
+* { box-sizing: border-box; }
+body { font: 10.5px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #1b2430; margin: 18px; background: #fff; }
+header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0e7490; padding-bottom: 6px; margin-bottom: 10px; }
+h1 { font-size: 19px; margin: 0 0 2px; }
+h2 { font-size: 13px; margin: 16px 0 6px; color: #0e7490; break-after: avoid; }
+.meta { color: #5b6878; font-size: 10px; }
+.right { text-align: right; }
+table.grid { border-collapse: collapse; width: 100%; break-inside: auto; }
+table.grid th { text-align: left; font-weight: 600; font-size: 9.5px; color: #334155; background: #eef3f7; border-bottom: 1px solid #b8c4d0; padding: 4px 5px; vertical-align: bottom; }
+table.grid td { border-bottom: 1px solid #e1e7ed; padding: 3px 5px; vertical-align: top; }
+table.grid tr { break-inside: avoid; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.small { font-size: 9.5px; }
+.note { color: #6b7785; font-size: 9px; }
+.note.warn { color: #b45309; }
+.muted { color: #8391a0; }
+td.ok { color: #15803d; }
+td.warn { color: #b45309; }
+td.bad { color: #b91c1c; font-weight: 600; }
+td.err { color: #b91c1c; }
+td.pending { color: #8391a0; }
+sup { color: #b45309; }
+.foot { color: #5b6878; font-size: 9.5px; margin: 4px 0 0; }
+.method { color: #5b6878; font-size: 9.5px; margin-top: 16px; border-top: 1px solid #e1e7ed; padding-top: 6px; }
+.stack { display: flex; gap: 22px; align-items: flex-start; break-inside: avoid; }
+.stk-svg text { font-size: 9px; fill: #334155; }
+.stk-svg text.b { font-weight: 700; fill: #0e7490; }
+table.stk { width: auto; min-width: 420px; }
+table.stk tr.cu td { background: #fbf3ea; }
+table.stk tr.cu.plane td { background: #f4e2cf; }
+table.stk tfoot td { border-top: 1px solid #b8c4d0; border-bottom: 0; padding-top: 4px; }
+table.stk td { padding: 1.5px 6px; font-size: 10px; }
+td.mode { white-space: nowrap; }
+@media print { body { margin: 0; } }
+`;

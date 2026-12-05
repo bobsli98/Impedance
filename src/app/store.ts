@@ -2,6 +2,15 @@ import type { Params } from '../core/types';
 import type { LengthUnit } from './units';
 import { DEFAULT_PARAMS } from './defaults';
 import { sanitize } from './paramDefs';
+import { loadStackup, type Stackup } from '../suite/stackup';
+import { applyLink, diffOverrides, linkedValues, type LinkKey, type LinkedValues, type TraceLink } from '../suite/project';
+
+/** the editable state of one profile (undoable as a whole) */
+export interface TraceState {
+  params: Params;
+  link: TraceLink | null;
+  overrides: LinkKey[];
+}
 
 export type ViewMode = 'geometry' | 'emag' | 'potential' | 'energy';
 export type Colormap = 'inferno' | 'viridis' | 'turbo' | 'magma' | 'plasma';
@@ -68,9 +77,21 @@ const UI_PERSIST: (keyof UIState)[] = ['level', 'unit', 'view', 'showLines', 'sh
 export class Store {
   params: Params;
   ui: UIState;
+  /** the signal layer of the shared stackup the trace follows, if any */
+  link: TraceLink | null = null;
+  /** linked values changed here (they stay local, the stackup is not touched) */
+  overrides: LinkKey[] = [];
+  /** the shared stackup (read only here) */
+  stack: Stackup = loadStackup();
+  /** the parameters came from a shared link */
+  loadedFromHash = false;
+  /** a message for the user, e.g. when a link was released */
+  onNotice: (msg: string) => void = () => {};
   private listeners: Listener[] = [];
   private history: string[] = [];
   private future: string[] = [];
+  private histories = new Map<string, { history: string[]; future: string[] }>();
+  private histKey = '';
   private lastHistoryPush = 0;
   private dragging = false;
   private dragPushed = false;
@@ -106,23 +127,164 @@ export class Store {
     this.persist();
   }
 
-  setParams(patch: Partial<Params>, opts: { history?: boolean } = {}): void {
-    const before = JSON.stringify(this.params);
-    const next = { ...this.params, ...patch };
-    sanitize(next);
-    if (JSON.stringify(next) === before) return;
+  private snap(): string {
+    return JSON.stringify({ p: this.params, l: this.link, o: this.overrides });
+  }
+
+  private restoreSnap(json: string): void {
+    const o = JSON.parse(json);
+    // older entries hold the parameters only
+    if (o && o.p) {
+      this.params = o.p;
+      this.link = o.l ?? null;
+      this.overrides = o.o ?? [];
+    } else this.params = o;
+  }
+
+  private pushHistory(before: string, force = false): void {
     const now = performance.now();
     // typing/nudging in quick succession is merged; a drag is a single step
-    const push = this.dragging ? !this.dragPushed : now - this.lastHistoryPush > 600;
-    if (opts.history !== false && push) {
-      this.history.push(before);
-      if (this.history.length > 200) this.history.shift();
-      this.future = [];
-      this.lastHistoryPush = now;
-      if (this.dragging) this.dragPushed = true;
+    const push = force || (this.dragging ? !this.dragPushed : now - this.lastHistoryPush > 600);
+    if (!push) return;
+    this.history.push(before);
+    if (this.history.length > 200) this.history.shift();
+    this.future = [];
+    this.lastHistoryPush = now;
+    if (this.dragging) this.dragPushed = true;
+  }
+
+  setParams(patch: Partial<Params>, opts: { history?: boolean } = {}): void {
+    const before = this.snap();
+    const next = { ...this.params, ...patch };
+    sanitize(next);
+    let link = this.link, overrides = this.overrides;
+    if (link) {
+      const lv = linkedValues(this.stack, link, next);
+      if (!('error' in lv)) {
+        if (next.topology !== lv.topology) {
+          // another line type does not fit the layer any more
+          this.onNotice(`Verknüpfung mit ${this.stack.cu[lv.idx].name} gelöst: die Lage ergibt eine ${{ microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Broadside-Stripline' }[lv.topology]}`);
+          link = null;
+          overrides = [];
+        } else overrides = diffOverrides(next, lv.values);
+      }
     }
+    const prev = { p: this.params, l: this.link, o: this.overrides };
     this.params = next;
+    this.link = link;
+    this.overrides = overrides;
+    if (this.snap() === before) {
+      ({ p: this.params, l: this.link, o: this.overrides } = prev);
+      return;
+    }
+    if (opts.history !== false) this.pushHistory(before, link !== prev.l);
     this.emit(true, false);
+  }
+
+  // ----- link to a layer of the shared stackup
+  /** what the link currently provides (null without a link) */
+  linkInfo(): (LinkedValues & { error?: undefined }) | { error: string } | null {
+    if (!this.link) return null;
+    return linkedValues(this.stack, this.link, this.params);
+  }
+
+  linkTo(layer: number): void {
+    const s = this.stack;
+    if (!s.cu[layer]) return;
+    const before = this.snap();
+    const link = { layer, name: s.cu[layer].name };
+    const r = applyLink({ ...this.params, diff: this.params.topology === 'broadside' ? true : this.params.diff }, link, [], s);
+    if (r.error) {
+      this.onNotice(r.error);
+      return;
+    }
+    sanitize(r.params);
+    this.params = r.params;
+    this.link = link;
+    this.overrides = [];
+    this.pushHistory(before, true);
+    this.emit(true, false);
+  }
+
+  unlink(): void {
+    if (!this.link) return;
+    const before = this.snap();
+    this.link = null;
+    this.overrides = [];
+    this.pushHistory(before, true);
+    this.emit(true, false);
+  }
+
+  /** back to the stackup's value for one key (or all) */
+  resetOverrides(keys: LinkKey[] = this.overrides): void {
+    if (!this.link || !keys.length) return;
+    const before = this.snap();
+    const overrides = this.overrides.filter((k) => !keys.includes(k));
+    const r = applyLink(this.params, this.link, overrides, this.stack);
+    if (r.error) return;
+    sanitize(r.params);
+    this.params = r.params;
+    this.overrides = overrides;
+    if (this.snap() === before) return;
+    this.pushHistory(before, true);
+    this.emit(true, false);
+  }
+
+  /** The shared stackup changed (here or in another tool): linked values follow. */
+  refreshStack(s: Stackup): void {
+    this.stack = s;
+    if (!this.link) {
+      this.emit(false, true);
+      return;
+    }
+    const before = this.snap();
+    const r = applyLink(this.params, this.link, this.overrides, s);
+    if (!r.error) {
+      sanitize(r.params);
+      this.params = r.params;
+      // a renamed layer keeps the link
+      if (r.idx !== null) this.link = { layer: r.idx, name: s.cu[r.idx].name };
+    }
+    this.emit(this.snap() !== before, true);
+  }
+
+  /**
+   * Load the state of a profile. Each profile keeps its own undo history
+   * while the page is open (`key` names it).
+   */
+  loadState(st: TraceState, key: string): void {
+    if (this.histKey) this.histories.set(this.histKey, { history: this.history, future: this.future });
+    const h = this.histories.get(key) ?? { history: [], future: [] };
+    this.history = h.history;
+    this.future = h.future;
+    this.histKey = key;
+    const p = { ...DEFAULT_PARAMS, ...st.params };
+    sanitize(p);
+    this.params = p;
+    this.link = st.link;
+    this.overrides = st.overrides;
+    if (this.link) {
+      const r = applyLink(this.params, this.link, this.overrides, this.stack);
+      if (!r.error) {
+        sanitize(r.params);
+        this.params = r.params;
+      }
+    }
+    this.lastHistoryPush = 0;
+    this.emit(true, false);
+  }
+
+  /** start a fresh undo history for a profile that was just created */
+  bindHistory(key: string): void {
+    if (this.histKey) this.histories.set(this.histKey, { history: this.history, future: this.future });
+    this.history = [];
+    this.future = [];
+    this.histKey = key;
+    this.emit(false, true);
+  }
+
+  get state(): TraceState {
+    return { params: { ...this.params }, link: this.link ? { ...this.link } : null, overrides: [...this.overrides] };
   }
 
   setUI(patch: Partial<UIState>): void {
@@ -133,16 +295,16 @@ export class Store {
   undo(): void {
     const prev = this.history.pop();
     if (!prev) return;
-    this.future.push(JSON.stringify(this.params));
-    this.params = JSON.parse(prev);
+    this.future.push(this.snap());
+    this.restoreSnap(prev);
     this.emit(true, false);
   }
 
   redo(): void {
     const next = this.future.pop();
     if (!next) return;
-    this.history.push(JSON.stringify(this.params));
-    this.params = JSON.parse(next);
+    this.history.push(this.snap());
+    this.restoreSnap(next);
     this.emit(true, false);
   }
 
@@ -184,6 +346,7 @@ export class Store {
       if (st) {
         this.params = { ...DEFAULT_PARAMS, ...st.params };
         if (st.unit) this.ui.unit = st.unit;
+        this.loadedFromHash = true;
       }
     }
     sanitize(this.params);

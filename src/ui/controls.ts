@@ -6,6 +6,7 @@ import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM, type LengthUnit } fro
 import { isDiff, trapWidths, etchDelta } from '../core/structure';
 import { el, segmented, toggle } from './dom';
 import { openLayerPicker } from './layerPicker';
+import { LINK_KEYS, LINK_LABEL, type LinkKey } from '../suite/project';
 
 const TOPO_ICONS: Record<Topology, string> = {
   microstrip: `<svg viewBox="0 0 64 40"><rect x="4" y="32" width="56" height="4" class="cu"/><rect x="4" y="16" width="56" height="16" class="die"/><path d="M24 16l2-4h12l2 4z" class="cu"/></svg>`,
@@ -38,6 +39,8 @@ interface Row {
   range: [number, number];
   /** the text syncRow() last put into the field */
   shown?: string;
+  /** marker for values taken from or overriding the linked stackup layer */
+  mark: HTMLButtonElement;
 }
 
 export class ControlsPanel {
@@ -261,15 +264,10 @@ export class ControlsPanel {
       symToggle.sync();
       symToggle.root.style.display = s.params.topology === 'stripline' ? '' : 'none';
     });
-    const fromStack = el(
-      'button',
-      { type: 'button', class: 'btn ghost small stack-link', title: 'H, εr und T einer Signallage aus dem gemeinsamen Lagenaufbau (auch im Via-Tool) übernehmen', onclick: () => openLayerPicker(s) },
-      ['Aus Lagenaufbau übernehmen …'],
-    );
     this.root.append(
       this.section(
         'Dielektrikum',
-        [this.row('h1'), this.row('er1', MATERIALS), this.row('hs'), this.row('ers', MATERIALS), this.row('h2'), this.row('er2', MATERIALS), fromStack],
+        [this.linkBar(), this.row('h1'), this.row('er1', MATERIALS), this.row('hs'), this.row('ers', MATERIALS), this.row('h2'), this.row('er2', MATERIALS)],
         symToggle.root,
         '',
         { id: 'diel', summary: () => this.summary(['h1', 'hs', 'h2', 'er1', 'ers', 'er2']) },
@@ -327,7 +325,11 @@ export class ControlsPanel {
     const unit = el('span', { class: 'unit' });
     const slider = el('input', { type: 'range', min: '0', max: '1000', step: '1', class: 'slider', 'aria-label': key }) as HTMLInputElement;
     const num = el('div', { class: 'num' }, [input, unit]);
-    const head = el('div', { class: 'prow-head' }, [sym, lbl, num]);
+    const mark = el('button', { type: 'button', class: 'link-mark', tabindex: '-1' }) as HTMLButtonElement;
+    mark.addEventListener('click', () => {
+      if (mark.classList.contains('over')) s.resetOverrides([key as LinkKey]);
+    });
+    const head = el('div', { class: 'prow-head' }, [sym, lbl, mark, num]);
     if (presets) {
       const sel = el('select', { class: 'preset', title: 'Material wählen' }) as HTMLSelectElement;
       sel.append(el('option', { value: '' }, ['▾']));
@@ -340,7 +342,7 @@ export class ControlsPanel {
       head.append(sel);
     }
     const root = el('div', { class: 'prow', 'data-key': key }, [head, slider]);
-    const row: Row = { def, root, sym, lbl, input, unit, slider, range: [def.min, def.max] };
+    const row: Row = { def, root, sym, lbl, input, unit, slider, range: [def.min, def.max], mark };
     this.rows.set(key, row);
 
     root.addEventListener('mouseenter', () => this.onHighlight(def.dim ?? null));
@@ -464,6 +466,7 @@ export class ControlsPanel {
     row.sym.textContent = def.symbol(p);
     row.lbl.textContent = def.label(p);
     row.lbl.title = def.label(p);
+    this.syncMark(row);
     row.unit.textContent = def.kind === 'len' ? UNIT_LABEL[u] : def.kind === 'angle' ? '°' : '';
     // extend the slider range when the value leaves it
     let [a, b] = [def.min, def.max];
@@ -483,5 +486,69 @@ export class ControlsPanel {
   sync(): void {
     for (const row of this.rows.values()) this.syncRow(row);
     for (const f of this.syncers) f();
+  }
+
+  /** show whether a row's value comes from the linked layer or overrides it */
+  private syncMark(row: Row): void {
+    const s = this.store;
+    const key = row.def.key as string;
+    const info = s.link && (LINK_KEYS as readonly string[]).includes(key) ? s.linkInfo() : null;
+    const m = row.mark;
+    if (!info || 'error' in info || (info.values as Record<string, unknown>)[key] === undefined) {
+      m.className = 'link-mark';
+      m.textContent = '';
+      m.title = '';
+      row.root.classList.remove('linked', 'overridden');
+      return;
+    }
+    const layer = s.stack.cu[info.idx].name;
+    const over = s.overrides.includes(key as LinkKey);
+    const v = (info.values as Record<string, number>)[key];
+    const shown = row.def.kind === 'len' ? `${fmtLen(v, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(v, 4);
+    m.className = 'link-mark ' + (over ? 'over' : 'from');
+    m.textContent = over ? '↺' : layer;
+    m.title = over ? `Lokal überschrieben – im Lagenaufbau ${layer}: ${shown}. Klicken: Wert aus dem Lagenaufbau übernehmen` : `Aus dem Lagenaufbau (${layer}). Eine Änderung hier gilt nur für dieses Profil.`;
+    row.root.classList.toggle('linked', !over);
+    row.root.classList.toggle('overridden', over);
+  }
+
+  /** link to a signal layer of the shared stackup */
+  private linkBar(): HTMLElement {
+    const s = this.store;
+    const chain = '<svg viewBox="0 0 16 16" class="ic"><path d="M6.5 9.5l3-3M5 8.2 3.6 9.6a2.3 2.3 0 0 0 3.2 3.2L8.2 11.4M11 7.8l1.4-1.4a2.3 2.3 0 0 0-3.2-3.2L7.8 4.6"/></svg>';
+    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: 'H, εr, T und Leitungsart aus einer Signallage des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten', onclick: () => openLayerPicker(s) });
+    const change = el('button', { type: 'button', class: 'link-btn', title: 'Andere Lage wählen oder Lagenaufbau bearbeiten', onclick: () => openLayerPicker(s) }, ['Ändern']);
+    const release = el('button', { type: 'button', class: 'link-btn', title: 'Verknüpfung lösen: die Werte bleiben, folgen aber dem Lagenaufbau nicht mehr', onclick: () => s.unlink() }, ['Lösen']);
+    const head = el('div', { class: 'link-head' }, [pick, change, release]);
+    const note = el('div', { class: 'link-note' });
+    const bar = el('div', { class: 'link-bar' }, [head, note]);
+    this.syncers.push(() => {
+      const info = s.linkInfo();
+      bar.classList.toggle('on', !!s.link);
+      change.style.display = release.style.display = s.link ? '' : 'none';
+      const label = (...parts: (string | Node)[]) => {
+        pick.innerHTML = chain;
+        pick.append(el('span', {}, parts));
+      };
+      if (!s.link || !info) {
+        label('Mit Lage verknüpfen …');
+        note.replaceChildren();
+        return;
+      }
+      if ('error' in info) {
+        label(`${s.link.name || 'Lage'} nicht gefunden`);
+        note.className = 'link-note warn';
+        note.textContent = info.error + '. Die Werte bleiben, bis eine andere Lage gewählt oder die Verknüpfung gelöst wird.';
+        return;
+      }
+      label('Verknüpft mit ', el('b', {}, [s.stack.cu[info.idx].name]));
+      note.className = 'link-note';
+      const over = s.overrides;
+      if (over.length) {
+        const reset = el('button', { type: 'button', class: 'link-btn', onclick: () => s.resetOverrides() }, ['zurücksetzen']);
+        note.replaceChildren(`Lokal überschrieben: ${over.map((k) => LINK_LABEL[k]).join(', ')} · `, reset);
+      } else note.textContent = 'Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.';
+    });
+    return bar;
   }
 }

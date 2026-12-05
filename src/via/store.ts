@@ -148,6 +148,13 @@ interface Snapshot {
 
 const BOARD_KEY = 'via-board';
 
+/** what a via profile keeps of the page */
+export interface ViaState {
+  params: ViaParams;
+  mode: StackMode;
+  quick: QuickStack;
+}
+
 export class ViaStore {
   params: ViaParams;
   /** where the board comes from */
@@ -156,10 +163,14 @@ export class ViaStore {
   /** the suite's shared stackup (saved for all tools when changed here) */
   shared: Stackup;
   ui: ViaUI;
+  /** the page was opened with a share link */
+  loadedFromHash = false;
   private quickCache: { key: string; stack: Stackup } | null = null;
   private listeners: Listener[] = [];
   private history: string[] = [];
   private future: string[] = [];
+  private histories = new Map<string, { history: string[]; future: string[] }>();
+  private histKey = '';
   private lastPush = 0;
   private dragging = false;
   private dragPushed = false;
@@ -263,6 +274,45 @@ export class ViaStore {
     this.emit(true, false);
   }
 
+  /** park the undo history of the current profile, take the one of `key` */
+  private swapHistory(key: string, fresh: boolean): void {
+    if (this.histKey) this.histories.set(this.histKey, { history: this.history, future: this.future });
+    const h = (!fresh && this.histories.get(key)) || { history: [], future: [] };
+    this.history = h.history;
+    this.future = h.future;
+    this.histKey = key;
+    this.lastPush = 0;
+  }
+
+  /** Show a profile; each profile keeps its own undo history. */
+  loadState(st: ViaState, key: string): void {
+    this.swapHistory(key, false);
+    this.stackMode = st.mode === 'shared' ? 'shared' : 'quick';
+    this.quick = sanitizeQuick(st.quick);
+    if (this.stackMode === 'shared') this.shared = loadStackup();
+    this.params = sanitizeVia({ ...DEFAULT_VIA, ...st.params }, this.stack);
+    this.emit(true, true);
+  }
+
+  /** The current values become a new profile with a fresh history. */
+  bindHistory(key: string): void {
+    this.swapHistory(key, true);
+    this.emit(false, true);
+  }
+
+  get state(): ViaState {
+    return { params: { ...this.params }, mode: this.stackMode, quick: structuredClone(this.quick) };
+  }
+
+  /** the shared stackup changed elsewhere (other tool, other tab) */
+  refreshShared(s: Stackup): void {
+    if (JSON.stringify(s) === JSON.stringify(this.shared)) return;
+    this.shared = sanitizeStackup(s);
+    if (this.stackMode !== 'shared') return;
+    this.params = sanitizeVia(this.params, this.stack);
+    this.emit(true, false);
+  }
+
   setUI(patch: Partial<ViaUI>): void {
     this.ui = sanitizeViaUI({ ...this.ui, ...patch });
     this.emit(false, true);
@@ -361,6 +411,7 @@ export class ViaStore {
         }
         if (st.p) raw = { ...DEFAULT_VIA, ...st.p };
         if (st.u && ['mm', 'um', 'mil'].includes(st.u)) this.ui.unit = st.u;
+        this.loadedFromHash = true;
       }
     }
     this.params = sanitizeVia(raw, this.stack);

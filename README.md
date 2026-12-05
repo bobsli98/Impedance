@@ -11,6 +11,11 @@ einen gemeinsamen Lagenaufbau an, den beide nutzen können.
   von Vias, mit Antipads, Masse-Vias, Stubs und Rückbohrung – in einer schnell
   beschriebenen Leiterplatte oder im vollständigen Lagenaufbau.
 
+Beide Werkzeuge führen eine **Profilliste** (z. B. „L3 · 50 Ω SE“, „L6 · 90 Ω
+Diff“, „Via L1→L3“). „Profile & Export“ fasst alle Profile beider Werkzeuge mit
+dem Lagenaufbau zu einem Bericht zusammen: drucken oder als PDF speichern, als
+CSV-Tabelle oder als Projektdatei.
+
 ```bash
 npm install
 npm run dev      # Entwicklungsserver auf http://localhost:5173
@@ -66,13 +71,24 @@ npm test         # Genauigkeits- und Funktionstests
 - **Toleranzanalyse:** Empfindlichkeiten ∂Z/∂x per Feldlöser, daraus Worst Case
   und RSS gegen eine einstellbare Spezifikation. Sweep und Analyse zeigen an,
   wenn sich die Geometrie seitdem geändert hat.
-- **Lage aus dem Lagenaufbau:** Unter „Dielektrikum“ übernimmt
-  „Aus Lagenaufbau übernehmen …“ eine Signallage aus dem gemeinsamen Aufbau. Die
+- **Mit Lage verknüpfen:** Unter „Dielektrikum“ verknüpft „Mit Lage
+  verknüpfen …“ das Profil mit einer Signallage des gemeinsamen Aufbaus. Die
   nächsten Ebenen darüber und darunter werden zu Bezugsebenen, die Schichten
   dazwischen zu H mit dickengewichtetem εr. Eine Lage zwischen zwei Ebenen wird
   zur (meist asymmetrischen) Stripline, eine Außenlage zur Microstrip, eine
   Innenlage mit nur einer Ebene zur Embedded Microstrip. Auf welchem Dielektrikum
-  der Leiter geätzt ist, folgt aus der Lage des Cores.
+  der Leiter geätzt ist, folgt aus der Lage des Cores. Ändert sich der
+  Lagenaufbau, folgen die Werte.
+- **Lokal überschreiben:** H, εr und T einer verknüpften Leiterbahn lassen sich
+  einfach ändern. Die Änderung gilt nur für dieses Profil und wird nie in den
+  Lagenaufbau geschrieben. Eine Marke neben dem Wert zeigt, woher er kommt (Name
+  der Lage) oder dass er überschrieben ist (↺, ein Klick nimmt wieder den Wert
+  des Aufbaus). Wer die Leitungsart von Hand wechselt, löst die Verknüpfung.
+- **Profile:** Über dem Querschnitt liegen die Profile als Tabs, mit Impedanz
+  und Abweichung vom Ziel (grün bis 2 %, gelb bis 10 %, sonst rot). „+“ legt eine
+  Kopie an; Umbenennen per Doppelklick, Duplizieren und Löschen über „⋯“. Jedes
+  Profil hat seinen eigenen Undo-Verlauf. Ein geteilter Link öffnet sich als
+  neues Profil.
 - **Komfort:** Einheiten mm, µm und mil; Undo/Redo; der Zustand steckt in der URL
   (Teilen-Link). Dazu kommen JSON-Export und -Import, PNG-Export und das Kopieren
   einer Zusammenfassung.
@@ -138,12 +154,31 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
   dem 2D-Feld.
 - **Einfach und Experte** wie im Leiterbahn-Tool; Undo/Redo, Teilen-Link mit
   Parametern und Lagenaufbau, JSON-Export und -Import.
+- **Profile** wie im Leiterbahn-Tool, je mit eigener Leiterplatte (Schnell oder
+  Lagenaufbau), z. B. ein Via pro Lagenwechsel oder Antipad-Variante.
+
+### Profile & Export
+
+Beide Werkzeuge speichern ihre Profile im selben Projekt im Browser. In zwei
+Tabs nebeneinander geöffnet, gleichen sie sich ab. „Profile & Export“ (über den
+Tabs oder im Export-Menü) zeigt den Bericht als Vorschau und rechnet fehlende
+oder veraltete Ergebnisse mit Standardpräzision nach:
+
+- **Drucken / PDF:** A4 quer, mit dem Lagenaufbau (Zeichnung und Tabelle, mit
+  den Profilen je Lage), wenn ein Profil ihn nutzt, und den Tabellen der
+  Leiterbahnen und Vias. Lokal überschriebene Werte sind mit * markiert,
+  Abweichungen vom Ziel farbig.
+- **CSV:** dieselben Tabellen für die Tabellenkalkulation (Semikolon,
+  Dezimalkomma, UTF-8).
+- **HTML:** der Bericht als Datei.
+- **Projekt speichern / laden:** Lagenaufbau und alle Profile als JSON-Datei,
+  z. B. zur Ablage beim Layout oder zur Weitergabe.
 
 ### Gemeinsamer Lagenaufbau
 
 Der detaillierte Lagenaufbau ist optional. Er gilt für die ganze Suite und wird
 im Browser gespeichert; das Via-Tool nutzt ihn im Modus „Lagenaufbau“, das
-Leiterbahn-Tool übernimmt daraus auf Wunsch eine Lage. Es
+Leiterbahn-Tool verknüpft auf Wunsch Profile mit seinen Lagen. Es
 gibt Vorlagen (4, 6, 8 und 10 Lagen, HDI 1+6+1); im Editor lassen sich Lagen
 einfügen und entfernen, Kupferlagen als Signal oder Ebene markieren und für
 jedes Dielektrikum Typ (Core/Prepreg), Dicke, εr und tan δ einstellen. Zwischen
@@ -183,7 +218,8 @@ mit Pads auf jeder Lage gerechnet.
 ## Struktur
 
 ```
-src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt
+src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt,
+              Projekt und Profile, Verknüpfung, Bericht, CSV, Export-Dialog
 src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz
 src/worker/   Web-Worker-Protokoll und Solver-Worker (Leiterbahn)
 src/app/      Zustand (Undo, URL, Persistenz), Parameterdefinitionen, Einheiten

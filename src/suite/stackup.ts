@@ -149,8 +149,10 @@ export function sanitizeStackup(raw: unknown): Stackup {
   if (!Array.isArray(r.cu) || !Array.isArray(r.diel) || r.cu.length < 2 || r.cu.length > 40) return def;
   const cuL: CopperLayer[] = r.cu.map((c, i) => {
     const o = (c ?? {}) as Partial<CopperLayer>;
+    // names reach markup (tooltips, report): no tags
+    const name = typeof o.name === 'string' && o.name.length <= 24 ? o.name.replace(/[<>&"]/g, '').trim() : '';
     return {
-      name: typeof o.name === 'string' && o.name.length <= 24 ? o.name : 'L' + (i + 1),
+      name: name || 'L' + (i + 1),
       role: o.role === 'plane' ? 'plane' : 'signal',
       t: num(o.t, 0.001, 0.5, 0.035),
     };

@@ -12,8 +12,50 @@ import { isDiff } from './core/structure';
 import { fmt, type LengthUnit } from './app/units';
 import type { ComputeResult } from './core/compute';
 import { suiteNav } from './suite/nav';
+import { ProfileBook } from './suite/profiles';
+import { ProfileTabs, devStatus } from './suite/profileTabs';
+import { newId, traceName, traceKey, deviation, traceIsDiff, PROJECT_KEY, type TraceProfile } from './suite/project';
+import { traceSummary } from './suite/summaries';
+import { openProjectDialog } from './suite/exportDialog';
+import { loadStackup, STACK_STORAGE_KEY } from './suite/stackup';
+import { sanitize } from './app/paramDefs';
 
 const store = new Store();
+store.onNotice = (m) => toast(m);
+
+// ------------------------------------------------------------------ profiles
+const book = new ProfileBook('traces');
+// a copy of what is shown, its result included (checked against its key on use)
+const newProfile = (): TraceProfile => ({
+  id: newId(),
+  name: '',
+  ...store.state,
+  target: store.ui.target,
+  targetDiff: store.ui.targetDiff,
+  result: book.active?.result ? { ...book.active.result } : undefined,
+});
+function loadProfile(p: TraceProfile): void {
+  store.loadState(p, p.id);
+  store.setUI({ target: p.target, targetDiff: p.targetDiff });
+}
+{
+  const a = book.active;
+  if (!a) {
+    const p = newProfile();
+    book.add(p);
+    store.bindHistory(p.id);
+  } else {
+    const stored = { ...DEFAULT_PARAMS, ...a.params };
+    sanitize(stored);
+    if (store.loadedFromHash && JSON.stringify(stored) !== JSON.stringify(store.params)) {
+      // a shared link opens as a profile of its own
+      const p = newProfile();
+      book.add(p);
+      store.bindHistory(p.id);
+      setTimeout(() => toast('Geteilter Link als neues Profil geöffnet'), 400);
+    } else loadProfile(a);
+  }
+}
 const targetBatch = new BatchRunner();
 const expert = () => store.ui.level === 'expert';
 // simple mode only offers |E| and geometry and always shows the odd mode
@@ -36,6 +78,12 @@ const solver = new LiveSolver(
     if (!u.result) return;
     lastResult = u.result;
     lastStage = u.stage;
+    if (JSON.stringify(u.params) === JSON.stringify(store.params)) {
+      const prev = book.active?.result;
+      const key = traceKey(u.params);
+      if (u.stage === 'final' || !prev || prev.key !== key || !prev.precise) book.updateActive({ result: traceSummary(u.result, key, u.stage === 'final') });
+      tabs.render();
+    }
     results.setResult(u.result, u.params, u.stage);
     if (u.result.field) view.setField(u.result.field, u.params);
   },
@@ -101,6 +149,7 @@ const precSeg = segmented<Precision>(
 );
 
 const exportMenu = el('div', { class: 'menu hidden' }, [
+  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), 'Profile & Export (PDF, CSV, Projekt) …']),
   el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
   el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter laden (JSON)']),
   el('button', { type: 'button', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image'), 'Querschnitt als PNG']),
@@ -108,6 +157,7 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', {
     type: 'button',
     onclick: () => {
+      store.unlink();
       store.setParams({ ...DEFAULT_PARAMS });
       toast('Auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
     },
@@ -227,7 +277,88 @@ splitter.addEventListener('dblclick', () => {
   } else setBottomHeight(lastOpenH);
 });
 bottom.root.classList.add('adv');
+// ------------------------------------------------------------------ profile tabs
+const tabs = new ProfileTabs(
+  {
+    items: () =>
+      book.items.map((p) => {
+        const diff = traceIsDiff(p.params);
+        const r = p.result && p.result.key === traceKey(p.params) ? p.result : undefined;
+        const z = r ? (diff ? r.zdiff : r.z0) : undefined;
+        const target = diff ? p.targetDiff : p.target;
+        const dev = store.ui.targetOn ? deviation(z, target) : null;
+        const name = traceName(p, store.stack);
+        return {
+          id: p.id,
+          label: name,
+          sub: z !== undefined ? `${fmt(z, 4)} Ω${dev !== null ? ` · ${dev >= 0 ? '+' : ''}${fmt(dev, 2)} %` : ''}` : '–',
+          status: devStatus(dev),
+          title: `${name}${p.link ? ` – verknüpft mit ${p.link.name}` : ''}${dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''}\nDoppelklick: umbenennen`,
+        };
+      }),
+    active: () => book.activeId,
+    select: (id) => {
+      book.setActive(id);
+      loadProfile(book.active!);
+    },
+    add: () => {
+      const p = newProfile();
+      book.add(p);
+      store.bindHistory(p.id);
+      tabs.render();
+      toast('Neues Profil als Kopie angelegt');
+    },
+    duplicate: (id) => {
+      const src = book.items.find((x) => x.id === id);
+      if (!src) return;
+      const p: TraceProfile = { ...structuredClone(src), id: newId(), name: src.name ? `${src.name} (Kopie)` : '' };
+      book.add(p, id);
+      loadProfile(p);
+    },
+    rename: (id, name) => {
+      book.rename(id, name);
+      tabs.render();
+    },
+    remove: (id) => {
+      book.remove(id);
+      loadProfile(book.active!);
+    },
+    openProject: () => openProject(),
+  },
+  'Leiterbahn-Profile',
+);
+
+function openProject(): void {
+  openProjectDialog({
+    unit: store.ui.unit,
+    flush: () => book.flush(),
+    onImported: () => {
+      book.reload();
+      store.refreshStack(loadStackup());
+      if (book.active) loadProfile(book.active);
+      else {
+        const p = newProfile();
+        book.add(p);
+      }
+      tabs.render();
+    },
+  });
+}
+
+// the shared stackup and the project may change in the via tool (another tab)
+window.addEventListener('storage', (e) => {
+  if (e.key === STACK_STORAGE_KEY) store.refreshStack(loadStackup());
+  if (e.key === PROJECT_KEY) {
+    if (book.syncFromStorage((p, key) => key === traceKey(p.params))) {
+      if (book.active) loadProfile(book.active);
+      else book.add(newProfile());
+    }
+    tabs.render();
+  }
+});
+
 const center = el('main', { class: 'center' }, [
+  tabs.root,
   el('div', { class: 'view-card' }, [viewToolbar, view.root]),
   splitter,
   bottom.root,
@@ -269,6 +400,12 @@ function syncToolbar(): void {
 }
 
 store.subscribe(({ params, ui }) => {
+  if (params) book.updateActive(store.state);
+  if (ui) {
+    const a = book.active;
+    if (a && (a.target !== store.ui.target || a.targetDiff !== store.ui.targetDiff)) book.updateActive({ target: store.ui.target, targetDiff: store.ui.targetDiff });
+  }
+  tabs.render();
   if (params) {
     if (!isDiff(store.params) && store.ui.mode !== 0) store.ui.mode = 0;
     view.setParams(store.params);
@@ -370,6 +507,7 @@ function dataURLtoBlob(url: string): Blob {
 }
 
 // ------------------------------------------------------------------ start
+tabs.render();
 syncToolbar();
 view.setParams(store.params);
 view.uiChanged();

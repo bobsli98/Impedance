@@ -1,5 +1,6 @@
-// Dialog of the trace tool: take the cross-section of one signal layer from
-// the suite's shared stackup (the one the via tool uses as well).
+// Dialog of the trace tool: link the profile to a signal layer of the suite's
+// shared stackup (the one the via tool uses as well). The layer's values are
+// taken over and followed; changes in the trace tool stay local.
 
 import type { Store } from '../app/store';
 import { loadStackup, saveStackup, signalLayers, layerZ, STACK_PRESETS, type Stackup } from '../suite/stackup';
@@ -22,6 +23,8 @@ export function openLayerPicker(store: Store): void {
     const planes = s.cu.filter((c) => c.role === 'plane').length;
     head.textContent = `${preset ? preset.label : `Eigener Aufbau · ${s.cu.length} Lagen`} · davon ${planes} Ebenen · Gesamtdicke ${fmt(toUnit(layerZ(s).H, u), 4)} ${UNIT_LABEL[u]}`;
     const rows: HTMLElement[] = [];
+    const li = store.linkInfo();
+    const linkedIdx = li && !('error' in li) ? li.idx : -1;
     for (const i of signalLayers(s)) {
       const m = traceFromLayer(s, i, store.params);
       const name = el('span', { class: 'lp-name' }, [s.cu[i].name]);
@@ -36,15 +39,15 @@ export function openLayerPicker(store: Store): void {
           : m.topology === 'embedded'
             ? `H ${len(p.h1!)} · εr ${fmt(p.er1!, 3)}  ·  Deckschicht ${len(p.h2!)} · εr ${fmt(p.er2!, 3)}`
             : `H ${len(p.h1!)} · εr ${fmt(p.er1!, 3)}`;
-      const row = el('button', { type: 'button', class: 'lp-row', title: `${s.cu[i].name} übernehmen` }, [
+      const row = el('button', { type: 'button', class: 'lp-row' + (i === linkedIdx ? ' on' : ''), title: `Mit ${s.cu[i].name} verknüpfen` }, [
         name,
         el('span', { class: 'lp-topo' }, [TOPOLOGY_LABEL[m.topology]]),
         el('span', { class: 'lp-dims' }, [`${dims}  ·  T ${len(p.t!)}`]),
       ]);
       row.addEventListener('click', () => {
-        store.setParams(p);
+        store.linkTo(i);
         close();
-        toast(`${s.cu[i].name} übernommen: ${TOPOLOGY_LABEL[m.topology]} – Strg+Z macht es rückgängig`);
+        toast(`Mit ${s.cu[i].name} verknüpft: ${TOPOLOGY_LABEL[m.topology]} – Strg+Z macht es rückgängig`);
       });
       rows.push(row);
     }
@@ -64,15 +67,16 @@ export function openLayerPicker(store: Store): void {
     openStackupEditor(s, u, (ns) => {
       s = ns;
       saveStackup(s);
+      store.refreshStack(s);
       render();
     }),
   );
   const cancel = el('button', { type: 'button', class: 'btn ghost' }, ['Abbrechen']);
   cancel.addEventListener('click', close);
   const dialog = el('div', { class: 'modal lp-modal', role: 'dialog', 'aria-label': 'Lage aus dem Lagenaufbau übernehmen' }, [
-    el('header', { class: 'modal-head' }, [el('h3', {}, ['Lage aus dem Lagenaufbau'])]),
+    el('header', { class: 'modal-head' }, [el('h3', {}, ['Mit Lage verknüpfen'])]),
     el('p', { class: 'muted small' }, [
-      'Der Lagenaufbau ist derselbe wie im Via-Tool. Die nächsten Ebenen über und unter der Lage werden zu Bezugsebenen, die Dielektrika dazwischen zu H mit dickengewichtetem εr. Breite, Abstand und Ätzform bleiben unverändert.',
+      'Der Lagenaufbau ist derselbe wie im Via-Tool. Die nächsten Ebenen über und unter der Lage werden zu Bezugsebenen, die Dielektrika dazwischen zu H mit dickengewichtetem εr. Ändert sich der Aufbau, folgen die Werte. Was du im Leiterbahn-Tool änderst, gilt nur für dieses Profil und wird nicht in den Lagenaufbau geschrieben. Breite, Abstand und Ätzform bleiben unverändert.',
     ]),
     head,
     list,

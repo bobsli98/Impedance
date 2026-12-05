@@ -1,0 +1,358 @@
+// The suite's project: impedance profiles of traces and vias, kept in the
+// browser next to the shared stackup and exported together as a report, a CSV
+// table or a project file.
+//
+// A trace profile may be linked to a signal layer of the shared stackup. The
+// linked values (line type, T, H, εr, etched side) then come from the stackup;
+// changing one of them in the profile overrides it locally, it is never
+// written back into the stackup.
+
+import type { Params, Topology } from '../core/types';
+import type { ViaParams } from '../via/types';
+import type { StackMode } from '../via/store';
+import { sanitizeQuick, sanitizeStackup, layerZ, type QuickStack, type Stackup } from './stackup';
+import { traceFromLayer } from './traceLink';
+
+// ---------------------------------------------------------------- types
+export const LINK_KEYS = ['topology', 't', 'h1', 'er1', 'h2', 'er2', 'symmetric', 'traceOn'] as const;
+export type LinkKey = (typeof LINK_KEYS)[number];
+export const LINK_LABEL: Record<LinkKey, string> = { topology: 'Leitungsart', t: 'T', h1: 'H₁', er1: 'εr₁', h2: 'H₂', er2: 'εr₂', symmetric: 'Symmetrie', traceOn: 'Ätzseite' };
+
+export interface TraceLink {
+  /** copper layer index, and its name to find it again after the stackup changed */
+  layer: number;
+  name: string;
+}
+
+export interface TraceSummary {
+  /** the inputs the result belongs to */
+  key: string;
+  precise: boolean;
+  diff: boolean;
+  z0: number;
+  eeff: number;
+  zdiff?: number;
+  zcomm?: number;
+  zodd?: number;
+  zeven?: number;
+  eeffOdd?: number;
+  eeffEven?: number;
+  relErr: number;
+}
+
+export interface TraceProfile {
+  id: string;
+  /** empty: named automatically */
+  name: string;
+  params: Params;
+  target: number;
+  targetDiff: number;
+  link: TraceLink | null;
+  overrides: LinkKey[];
+  result?: TraceSummary;
+}
+
+export interface ViaSummary {
+  key: string;
+  precise: boolean;
+  diff: boolean;
+  zvia: number;
+  zcm?: number;
+  /** H, F, s of the signal path */
+  L: number;
+  C: number;
+  delay: number;
+  fStub: number;
+  stubLen: number;
+  /** |S21| and |S11| in dB at fEval (GHz) */
+  s21: number;
+  s11: number;
+  fEval: number;
+  relErr: number;
+}
+
+export interface ViaProfile {
+  id: string;
+  name: string;
+  params: ViaParams;
+  mode: StackMode;
+  quick: QuickStack;
+  target: number;
+  targetDiff: number;
+  result?: ViaSummary;
+}
+
+export interface Project {
+  name: string;
+  traces: TraceProfile[];
+  vias: ViaProfile[];
+  activeTrace: string;
+  activeVia: string;
+}
+
+export type ProfileKind = 'traces' | 'vias';
+export type ProfileOf<K extends ProfileKind> = K extends 'traces' ? TraceProfile : ViaProfile;
+
+// ---------------------------------------------------------------- storage
+export const PROJECT_KEY = 'suite-project';
+
+export const newId = (): string => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const numOr = (v: unknown, d: number) => (typeof v === 'number' && isFinite(v) ? v : d);
+
+/** a stored result: numbers only, plus its key and flags (files may be edited by hand) */
+function cleanSummary<T>(v: unknown): T | undefined {
+  if (!isObj(v) || typeof v.key !== 'string') return undefined;
+  const out: Record<string, unknown> = { key: v.key, precise: v.precise === true, diff: v.diff === true };
+  for (const [k, x] of Object.entries(v)) if (typeof x === 'number' && isFinite(x)) out[k] = x;
+  return out as T;
+}
+
+/**
+ * Shape check of stored or imported data. Parameter values are repaired by
+ * the tools themselves (they know the limits); here only the structure.
+ */
+export function sanitizeProject(raw: unknown): Project {
+  const r = isObj(raw) ? raw : {};
+  const traces: TraceProfile[] = [];
+  const vias: ViaProfile[] = [];
+  const ids = new Set<string>();
+  const id = (v: unknown) => {
+    let s = typeof v === 'string' && v.length > 0 && v.length <= 40 ? v : newId();
+    while (ids.has(s)) s = newId();
+    ids.add(s);
+    return s;
+  };
+  for (const t of Array.isArray(r.traces) ? r.traces : []) {
+    if (!isObj(t) || !isObj(t.params)) continue;
+    const link = isObj(t.link) && typeof t.link.layer === 'number' ? { layer: Math.round(t.link.layer), name: String(t.link.name ?? '').slice(0, 24) } : null;
+    traces.push({
+      id: id(t.id),
+      name: typeof t.name === 'string' ? t.name.slice(0, 60) : '',
+      params: t.params as unknown as Params,
+      target: numOr(t.target, 50),
+      targetDiff: numOr(t.targetDiff, 100),
+      link,
+      overrides: link && Array.isArray(t.overrides) ? (t.overrides.filter((k) => (LINK_KEYS as readonly unknown[]).includes(k)) as LinkKey[]) : [],
+      result: cleanSummary<TraceSummary>(t.result),
+    });
+  }
+  for (const v of Array.isArray(r.vias) ? r.vias : []) {
+    if (!isObj(v) || !isObj(v.params)) continue;
+    vias.push({
+      id: id(v.id),
+      name: typeof v.name === 'string' ? v.name.slice(0, 60) : '',
+      params: v.params as unknown as ViaParams,
+      mode: v.mode === 'shared' ? 'shared' : 'quick',
+      quick: sanitizeQuick(v.quick),
+      target: numOr(v.target, 50),
+      targetDiff: numOr(v.targetDiff, 100),
+      result: cleanSummary<ViaSummary>(v.result),
+    });
+  }
+  const pick = (list: { id: string }[], a: unknown) => (list.some((p) => p.id === a) ? (a as string) : list[0]?.id ?? '');
+  return {
+    name: typeof r.name === 'string' ? r.name.slice(0, 80) : '',
+    traces,
+    vias,
+    activeTrace: pick(traces, r.activeTrace),
+    activeVia: pick(vias, r.activeVia),
+  };
+}
+
+export function loadProject(): Project {
+  try {
+    return sanitizeProject(JSON.parse(localStorage.getItem(PROJECT_KEY) ?? 'null'));
+  } catch {
+    return sanitizeProject(null);
+  }
+}
+
+export function saveProject(p: Project): void {
+  try {
+    localStorage.setItem(PROJECT_KEY, JSON.stringify(p));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Read–modify–write, so that two pages each keep the other's profiles. */
+export function updateProject(fn: (p: Project) => void): Project {
+  const p = loadProject();
+  fn(p);
+  saveProject(p);
+  return p;
+}
+
+// ---------------------------------------------------------------- trace ↔ layer link
+/** Index of the linked signal layer in `s`, found by index and name, or null. */
+export function resolveLink(s: Stackup, link: TraceLink): number | null {
+  const ok = (i: number) => i >= 0 && i < s.cu.length && s.cu[i].role === 'signal';
+  if (ok(link.layer) && (s.cu[link.layer].name === link.name || !link.name)) return link.layer;
+  const byName = s.cu.findIndex((c, i) => c.name === link.name && ok(i));
+  if (byName >= 0) return byName;
+  return null;
+}
+
+export interface LinkedValues {
+  idx: number;
+  topology: Topology;
+  values: Partial<Pick<Params, LinkKey>>;
+}
+
+/** The values a linked trace takes from the stackup, or why it cannot. */
+export function linkedValues(s: Stackup, link: TraceLink, cur: Pick<Params, 'topology' | 'diff'>): LinkedValues | { error: string } {
+  const idx = resolveLink(s, link);
+  if (idx === null) return { error: `Lage ${link.name || 'L' + (link.layer + 1)} gibt es im Lagenaufbau nicht (mehr) als Signallage` };
+  const m = traceFromLayer(s, idx, cur);
+  if ('error' in m) return { error: `${s.cu[idx].name}: ${m.error}` };
+  const values: Partial<Pick<Params, LinkKey>> = {};
+  for (const k of LINK_KEYS) if (m.patch[k] !== undefined) (values as Record<string, unknown>)[k] = m.patch[k];
+  return { idx, topology: m.topology, values };
+}
+
+const same = (a: unknown, b: unknown) =>
+  typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)) : a === b;
+
+/** Linked keys whose value in `p` differs from the stackup. */
+export function diffOverrides(p: Params, values: Partial<Pick<Params, LinkKey>>): LinkKey[] {
+  return LINK_KEYS.filter((k) => values[k] !== undefined && !same(p[k], values[k]));
+}
+
+/** Parameters of a linked trace: the stackup's values except the overridden ones. */
+export function applyLink(p: Params, link: TraceLink, overrides: LinkKey[], s: Stackup): { params: Params; idx: number | null; error?: string } {
+  const lv = linkedValues(s, link, p);
+  if ('error' in lv) return { params: p, idx: null, error: lv.error };
+  const out = { ...p };
+  for (const k of LINK_KEYS) if (lv.values[k] !== undefined && !overrides.includes(k)) (out as Record<string, unknown>)[k] = lv.values[k];
+  return { params: out, idx: lv.idx };
+}
+
+// ---------------------------------------------------------------- names
+const TOPO_LABEL: Record<Topology, string> = {
+  microstrip: 'Microstrip',
+  embedded: 'Embedded MS',
+  stripline: 'Stripline',
+  broadside: 'Broadside',
+};
+
+export const traceIsDiff = (p: Pick<Params, 'topology' | 'diff'>): boolean => p.topology === 'broadside' || p.diff;
+
+const ohm = (v: number) => `${Math.round(v * 10) / 10} Ω`.replace('.', ',');
+
+export function traceAutoName(t: TraceProfile, s: Stackup | null): string {
+  const diff = traceIsDiff(t.params);
+  const where = t.link ? (s && resolveLink(s, t.link) !== null ? s.cu[resolveLink(s, t.link)!].name : t.link.name || `L${t.link.layer + 1}`) : TOPO_LABEL[t.params.topology];
+  return `${where} · ${ohm(diff ? t.targetDiff : t.target)} ${diff ? 'Diff' : 'SE'}`;
+}
+
+export function traceName(t: TraceProfile, s: Stackup | null): string {
+  return t.name || traceAutoName(t, s);
+}
+
+export function viaAutoName(v: ViaProfile, s: Stackup): string {
+  const n = (i: number) => s.cu[i]?.name ?? `L${i + 1}`;
+  return `Via ${n(v.params.entry)}→${n(v.params.exit)} · ${v.params.diff ? 'Diff' : 'SE'}`;
+}
+
+/** the stackup a via profile is computed in */
+export function viaStack(v: ViaProfile, shared: Stackup, quickStackup: (q: QuickStack) => Stackup): Stackup {
+  return v.mode === 'shared' ? shared : quickStackup(v.quick);
+}
+
+// ---------------------------------------------------------------- result keys
+export const traceKey = (p: Params): string => JSON.stringify(p);
+export const viaKey = (s: Stackup, p: ViaParams): string => JSON.stringify([s, p]);
+
+/** deviation from the target in percent, or null without a result */
+export function deviation(z: number | undefined, target: number): number | null {
+  return z !== undefined && isFinite(z) && target > 0 ? ((z - target) / target) * 100 : null;
+}
+
+// ---------------------------------------------------------------- project file
+export interface ProjectFile {
+  app: string;
+  kind: 'project';
+  version: 1;
+  units: string;
+  name: string;
+  stackup: Stackup;
+  traces: TraceProfile[];
+  vias: ViaProfile[];
+}
+
+export function projectFile(p: Project, stack: Stackup): ProjectFile {
+  return { app: 'Impedance Studio', kind: 'project', version: 1, units: 'mm, Ω, H, F, s, GHz', name: p.name, stackup: stack, traces: p.traces, vias: p.vias };
+}
+
+/** Parse a project file; throws with a message for anything else. */
+export function parseProjectFile(text: string): { project: Project; stackup: Stackup } {
+  const o = JSON.parse(text);
+  if (!isObj(o) || o.kind !== 'project') throw new Error('Keine Projektdatei von Impedance Studio');
+  const project = sanitizeProject({ ...o, activeTrace: undefined, activeVia: undefined });
+  return { project, stackup: sanitizeStackup(o.stackup) };
+}
+
+// ---------------------------------------------------------------- CSV
+const n = (v: number | undefined, digits = 4) => (v === undefined || !isFinite(v) ? '' : String(Number(v.toPrecision(digits))).replace('.', ','));
+const q = (raw: string) => {
+  // text that a spreadsheet would run as a formula stays text
+  const s = /^[=+@\t\r]/.test(raw) || (raw.startsWith('-') && !/^-[\d,]+$/.test(raw)) ? "'" + raw : raw;
+  return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export interface CsvRowsInput {
+  stack: Stackup;
+  /** effective parameters (links applied) and results of each trace profile */
+  traces: { profile: TraceProfile; params: Params; layer: string; refs: string; result?: TraceSummary }[];
+  vias: { profile: ViaProfile; params: ViaParams; stack: Stackup; result?: ViaSummary }[];
+  /** length unit factor and label for the table */
+  unit: { label: string; toUnit: (mm: number) => number };
+}
+
+/** The impedance table as CSV for spreadsheets (semicolons, decimal comma, UTF-8 with BOM). */
+export function profilesCSV(inp: CsvRowsInput): string {
+  const u = inp.unit;
+  const L = (mm: number | undefined) => (mm === undefined ? '' : n(u.toUnit(mm), 5));
+  const rows: string[][] = [];
+  rows.push(['Leiterbahnen']);
+  rows.push([
+    'Nr', 'Profil', 'Lage', 'Bezugsebenen', 'Leitungsart', 'Modus', `W [${u.label}]`, `S [${u.label}]`, `T [${u.label}]`,
+    `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', 'Ziel [Ω]', 'Z [Ω]', 'Abweichung [%]', 'Z_odd [Ω]', 'Z_even [Ω]', 'Z_cm [Ω]', 'εeff', 'Überschrieben',
+  ]);
+  inp.traces.forEach((t, i) => {
+    const p = t.params;
+    const diff = traceIsDiff(p);
+    const r = t.result;
+    const z = r ? (diff ? r.zdiff : r.z0) : undefined;
+    const target = diff ? t.profile.targetDiff : t.profile.target;
+    const twoSided = p.topology === 'stripline' || p.topology === 'broadside' || p.topology === 'embedded';
+    rows.push([
+      String(i + 1), traceName(t.profile, inp.stack), t.layer, t.refs, TOPO_LABEL[p.topology], diff ? 'differenziell' : 'single-ended',
+      L(p.w), diff && p.topology !== 'broadside' ? L(p.s) : '', L(p.t), L(p.h1), n(p.er1), twoSided ? L(p.h2) : '', twoSided ? n(p.er2) : '',
+      n(target), n(z, 5), n(deviation(z, target) ?? undefined, 3), r?.zodd !== undefined ? n(r.zodd, 5) : '', r?.zeven !== undefined ? n(r.zeven, 5) : '',
+      r?.zcomm !== undefined ? n(r.zcomm, 5) : '', n(diff ? r?.eeffOdd : r?.eeff, 4), t.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
+    ]);
+  });
+  rows.push([]);
+  rows.push(['Vias']);
+  rows.push([
+    'Nr', 'Profil', 'Signalpfad', 'Bohrung', 'Modus', `Bohrung Ø [${u.label}]`, `Pad Ø [${u.label}]`, `Antipad Ø [${u.label}]`, 'Masse-Vias', `Abstand [${u.label}]`,
+    `Stub [${u.label}]`, 'Rückgebohrt', 'Ziel [Ω]', 'Z [Ω]', 'Abweichung [%]', 'L [pH]', 'C [fF]', 'Laufzeit [ps]', 'Stub-Resonanz [GHz]', 'f [GHz]', '|S21| [dB]', '|S11| [dB]', 'Leiterplatte',
+  ]);
+  inp.vias.forEach((v, i) => {
+    const p = v.params, s = v.stack, r = v.result;
+    const name = (k: number) => s.cu[k]?.name ?? `L${k + 1}`;
+    const target = p.diff ? v.profile.targetDiff : v.profile.target;
+    const span = p.kind === 'through' ? 'durchgehend' : `${p.kind === 'micro' ? 'Microvia' : 'Blind/Buried'} ${name(p.from)}–${name(p.to)}`;
+    rows.push([
+      String(i + 1), v.profile.name || viaAutoName(v.profile, s), `${name(p.entry)} → ${name(p.exit)}`, span, p.diff ? `differenziell, Pitch ${L(p.pitch)}` : 'single-ended',
+      L(p.drill), L(p.pad), L(p.antipad), String(p.gnd), p.gnd ? L(p.gndDist) : '', L(r?.stubLen), [p.bdTop ? 'oben' : '', p.bdBot ? 'unten' : ''].filter(Boolean).join(', '),
+      n(target), n(r?.zvia, 5), n(deviation(r?.zvia, target) ?? undefined, 3), n(r ? r.L * 1e12 : undefined), n(r ? r.C * 1e15 : undefined),
+      n(r ? r.delay * 1e12 : undefined), r && r.stubLen > 0.02 ? n(r.fStub, 3) : '', n(r?.fEval), n(r?.s21, 3), n(r?.s11, 3),
+      v.profile.mode === 'quick' ? `${v.profile.quick.n} Lagen, ${n(u.toUnit(layerZ(s).H), 4)} ${u.label}, εr ${n(v.profile.quick.er, 3)}` : 'Lagenaufbau',
+    ]);
+  });
+  return '﻿' + rows.map((r) => r.map((c) => q(c)).join(';')).join('\r\n') + '\r\n';
+}

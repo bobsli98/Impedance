@@ -56,7 +56,7 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
     s.cu.forEach((c, i) => {
       const name = el('input', { type: 'text', class: 'stk-name', value: c.name, maxlength: '24' }) as HTMLInputElement;
       name.addEventListener('change', () => {
-        c.name = name.value.trim() || 'L' + (i + 1);
+        c.name = name.value.replace(/[<>&"]/g, '').trim() || 'L' + (i + 1);
         s.preset = 'custom';
       });
       const role = el('select', {}, [el('option', { value: 'signal' }, ['Signal']), el('option', { value: 'plane' }, ['Ebene (Masse/Versorgung)'])]) as HTMLSelectElement;

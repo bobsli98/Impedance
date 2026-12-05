@@ -1,6 +1,6 @@
 import '../styles.css';
 import './via.css';
-import { ViaStore, VIA_LEVELS, type ViaView, type ViaField, type SliceKind, type ViaPrecision, type ViaUI } from './store';
+import { ViaStore, VIA_LEVELS, sanitizeVia, type ViaState, type ViaView, type ViaField, type SliceKind, type ViaPrecision, type ViaUI } from './store';
 import { ViaLiveSolver, ViaBatch, type ViaStage } from './client';
 import { ViaControls } from './ui/controls';
 import { SideView } from './ui/sideview';
@@ -9,7 +9,12 @@ import { ViaResults } from './ui/results';
 import { ViaBottom } from './ui/bottom';
 import { openStackupEditor } from '../suite/stackupEditor';
 import { suiteNav } from '../suite/nav';
-import { DEFAULT_QUICK, layerZ } from '../suite/stackup';
+import { DEFAULT_QUICK, layerZ, loadStackup, quickStackup, sanitizeQuick, STACK_STORAGE_KEY } from '../suite/stackup';
+import { newId, viaAutoName, viaKey, viaStack, deviation, PROJECT_KEY, type ViaProfile } from '../suite/project';
+import { ProfileBook } from '../suite/profiles';
+import { ProfileTabs, devStatus } from '../suite/profileTabs';
+import { openProjectDialog } from '../suite/exportDialog';
+import { viaSummary } from '../suite/summaries';
 import { DEFAULT_VIA } from './defaults';
 import { sParams, dB } from './line';
 import { el, icon, segmented, toggle, toast, download } from '../ui/dom';
@@ -17,6 +22,50 @@ import { fmt, type LengthUnit } from '../app/units';
 import type { ViaResult } from './types';
 
 const store = new ViaStore();
+
+// ------------------------------------------------------------------ profiles
+const book = new ProfileBook('vias');
+// a copy of what is shown, its result included (checked against its key on use)
+const newProfile = (): ViaProfile => ({
+  id: newId(),
+  name: '',
+  ...store.state,
+  target: store.ui.target,
+  targetDiff: store.ui.targetDiff,
+  result: book.active?.result ? { ...book.active.result } : undefined,
+});
+function loadProfile(p: ViaProfile): void {
+  store.loadState(p, p.id);
+  store.setUI({ target: p.target, targetDiff: p.targetDiff });
+}
+/**
+ * Board and via of a state as compared on opening a link. The stackup content
+ * of a shared-mode link is left out: the page's own address still carries the
+ * stackup of its last visit, which the other tool may have changed since.
+ */
+function stateKey(st: ViaState, shared = loadStackup()): string {
+  const q = sanitizeQuick(st.quick);
+  const stack = st.mode === 'shared' ? shared : quickStackup(q);
+  return JSON.stringify([st.mode, st.mode === 'quick' ? q : null, sanitizeVia({ ...DEFAULT_VIA, ...st.params }, stack)]);
+}
+{
+  const a = book.active;
+  if (!a) {
+    const p = newProfile();
+    book.add(p);
+    store.bindHistory(p.id);
+  } else if (store.loadedFromHash && stateKey(a) !== stateKey(store.state, store.shared)) {
+    // a shared link opens as a profile of its own
+    const p = newProfile();
+    book.add(p);
+    store.bindHistory(p.id);
+    const ownStack = store.stackMode === 'shared' && JSON.stringify(store.shared) !== JSON.stringify(loadStackup());
+    setTimeout(
+      () => toast(ownStack ? 'Geteilter Link als neues Profil geöffnet. Sein Lagenaufbau wird erst gespeichert, wenn du ihn bearbeitest.' : 'Geteilter Link als neues Profil geöffnet'),
+      400,
+    );
+  } else loadProfile(a);
+}
 const batch = new ViaBatch();
 const expert = () => store.ui.level === 'expert';
 const side = new SideView(store);
@@ -42,6 +91,11 @@ const solver = new ViaLiveSolver(
     }
     if (!u.result) return;
     lastResult = u.result;
+    // keep a compact result with the profile, for the tabs and the report
+    const key = viaKey(store.stack, store.params);
+    const prev = book.active?.result;
+    if (u.stage === 'final' || !prev || prev.key !== key || !prev.precise) book.updateActive({ result: viaSummary(u.result, store.params, key, u.stage === 'final') });
+    tabs.render();
     results.setResult(u.result, u.key, u.stage);
     side.setResult(u.result);
     top.setResult(u.result);
@@ -89,6 +143,7 @@ const precSeg = segmented<ViaPrecision>(
   },
 );
 const exportMenu = el('div', { class: 'menu hidden' }, [
+  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), 'Profile & Export (PDF, CSV, Projekt) …']),
   el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
   el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter laden (JSON)']),
   el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
@@ -188,7 +243,83 @@ splitter.addEventListener('dblclick', () => {
     setBottomHeight(44);
   } else setBottomHeight(lastOpenH);
 });
-const center = el('main', { class: 'center' }, [el('div', { class: 'view-card' }, [viewToolbar, viewHost]), splitter, bottom.root]);
+// ------------------------------------------------------------------ profile tabs
+const tabs = new ProfileTabs(
+  {
+    items: () =>
+      book.items.map((p) => {
+        const st = p.id === book.activeId ? store.stack : viaStack(p, store.shared, quickStackup);
+        const r = p.result && p.result.key === viaKey(st, p.params) ? p.result : undefined;
+        const target = p.params.diff ? p.targetDiff : p.target;
+        const dev = store.ui.targetOn ? deviation(r?.zvia, target) : null;
+        const name = p.name || viaAutoName(p, st);
+        return {
+          id: p.id,
+          label: name,
+          sub: r ? `${fmt(r.zvia, 4)} Ω${dev !== null ? ` · ${dev >= 0 ? '+' : ''}${fmt(dev, 2)} %` : ''}` : '–',
+          status: devStatus(dev),
+          title: `${name} – ${p.mode === 'quick' ? `Schnell-Leiterplatte, ${p.quick.n} Lagen` : 'gemeinsamer Lagenaufbau'}${dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''}\nDoppelklick: umbenennen`,
+        };
+      }),
+    active: () => book.activeId,
+    select: (id) => {
+      book.setActive(id);
+      loadProfile(book.active!);
+    },
+    add: () => {
+      const p = newProfile();
+      book.add(p);
+      store.bindHistory(p.id);
+      tabs.render();
+      toast('Neues Profil als Kopie angelegt');
+    },
+    duplicate: (id) => {
+      const src = book.items.find((x) => x.id === id);
+      if (!src) return;
+      const p: ViaProfile = { ...structuredClone(src), id: newId(), name: src.name ? `${src.name} (Kopie)` : '' };
+      book.add(p, id);
+      loadProfile(p);
+    },
+    rename: (id, name) => {
+      book.rename(id, name);
+      tabs.render();
+    },
+    remove: (id) => {
+      book.remove(id);
+      loadProfile(book.active!);
+    },
+    openProject: () => openProject(),
+  },
+  'Via-Profile',
+);
+
+function openProject(): void {
+  openProjectDialog({
+    unit: store.ui.unit,
+    flush: () => book.flush(),
+    onImported: () => {
+      book.reload();
+      store.refreshShared(loadStackup());
+      if (book.active) loadProfile(book.active);
+      else book.add(newProfile());
+      tabs.render();
+    },
+  });
+}
+
+// the shared stackup and the project may change in the trace tool (another tab)
+window.addEventListener('storage', (e) => {
+  if (e.key === STACK_STORAGE_KEY) store.refreshShared(loadStackup());
+  if (e.key === PROJECT_KEY) {
+    if (book.syncFromStorage((p, key) => key === viaKey(viaStack(p, store.shared, quickStackup), p.params))) {
+      if (book.active) loadProfile(book.active);
+      else book.add(newProfile());
+    }
+    tabs.render();
+  }
+});
+
+const center = el('main', { class: 'center' }, [tabs.root, el('div', { class: 'view-card' }, [viewToolbar, viewHost]), splitter, bottom.root]);
 const app = el('div', { class: 'app via-app' }, [
   header,
   el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
@@ -217,6 +348,12 @@ function syncToolbar(): void {
 }
 
 store.subscribe(({ params, ui }) => {
+  if (params) book.updateActive(store.state);
+  if (ui) {
+    const a = book.active;
+    if (a && (a.target !== store.ui.target || a.targetDiff !== store.ui.targetDiff)) book.updateActive({ target: store.ui.target, targetDiff: store.ui.targetDiff });
+  }
+  tabs.render();
   if (params) {
     controls.sync();
     side.update();
@@ -313,6 +450,7 @@ function importJSON(): void {
 }
 
 // ------------------------------------------------------------------ start
+tabs.render();
 syncToolbar();
 side.update();
 top.update();
