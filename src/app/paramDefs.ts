@@ -3,7 +3,7 @@ import { isDiff } from '../core/structure';
 import { DEFAULT_PARAMS } from './defaults';
 
 export type NumKey =
-  | 'w' | 'w2' | 's' | 't' | 'etchDelta' | 'etchAngle' | 'etchFactor'
+  | 'w' | 's' | 't' | 'etchDelta' | 'etchAngle' | 'etchFactor'
   | 'h1' | 'er1' | 'h2' | 'er2' | 'hs' | 'ers' | 'offset' | 'maskEr' | 'c1' | 'c2' | 'c3';
 
 export type ParamKind = 'len' | 'er' | 'angle' | 'factor';
@@ -39,14 +39,9 @@ const edge = (p: Params) => isDiff(p) && p.topology !== 'broadside';
 export const NUM_DEFS: NumDef[] = [
   {
     key: 'w', kind: 'len', min: 0.01, max: 3, log: true, hardMin: 0.001, hardMax: 50,
-    symbol: (p) => (isDiff(p) && !p.equalWidths ? 'W₁' : 'W'),
-    label: (p) => (isDiff(p) && !p.equalWidths ? 'Breite Leiter 1' : 'Leiterbreite'),
+    symbol: () => 'W',
+    label: () => 'Leiterbreite',
     visible: () => true, sweepable: true, dim: 'w',
-  },
-  {
-    key: 'w2', advanced: true, kind: 'len', min: 0.01, max: 3, log: true, hardMin: 0.001, hardMax: 50,
-    symbol: () => 'W₂', label: () => 'Breite Leiter 2',
-    visible: (p) => isDiff(p) && !p.equalWidths, sweepable: true, dim: 'w2',
   },
   {
     key: 's', kind: 'len', min: 0.01, max: 3, log: true, hardMin: 0.001, hardMax: 50,
@@ -66,17 +61,17 @@ export const NUM_DEFS: NumDef[] = [
   {
     key: 'etchDelta', advanced: true, kind: 'len', min: 0, max: 0.06, hardMin: 0, hardMax: 1,
     symbol: () => 'Δ', label: () => 'Ätzrückgang je Flanke',
-    visible: (p) => p.etchMode === 'delta', sweepable: true, dim: 'etch',
+    visible: (p) => p.etchMode === 'delta' && p.t > 0, sweepable: true, dim: 'etch',
   },
   {
     key: 'etchAngle', advanced: true, kind: 'angle', min: 30, max: 90, hardMin: 10, hardMax: 90,
     symbol: () => 'θ', label: () => 'Flankenwinkel',
-    visible: (p) => p.etchMode === 'angle', sweepable: true, dim: 'etch',
+    visible: (p) => p.etchMode === 'angle' && p.t > 0, sweepable: true, dim: 'etch',
   },
   {
     key: 'etchFactor', advanced: true, kind: 'factor', min: 0.5, max: 10, log: true, hardMin: 0.2, hardMax: 100,
     symbol: () => 'EF', label: () => 'Ätzfaktor T/Δ',
-    visible: (p) => p.etchMode === 'factor', sweepable: true, dim: 'etch',
+    visible: (p) => p.etchMode === 'factor' && p.t > 0, sweepable: true, dim: 'etch',
   },
   {
     key: 'h1', kind: 'len', min: 0.02, max: 3, log: true, hardMin: 0.001, hardMax: 50,
@@ -173,6 +168,6 @@ export function sanitize(p: Params): void {
   oneOf('etchMode', ['none', 'delta', 'angle', 'factor'], 'delta');
   oneOf('widthRef', ['base', 'mid', 'narrow'], 'base');
   oneOf('traceOn', ['lower', 'upper'], 'lower');
-  for (const k of ['diff', 'equalWidths', 'invert', 'symmetric', 'coreBetween', 'mask'] as const) p[k] = !!p[k];
+  for (const k of ['diff', 'symmetric', 'coreBetween', 'mask'] as const) p[k] = !!p[k];
   if (p.topology === 'broadside') p.diff = true;
 }

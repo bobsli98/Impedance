@@ -1,5 +1,5 @@
 import type { FieldData, Params, Structure } from '../core/types';
-import { buildStructure, traceCorners, maskPolygon, trapWidths, width2, isDiff, effH2, etchDelta } from '../core/structure';
+import { buildStructure, traceCorners, maskPolygon, trapWidths, isDiff, effH2, etchDelta } from '../core/structure';
 import type { Store, ViewMode } from '../app/store';
 import { fmtLen, UNIT_LABEL, fmt } from '../app/units';
 import { FieldGL } from './fieldGL';
@@ -24,7 +24,7 @@ interface Handle {
 
 const COPPER = '#d4924f';
 /** parameters that change the trace shape: editing them shows the detail lens */
-const SHAPE_KEYS: (keyof Params)[] = ['t', 'etchMode', 'etchDelta', 'etchAngle', 'etchFactor', 'widthRef', 'invert', 'traceOn', 'coreBetween', 'c2'];
+const SHAPE_KEYS: (keyof Params)[] = ['t', 'etchMode', 'etchDelta', 'etchAngle', 'etchFactor', 'widthRef', 'traceOn', 'coreBetween', 'c2'];
 const LENS_DIMS = ['t', 'etch', 'c2'];
 const COPPER_DARK = '#8a5527';
 const COPPER_LIGHT = '#f3c08a';
@@ -782,24 +782,15 @@ export class CrossSectionView {
       return [tr.cx - wref / 2, tr.cx + wref / 2, y];
     };
 
-    // W of trace 1 (and W2)
+    // W (both traces of a pair are equal)
     {
-      const traceForW = st.traces[0];
-      const [xa, xb, yr] = refEdges(traceForW, p.w);
-      const yLine = this.wy(yTopAll) - gap;
-      this.dimH(xa, xb, yLine, `${p.equalWidths || !diff ? 'W' : 'W₁'} ${L(p.w)}`, 'w', yr);
-      if (diff && !p.equalWidths) {
-        const [xa2, xb2, yr2] = refEdges(st.traces[1], width2(p));
-        const yl = p.topology === 'broadside' ? this.wy(st.traces[1].yb + st.traces[1].t) - gap : yLine;
-        this.dimH(xa2, xb2, yl, `W₂ ${L(width2(p))}`, 'w2', yr2);
-      } else if (diff && p.topology === 'broadside') {
-        // nothing extra
-      }
+      const [xa, xb, yr] = refEdges(st.traces[0], p.w);
+      this.dimH(xa, xb, this.wy(yTopAll) - gap, `W ${L(p.w)}`, 'w', yr);
     }
     // spacing S
     if (diff && p.topology !== 'broadside') {
-      const [, xb] = refEdges(trs[0], trs[0].cond === 1 ? p.w : width2(p));
-      const [xa2, , yr] = refEdges(trs[1], trs[1].cond === 1 ? p.w : width2(p));
+      const [, xb] = refEdges(trs[0], p.w);
+      const [xa2, , yr] = refEdges(trs[1], p.w);
       const yLine = this.wy(yTopAll) - gap;
       this.dimH(xb, xa2, yLine, `S ${L(p.s)}`, 's', yr, true);
     }
@@ -1213,9 +1204,8 @@ export class CrossSectionView {
         patch.s = Math.max(min, p0.s - sgn * dxw * 2 * (cond === 1 ? 1 : 1) * 0.5 * 2);
         patch.s = Math.max(min, p0.s - 2 * sgn * dxw);
       } else {
-        const key = cond === 2 && !p0.equalWidths ? 'w2' : 'w';
         const factor = diff && p0.topology !== 'broadside' ? 1 : 2;
-        patch[key] = Math.max(min, p0[key] + sgn * dxw * factor);
+        patch.w = Math.max(min, p0.w + sgn * dxw * factor);
       }
     } else if (id.startsWith('body-')) {
       if (!d.axis) {

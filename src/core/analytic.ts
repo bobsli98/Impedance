@@ -2,7 +2,7 @@
 // All lengths in consistent units (only ratios matter).
 
 import type { Params } from './types';
-import { trapWidths, width2, effH2, isDiff } from './structure';
+import { trapWidths, effH2, isDiff } from './structure';
 
 const ETA0 = 376.730313668;
 
@@ -222,10 +222,6 @@ export function estimate(p: Params): Estimate[] {
   const wEff = (base + narrow) / 2; // equivalent rectangular width
   const t = p.t;
   const diff = isDiff(p);
-  // pairs with unequal widths: the coupled-line formulas assume equal strips
-  const w2t = trapWidths(p, width2(p));
-  const wPair = (wEff + (w2t.base + w2t.narrow) / 2) / 2;
-  const pairNote = diff && !p.equalWidths && Math.abs(p.w - p.w2) > 1e-9 ? 'Formel nimmt gleiche Breiten an (Mittelwert)' : undefined;
   const h2 = effH2(p);
 
   switch (p.topology) {
@@ -258,12 +254,12 @@ export function estimate(p: Params): Estimate[] {
         out.push({ method: 'Hammerstad-Jensen', z0: rescale(hj.z0, hj.eeff, eeff), eeff, note });
         if (p.topology === 'microstrip' && !p.mask) out.push({ method: 'IPC-2141', z0: microstripIPC(wEff, p.h1, t, p.er1) });
       } else {
-        const m = coupledMicrostrip(wPair, p.s, p.h1, t, p.er1);
+        const m = coupledMicrostrip(wEff, p.s, p.h1, t, p.er1);
         const eo = cover(m.eeffOdd), ee = cover(m.eeffEven);
         const zodd = rescale(m.zodd, m.eeffOdd, eo), zeven = rescale(m.zeven, m.eeffEven, ee);
-        out.push({ method: 'Kirschning-Jansen', zdiff: 2 * zodd, zcomm: zeven / 2, zodd, zeven, eeffOdd: eo, eeffEven: ee, note: pairNote ?? note });
+        out.push({ method: 'Kirschning-Jansen', zdiff: 2 * zodd, zcomm: zeven / 2, zodd, zeven, eeffOdd: eo, eeffEven: ee, note });
         if (p.topology === 'microstrip' && !p.mask) {
-          const z0 = microstripIPC(wPair, p.h1, t, p.er1);
+          const z0 = microstripIPC(wEff, p.h1, t, p.er1);
           out.push({ method: 'IPC-2141', zdiff: 2 * z0 * (1 - 0.48 * Math.exp((-0.96 * p.s) / p.h1)) });
         }
       }
@@ -290,8 +286,8 @@ export function estimate(p: Params): Estimate[] {
         out.push({ method: 'IPC-2141', z0: ipc });
       } else {
         const c = sym
-          ? { ...coupledStripline(wPair, p.s, b, t, p.er1), eeffOdd: p.er1, eeffEven: p.er1 }
-          : coupledStriplineOffset(wPair, p.s, t, p.h1, p.er1, h2, p.er2);
+          ? { ...coupledStripline(wEff, p.s, b, t, p.er1), eeffOdd: p.er1, eeffEven: p.er1 }
+          : coupledStriplineOffset(wEff, p.s, t, p.h1, p.er1, h2, p.er2);
         out.push({
           method: sym ? 'Cohn (gekoppelt, dick)' : 'Cohn, versetzt (Kapazitätssumme)',
           zdiff: 2 * c.zodd,
@@ -300,9 +296,8 @@ export function estimate(p: Params): Estimate[] {
           zeven: c.zeven,
           eeffOdd: c.eeffOdd,
           eeffEven: c.eeffEven,
-          note: pairNote,
         });
-        const zs = sym ? striplineWheeler(wPair, b, t, p.er1) : striplineOffset(wPair, t, p.h1, p.er1, h2, p.er2).z0;
+        const zs = sym ? striplineWheeler(wEff, b, t, p.er1) : striplineOffset(wEff, t, p.h1, p.er1, h2, p.er2).z0;
         out.push({ method: 'IPC-2141', zdiff: 2 * zs * (1 - 0.347 * Math.exp((-2.9 * p.s) / b)) });
       }
       break;
@@ -313,10 +308,9 @@ export function estimate(p: Params): Estimate[] {
       // virtual plane at half the separation. Exact wall only for X = 0 and a
       // mirror-symmetric stack; otherwise both halves are summed.
       const hHalf = p.hs / 2;
-      const w2Eff = (w2t.base + w2t.narrow) / 2;
       const odd1 = striplineOffset(wEff, t, p.h1, p.er1, hHalf, p.ers).z0;
-      const odd2 = striplineOffset(w2Eff, t, h2, p.er2, hHalf, p.ers).z0;
-      const asym = Math.abs(wEff - w2Eff) > 1e-9 || Math.abs(p.h1 - h2) > 1e-9 || p.er1 !== p.er2;
+      const odd2 = striplineOffset(wEff, t, h2, p.er2, hHalf, p.ers).z0;
+      const asym = Math.abs(p.h1 - h2) > 1e-9 || p.er1 !== p.er2;
       out.push({
         method: 'Odd-Mode-Wandmodell',
         zdiff: odd1 + odd2,

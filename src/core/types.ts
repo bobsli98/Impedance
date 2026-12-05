@@ -8,11 +8,8 @@ export type EtchMode = 'none' | 'delta' | 'angle' | 'factor';
 export interface Params {
   topology: Topology;
   diff: boolean;
-  /** nominal width of trace 1 (at the reference side) */
+  /** nominal trace width (at the reference side); both traces of a pair are equal */
   w: number;
-  /** width of trace 2 (differential); used only when !equalWidths */
-  w2: number;
-  equalWidths: boolean;
   /** edge-to-edge spacing at the reference side (edge-coupled pairs) */
   s: number;
   /** copper thickness */
@@ -22,8 +19,6 @@ export interface Params {
   etchDelta: number; // per side
   etchAngle: number; // degrees, sidewall angle vs. horizontal
   etchFactor: number; // T / delta
-  /** microstrip / embedded: put the wide side on top (unusual) */
-  invert: boolean;
   /** dielectric below the trace(s) */
   h1: number;
   er1: number;
@@ -37,7 +32,7 @@ export interface Params {
   offset: number;
   /** stripline: keep the trace centred */
   symmetric: boolean;
-  /** stripline: the dielectric the trace was etched on (its base side) */
+  /** stripline / embedded: the dielectric the trace was etched on (its base side) */
   traceOn: 'lower' | 'upper';
   /** broadside: the core (which carries both traces) lies between them */
   coreBetween: boolean;

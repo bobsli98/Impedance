@@ -7,14 +7,14 @@ import type { Params, Topology } from '../src/core/types';
 const topos: Topology[] = ['microstrip', 'embedded', 'stripline', 'broadside'];
 
 test('all topologies solve', () => {
-  for (const topo of topos) for (const diff of [false, true]) for (const variant of ['plain', 'etch', 'invert', 'angle', 'nomask', 'asym', 'thin']) {
+  for (const topo of topos) for (const diff of [false, true]) for (const variant of ['plain', 'etch', 'upper', 'angle', 'nomask', 'asym', 'thin']) {
     if (topo === 'broadside' && !diff) continue;
     const p: Params = { ...DEFAULT_PARAMS, topology: topo, diff, ...topologyDefaults(topo, diff) };
     if (variant === 'plain') { p.etchMode = 'none'; }
-    if (variant === 'invert') { p.invert = true; p.traceOn = 'upper'; p.coreBetween = false; }
+    if (variant === 'upper') { p.traceOn = 'upper'; p.coreBetween = false; }
     if (variant === 'angle') { p.etchMode = 'angle'; p.etchAngle = 55; p.widthRef = 'mid'; }
     if (variant === 'nomask') p.mask = false;
-    if (variant === 'asym') { p.symmetric = false; p.h2 = 0.35; p.er2 = 3.6; p.equalWidths = false; p.w2 = p.w * 1.3; p.offset = 0.1; }
+    if (variant === 'asym') { p.symmetric = false; p.h2 = 0.35; p.er2 = 3.6; p.offset = 0.1; }
     if (variant === 'thin') { p.t = 0; }
     const r = compute(p, [2, 3], true);
     const z = r.best.nCond === 2 ? r.best.zdiff! : r.best.z0;

@@ -4,6 +4,7 @@ import { estimate } from '../src/core/analytic';
 import { modalEeff } from '../src/core/solve';
 import { solveTarget, sensitivity } from '../src/core/batch';
 import { DEFAULT_PARAMS, topologyDefaults } from '../src/app/defaults';
+import { buildStructure } from '../src/core/structure';
 import type { Params } from '../src/core/types';
 
 const rel = (a: number, b: number) => Math.abs(a / b - 1);
@@ -88,3 +89,18 @@ test('target search and sensitivity survive invalid geometry', () => {
   expect(isFinite(sens.dzdx)).toBe(true);
   expect(sens.dzdx).toBeGreaterThan(0);
 }, 60000);
+
+test('embedded: the dielectric around the trace follows the side it was etched on', () => {
+  const base: Params = { ...DEFAULT_PARAMS, topology: 'embedded', diff: false, ...topologyDefaults('embedded', false), er1: 3.5, er2: 4.5 };
+  const lower = buildStructure({ ...base, traceOn: 'lower' });
+  const upper = buildStructure({ ...base, traceOn: 'upper' });
+  // etched on the substrate: the cover (εr₂) surrounds the trace, base at the bottom
+  expect(lower.layers[0].y1).toBeCloseTo(base.h1, 12);
+  expect(lower.traces[0].wb).toBeGreaterThan(lower.traces[0].wt);
+  // etched on the cover's underside: the substrate (εr₁) surrounds it, base on top
+  expect(upper.layers[0].y1).toBeCloseTo(base.h1 + base.t, 12);
+  expect(upper.traces[0].wt).toBeGreaterThan(upper.traces[0].wb);
+  const zl = compute({ ...base, traceOn: 'lower' }, [2, 3]).best.z0;
+  const zu = compute({ ...base, traceOn: 'upper' }, [2, 3]).best.z0;
+  expect(zu).toBeGreaterThan(zl); // lower εr around the flanks → higher impedance
+}, 30000);

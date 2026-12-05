@@ -151,12 +151,6 @@ export class ControlsPanel {
     );
 
     // --- conductor
-    const eqToggle = toggle('W₁ = W₂', () => s.params.equalWidths, (v) => setP({ equalWidths: v, w2: s.params.w }), 'Beide Leiter gleich breit');
-    eqToggle.root.classList.add('small', 'hide-folded');
-    this.syncers.push(() => {
-      eqToggle.sync();
-      eqToggle.root.style.display = isDiff(s.params) && s.ui.level === 'expert' ? '' : 'none';
-    });
     const ozChips = el('div', { class: 'chips' });
     for (const [lbl, oz] of [['½ oz', 0.5], ['1 oz', 1], ['2 oz', 2], ['3 oz', 3]] as [string, number][]) {
       const b = el('button', { type: 'button', class: 'chip', onclick: () => setP({ t: +(oz * OZ_MM).toFixed(4) }) }, [lbl]);
@@ -166,10 +160,10 @@ export class ControlsPanel {
     this.root.append(
       this.section(
         'Leiter',
-        [this.row('w'), this.row('w2'), this.row('s'), this.row('offset'), this.row('t'), ozChips],
-        eqToggle.root,
+        [this.row('w'), this.row('s'), this.row('offset'), this.row('t'), ozChips],
+        undefined,
         '',
-        { id: 'cond', summary: () => this.summary(['w', 'w2', 's', 'offset', 't']) },
+        { id: 'cond', summary: () => this.summary(['w', 's', 'offset', 't']) },
       ),
     );
 
@@ -195,15 +189,6 @@ export class ControlsPanel {
       (v) => setP({ widthRef: v }),
       'full small',
     );
-    const orientSeg = segmented<'down' | 'up'>(
-      [
-        { value: 'down', label: 'unten', title: 'Breite Seite unten, auf dem Substrat (üblich)' },
-        { value: 'up', label: 'oben', title: 'Breite Seite oben' },
-      ],
-      () => (s.params.invert ? 'up' : 'down'),
-      (v) => setP({ invert: v === 'up' }),
-      'full small',
-    );
     const traceOnSeg = segmented<'lower' | 'upper'>(
       [
         { value: 'lower', label: 'unten', title: 'Leiter auf dem unteren Dielektrikum geätzt (Basis unten), seitlich vom oberen umgeben' },
@@ -224,26 +209,30 @@ export class ControlsPanel {
     );
     const etchInfo = el('div', { class: 'info-line' });
     const orientLabel = el('span', {});
-    const orientWrap = el('div', { class: 'subrow' }, [orientLabel, orientSeg.root, traceOnSeg.root, coreSeg.root]);
+    const orientWrap = el('div', { class: 'subrow' }, [orientLabel, traceOnSeg.root, coreSeg.root]);
     this.syncers.push(() => {
       etchSeg.sync();
       refSeg.sync();
-      orientSeg.sync();
       traceOnSeg.sync();
       coreSeg.sync();
       const p = s.params;
-      orientSeg.root.style.display = p.topology === 'microstrip' || p.topology === 'embedded' ? '' : 'none';
-      traceOnSeg.root.style.display = p.topology === 'stripline' ? '' : 'none';
+      // outer-layer microstrip is always etched from above: nothing to choose;
+      // a conductor without thickness has neither shape nor orientation
+      const flat = p.t === 0;
+      orientWrap.style.display = p.topology === 'microstrip' || flat ? 'none' : '';
+      etchSeg.root.style.display = flat ? 'none' : '';
+      traceOnSeg.root.style.display = p.topology === 'stripline' || p.topology === 'embedded' ? '' : 'none';
       coreSeg.root.style.display = p.topology === 'broadside' ? '' : 'none';
-      orientLabel.textContent = p.topology === 'broadside' ? 'Dazwischen' : 'Basis liegt';
-      refWrap.style.display = p.etchMode === 'none' ? 'none' : '';
+      orientLabel.textContent = p.topology === 'broadside' ? 'Dazwischen' : 'Geätzt auf';
+      refWrap.style.display = p.etchMode === 'none' || flat ? 'none' : '';
       const tw = trapWidths(p, p.w);
       const d = etchDelta(p);
       const ang = p.t > 0 ? (d > 0 ? (Math.atan2(p.t, d) * 180) / Math.PI : 90) : 90;
       const u = s.ui.unit;
       const clipped = p.etchMode !== 'none' && p.t > 0 && tw.narrow <= tw.base * 0.0201;
-      etchInfo.innerHTML =
-        p.etchMode === 'none'
+      etchInfo.innerHTML = flat
+        ? 'Leiter ohne Dicke (T = 0): Trapezform und Ausrichtung haben keine Wirkung.'
+        : p.etchMode === 'none'
           ? 'Rechteckiger Querschnitt'
           : `<span>Basis <b>${fmtLen(tw.base, u)}</b></span> · <span>Schmal <b>${fmtLen(tw.narrow, u)}</b> ${UNIT_LABEL[u]}</span> · <span>θ <b>${fmt(ang, 3)}°</b></span> · <span>Δ <b>${fmtLen(d, u, 3)}</b></span>` +
             (clipped ? `<div class="warn">Ätzung größer als die Leiterbreite zulässt: schmale Seite auf 2 % der Basis begrenzt (Dreieck).</div>` : '');
@@ -254,6 +243,7 @@ export class ControlsPanel {
         id: 'etch',
         summary: () => {
           const p = s.params;
+          if (p.t === 0) return 'ohne Wirkung bei T = 0';
           if (p.etchMode === 'none') return 'Rechteck';
           const how = p.etchMode === 'angle' ? `θ ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? `Ätzfaktor ${fmt(p.etchFactor, 3)}` : `Δ ${fmtLen(p.etchDelta, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}`;
           return `${how} · W an ${{ base: 'Basis', mid: 'Mitte', narrow: 'schmaler Seite' }[p.widthRef]}`;
@@ -306,11 +296,9 @@ export class ControlsPanel {
         items.push(['Querschnitt', `Trapez, ${how}`]);
         items.push(['W gemessen an', { base: 'breiter Seite', mid: 'Mitte', narrow: 'schmaler Seite' }[p.widthRef]]);
       }
-      if (isDiff(p) && !p.equalWidths) items.push(['Breite Leiter 2', L(p.w2)]);
       if (p.topology === 'broadside' && p.offset !== 0) items.push(['Seitlicher Versatz', L(p.offset)]);
       if (p.topology === 'microstrip' && p.mask) items.push(['Lötstopplack', `εr ${fmt(p.maskEr, 3)}, ${L(p.c2)} auf Leiter`]);
-      if ((p.topology === 'microstrip' || p.topology === 'embedded') && p.invert) items.push(['Ausrichtung', 'breite Seite oben']);
-      if (p.topology === 'stripline' && p.traceOn === 'upper') items.push(['Ausrichtung', 'auf oberem Dielektrikum']);
+      if ((p.topology === 'stripline' || p.topology === 'embedded') && p.traceOn === 'upper') items.push(['Geätzt auf', 'oberem Dielektrikum']);
       if (p.topology === 'broadside' && !p.coreBetween) items.push(['Aufbau', 'Prepreg zwischen den Leitern']);
       assume.replaceChildren(...items.map(([k, v]) => el('div', { class: 'assume-item' }, [el('span', {}, [k]), el('b', {}, [v])])));
     });

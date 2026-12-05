@@ -17,7 +17,7 @@ npm test         # Genauigkeits- und Funktionstests
   Leitungstyp, Breite, Abstand, Kupferdicke, Dielektrikum, Lötstopplack ein/aus,
   das Ergebnis (immer präzise gerechnet), die Zielimpedanz und die wichtigsten
   Leitungsparameter. Was nur im Expertenmodus einstellbar ist (Ätzung, Lackdicken,
-  ungleiche Breiten, …), gilt trotzdem und steht unter „Weitere Annahmen“.
+  Versatz, …), gilt trotzdem und steht unter „Weitere Annahmen“.
   Der Modus **Experte** zeigt alles: Präzisionsstufen, Darstellungsoptionen,
   Sweep, Toleranzanalyse und den Formelvergleich. Die Parameterkarten lassen
   sich per Klick auf den Titel einklappen und zeigen dann eine Zusammenfassung
@@ -25,11 +25,13 @@ npm test         # Genauigkeits- und Funktionstests
 - **Leitungstypen:** Microstrip, Embedded Microstrip, Stripline (symmetrisch und
   asymmetrisch, mit unterschiedlichen εr oben und unten) und Broadside-gekoppelte
   Stripline. Alle außer Broadside gibt es single-ended und differenziell
-  (edge-coupled), auch mit ungleichen Leiterbreiten.
+  (edge-coupled). Beide Leiter eines Paars sind gleich breit.
 - **Leiterform:** Ätzung als Rückgang je Flanke (Δ), Flankenwinkel oder Ätzfaktor.
   Die Breite W kann sich auf die breite Basis, die Mitte oder die schmale Seite
-  beziehen. Die Ausrichtung des Trapezes ist umschaltbar, je nachdem, auf welchem
-  Dielektrikum der Leiter sitzt.
+  beziehen. Bei Embedded Microstrip und Stripline lässt sich wählen, auf welchem
+  Dielektrikum der Leiter geätzt wurde. Das bestimmt, wo die breite Seite liegt
+  und welches Material die Flanken umgibt. Außenlagen-Microstrip ist immer von
+  oben geätzt.
 - **Lötstopplack** mit eigenem εr und den Dicken C₁ (über dem Substrat),
   C₂ (über dem Leiter) und C₃ (zwischen den Leitern).
 - **Eingabe** per Slider (logarithmisch für Längen), per Textfeld mit Einheiten
@@ -41,7 +43,8 @@ npm test         # Genauigkeits- und Funktionstests
   Netzansicht und Bemaßung. Ein Tooltip zeigt beim Überfahren φ, |E| und εr am
   Cursor. Bei Paaren lassen sich Odd- und Even-Mode umschalten.
 - **Ergebnisse:** Z₀, Z_diff, Z_cm, Z_odd und Z_even, εeff und Laufzeit je Mode,
-  L- und C-Matrix, Kopplungsfaktor, Nahnebensprechen (NEXT) und Wellenlänge.
+  L- und C-Matrix, Kopplungsfaktor, Nah- und Fernnebensprechen (NEXT, FEXT)
+  und Wellenlänge.
   Daneben steht der Vergleich mit Näherungsformeln samt Abweichung:
   Hammerstad-Jensen und IPC-2141 (Microstrip), Kirschning-Jansen (gekoppelte
   Microstrip), Cohn und Wheeler (Stripline), Kapazitätssumme für asymmetrische
@@ -67,7 +70,7 @@ CG-Verfahren. Je Leiter gibt es eine Rechnung mit und eine ohne Dielektrikum.
 Daraus ergeben sich die Maxwell-Kapazitätsmatrix **C**, die Induktivitätsmatrix
 **L** = c⁻²·C₀⁻¹ und per Modalanalyse alle Leitungsparameter: die
 Wellenwiderstandsmatrix Zc = (LC)^-½·L und die modalen εeff als Eigenwerte von
-C₀⁻¹C. Das gilt auch für asymmetrische Paare.
+C₀⁻¹C. Das gilt auch für Paare in asymmetrischem Lagenaufbau.
 
 Gerechnet wird immer auf zwei Netzstufen. Aus dem O(h²)-Fehlerverhalten
 extrapoliert die App per Richardson und schätzt daraus die angezeigte Unsicherheit.

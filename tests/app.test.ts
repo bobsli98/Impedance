@@ -67,9 +67,15 @@ test('simple mode is the default level and hides only expert parameters', () => 
   expect(mod.sanitizeUI({}).level).toBe('simple');
   expect(mod.sanitizeUI({ level: 'expert' }).level).toBe('expert');
   expect(mod.sanitizeUI({ level: 'guru' as never }).level).toBe('simple');
-  const p: Params = { ...DEFAULT_PARAMS, topology: 'microstrip', diff: true, equalWidths: false, mask: true };
+  const p: Params = { ...DEFAULT_PARAMS, topology: 'microstrip', diff: true, mask: true };
   const simple = NUM_DEFS.filter((d) => isShown(d, p, false)).map((d) => d.key);
   const expert = NUM_DEFS.filter((d) => isShown(d, p, true)).map((d) => d.key);
   expect(simple).toEqual(['w', 's', 't', 'h1', 'er1']);
-  expect(expert).toEqual(expect.arrayContaining(['w2', 'etchDelta', 'maskEr', 'c1', 'c2', 'c3']));
+  expect(expert).toEqual(expect.arrayContaining(['etchDelta', 'maskEr', 'c1', 'c2', 'c3']));
+});
+
+test('links from older versions: unequal widths and the flipped microstrip are dropped', () => {
+  const p = { ...DEFAULT_PARAMS, topology: 'microstrip', diff: true, equalWidths: false, w2: 0.5, invert: true } as unknown as Params;
+  sanitize(p);
+  for (const k of ['w2', 'equalWidths', 'invert']) expect(k in p).toBe(false);
 });

@@ -21,7 +21,7 @@ const Q_LABEL: Record<Quantity, string> = {
 };
 
 const TOL_DEFAULT: Partial<Record<NumKey, number>> = {
-  w: 10, w2: 10, s: 10, t: 10, h1: 10, h2: 10, hs: 10, er1: 5, er2: 5, ers: 5,
+  w: 10, s: 10, t: 10, h1: 10, h2: 10, hs: 10, er1: 5, er2: 5, ers: 5,
   maskEr: 10, c1: 30, c2: 30, c3: 30, etchDelta: 30, etchAngle: 10, etchFactor: 20,
 };
 
@@ -397,7 +397,7 @@ export class BottomPanel {
     // sweep parameter choices
     if (this.lastUnit !== null && this.lastUnit !== s.ui.unit) this.convertRange(this.lastUnit);
     this.lastUnit = s.ui.unit;
-    const ctx = `${p.topology}|${isDiff(p)}|${p.equalWidths}|${p.etchMode}|${p.mask}|${p.symmetric}`;
+    const ctx = `${p.topology}|${isDiff(p)}|${p.etchMode}|${p.mask}|${p.symmetric}`;
     if (ctx !== this.lastKeyCtx) {
       this.lastKeyCtx = ctx;
       const prev = this.sweepKey.value;
@@ -476,9 +476,10 @@ const METHOD_HTML = `
     <h4>Differenzielle Größen</h4>
     <p>Aus <b>L</b> und <b>C</b> wird die Wellenwiderstandsmatrix <b>Z<sub>c</sub> = (LC)<sup>−½</sup>L</b> bestimmt.
     Daraus: Z<sub>diff</sub> = Z₁₁ + Z₂₂ − 2Z₁₂ und Z<sub>cm</sub> = (Z₁₁ + Z₂₂ + 2Z₁₂)/4 –
-    korrekt auch für asymmetrische Paare. Bei symmetrischen Paaren gilt Z<sub>diff</sub> = 2Z<sub>odd</sub>,
+    korrekt auch bei asymmetrischem Lagenaufbau (Broadside). Bei symmetrischen Paaren gilt Z<sub>diff</sub> = 2Z<sub>odd</sub>,
     Z<sub>cm</sub> = Z<sub>even</sub>/2. Die modalen ε<sub>eff</sub> sind die Eigenwerte von <b>C₀⁻¹C</b>,
-    das Nahnebensprechen folgt aus K<sub>b</sub> = ¼(C<sub>m</sub>/C + L<sub>m</sub>/L).</p>
+    das Nahnebensprechen folgt aus K<sub>b</sub> = ¼(C<sub>m</sub>/C + L<sub>m</sub>/L), das Fernnebensprechen
+    aus der halben Laufzeitdifferenz der Moden, K<sub>f</sub> = (τ<sub>odd</sub> − τ<sub>even</sub>)/2.</p>
     <h4>Konventionen</h4>
     <ul>
       <li><b>H</b> wird jeweils von der Leiterunter- bzw. -oberkante zur Bezugsebene gemessen.</li>
@@ -497,7 +498,7 @@ const METHOD_HTML = `
       versetzte Paare werden als Summe der Kapazitäten beider Hälften gerechnet.</li>
       <li><b>Broadside:</b> Odd-Mode-Wandmodell, Mittelebene als elektrische Wand.</li>
     </ul>
-    <p class="muted">Formeln setzen rechteckige Leiter gleicher Breite voraus; Trapeze gehen mit ihrer mittleren Breite ein.
+    <p class="muted">Formeln setzen rechteckige Leiter voraus; Trapeze gehen mit ihrer mittleren Breite ein.
     Typische Abweichung zum Feldlöser: unter 1 % (Microstrip, Stripline), 1–3 % bei Paaren in geschichteten Medien.</p>
   </div>
   <div>

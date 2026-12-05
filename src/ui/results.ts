@@ -233,18 +233,20 @@ export class ResultsPanel {
       items.push(['Z_odd', `${fmt(b.zodd!, 5, true)} Ω`, 'Odd-Mode-Impedanz (= Z_diff/2)']);
       items.push(['Z_even', `${fmt(b.zeven!, 5, true)} Ω`, 'Even-Mode-Impedanz']);
       items.push(['Z_cm', `${fmt(b.zcomm!, 5, true)} Ω`, 'Gleichtaktimpedanz (= Z_even/2)']);
-      items.push(['Z₁₁ (Matrix)', `${fmt(b.Zc![0], 5, true)} Ω`, 'Diagonalelement der Wellenwiderstandsmatrix Zc (Leiter 1)']);
+      const k = (b.zeven! - b.zodd!) / (b.zeven! + b.zodd!);
+      items.push(['Kopplung k', fmt(k, 4, true), 'Kopplungsfaktor (Z_even − Z_odd)/(Z_even + Z_odd)']);
       items.push(['εeff odd', fmt(b.eeffOdd!, 5, true)]);
       items.push(['εeff even', fmt(b.eeffEven!, 5, true)]);
       const delayEven = (Math.sqrt(b.eeffEven!) / C0) * 1e9;
       items.push(['Laufzeit odd', `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
       items.push(['Laufzeit even', `${fmt(delayEven, 4, true)} ps/mm`, `${fmt(delayEven * 25.4, 4, true)} ps/inch`]);
-      const k = (b.zeven! - b.zodd!) / (b.zeven! + b.zodd!);
-      items.push(['Kopplung k', fmt(k, 4, true), 'Kopplungsfaktor (Z_even − Z_odd)/(Z_even + Z_odd)']);
       const [L11, L12, , L22] = b.L;
       const [C11, C12, , C22] = b.C;
       const kb = 0.25 * (Math.abs(C12) / Math.sqrt(C11 * C22) + Math.abs(L12) / Math.sqrt(L11 * L22));
       items.push(['NEXT', `${fmt(kb * 100, 3, true)} %`, 'Sättigendes Nahnebensprechen K_b = ¼(C_m/C + L_m/L) aus den Matrizen']);
+      // far-end crosstalk: half the odd/even delay difference (zero in a homogeneous dielectric)
+      const kf = (delayPsMm - delayEven) / 2;
+      items.push(['FEXT K_f', `${fmt(kf, 3, true)} ps/mm`, 'Fernnebensprechen: V_FEXT/V ≈ K_f · Länge / Anstiegszeit (0 bei homogenem Dielektrikum)']);
       items.push(['L₁₁ / L₁₂', `${fmt(L11 * 1e6, 4, true)} / ${fmt(L12 * 1e6, 4, true)} nH/mm`, 'Induktivitätsmatrix', 'wide']);
       items.push(['C₁₁ / C₁₂', `${fmt(C11 * 1e9, 4, true)} / ${fmt(C12 * 1e9, 4, true)} pF/mm`, 'Maxwell-Kapazitätsmatrix', 'wide']);
     } else {

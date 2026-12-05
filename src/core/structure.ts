@@ -40,10 +40,6 @@ export function trapWidths(p: Params, w: number): { base: number; narrow: number
   return { base, narrow };
 }
 
-export function width2(p: Params): number {
-  return p.equalWidths ? p.w : p.w2;
-}
-
 export function isDiff(p: Params): boolean {
   return p.topology === 'broadside' || p.diff;
 }
@@ -77,18 +73,18 @@ export function buildStructure(p: Params): Structure {
   const dims: number[] = [p.w, h1];
   if (t > 0) dims.push(t);
 
-  const w1 = p.w;
-  const w2 = width2(p);
-  if (diff && p.topology !== 'broadside') dims.push(p.s, w2);
+  const w = p.w;
+  if (diff && p.topology !== 'broadside') dims.push(p.s);
 
   // centre positions for edge-coupled pairs: spacing is measured at the reference side
-  const pitch = (w1 + w2) / 2 + p.s;
+  const pitch = w + p.s;
   const cxs = diff && p.topology !== 'broadside' ? [-pitch / 2, pitch / 2] : [0];
 
   switch (p.topology) {
     case 'microstrip': {
       layers.push({ y0: 0, y1: h1, er: p.er1, name: 'Substrat' });
-      cxs.forEach((cx, i) => traces.push(makeTrace(p, i ? w2 : w1, cx, h1, !p.invert, i + 1)));
+      // outer layers are etched from above: the wide base always sits on the substrate
+      cxs.forEach((cx, i) => traces.push(makeTrace(p, w, cx, h1, true, i + 1)));
       if (p.mask) {
         mask = { er: p.maskEr, y0: h1, c1: Math.max(0, p.c1), c2: Math.max(0, p.c2), c3: Math.max(0, p.c3) };
         if (mask.c1 > 0) dims.push(mask.c1);
@@ -97,9 +93,13 @@ export function buildStructure(p: Params): Structure {
       break;
     }
     case 'embedded': {
-      layers.push({ y0: 0, y1: h1, er: p.er1, name: 'Dielektrikum unten' });
-      layers.push({ y0: h1, y1: h1 + t + h2, er: p.er2, name: 'Deckschicht' });
-      cxs.forEach((cx, i) => traces.push(makeTrace(p, i ? w2 : w1, cx, h1, !p.invert, i + 1)));
+      // etched on the lower dielectric: the cover fills around the trace;
+      // etched on the cover's underside: the lower dielectric fills around it
+      const onLower = p.traceOn === 'lower';
+      const yi = onLower ? h1 : h1 + t;
+      layers.push({ y0: 0, y1: yi, er: p.er1, name: 'Substrat' });
+      layers.push({ y0: yi, y1: h1 + t + h2, er: p.er2, name: 'Deckschicht' });
+      cxs.forEach((cx, i) => traces.push(makeTrace(p, w, cx, h1, onLower, i + 1)));
       dims.push(h2);
       break;
     }
@@ -112,7 +112,7 @@ export function buildStructure(p: Params): Structure {
         layers.push({ y0: 0, y1: h1 + t, er: p.er1, name: 'Dielektrikum unten' });
         layers.push({ y0: h1 + t, y1: h1 + t + h2, er: p.er2, name: 'Dielektrikum oben' });
       }
-      cxs.forEach((cx, i) => traces.push(makeTrace(p, i ? w2 : w1, cx, h1, onLower, i + 1)));
+      cxs.forEach((cx, i) => traces.push(makeTrace(p, w, cx, h1, onLower, i + 1)));
       topGround = h1 + t + h2;
       dims.push(h2);
       break;
@@ -132,10 +132,10 @@ export function buildStructure(p: Params): Structure {
         layers.push({ y0: y2b + t, y1: top, er: p.er2, name: 'Dielektrikum oben' });
       }
       // with the core between, trace 1 sits on the core's underside (base up)
-      traces.push(makeTrace(p, w1, -p.offset / 2, y1b, !p.coreBetween, 1));
-      traces.push(makeTrace(p, w2, p.offset / 2, y2b, p.coreBetween, 2));
+      traces.push(makeTrace(p, w, -p.offset / 2, y1b, !p.coreBetween, 1));
+      traces.push(makeTrace(p, w, p.offset / 2, y2b, p.coreBetween, 2));
       topGround = top;
-      dims.push(h2, hs, w2);
+      dims.push(h2, hs);
       break;
     }
   }
