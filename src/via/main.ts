@@ -1,6 +1,6 @@
 import '../styles.css';
 import './via.css';
-import { ViaStore, VIA_LEVELS, sanitizeVia, type ViaState, type ViaView, type ViaField, type SliceKind, type ViaPrecision, type ViaUI } from './store';
+import { ViaStore, VIA_LEVELS, type ViaState, type ViaView, type ViaField, type SliceKind, type ViaPrecision, type ViaUI } from './store';
 import { ViaLiveSolver, ViaBatch, type ViaStage } from './client';
 import { ViaControls } from './ui/controls';
 import { SideView } from './ui/sideview';
@@ -9,12 +9,13 @@ import { ViaResults } from './ui/results';
 import { ViaBottom } from './ui/bottom';
 import { openStackupEditor } from '../suite/stackupEditor';
 import { suiteNav } from '../suite/nav';
-import { DEFAULT_QUICK, layerZ, loadStackup, quickStackup, sanitizeQuick, STACK_STORAGE_KEY } from '../suite/stackup';
-import { newId, viaAutoName, viaKey, viaStack, deviation, PROJECT_KEY, type ViaProfile } from '../suite/project';
+import { DEFAULT_QUICK, layerZ, loadStackup, sanitizeQuick, STACK_STORAGE_KEY } from '../suite/stackup';
+import { newId, viaAutoName, viaKey, deviation, PROJECT_KEY, type ViaProfile } from '../suite/project';
 import { ProfileBook } from '../suite/profiles';
 import { ProfileTabs, devStatus } from '../suite/profileTabs';
 import { openProjectDialog } from '../suite/exportDialog';
 import { viaSummary } from '../suite/summaries';
+import { viaEffective } from '../suite/reportData';
 import { DEFAULT_VIA } from './defaults';
 import { sParams, dB } from './line';
 import { el, icon, segmented, toggle, toast, download } from '../ui/dom';
@@ -24,6 +25,7 @@ import type { ViaResult } from './types';
 const store = new ViaStore();
 
 // ------------------------------------------------------------------ profiles
+let cancelTarget = (): void => {};
 const book = new ProfileBook('vias');
 // a copy of what is shown, its result included (checked against its key on use)
 const newProfile = (): ViaProfile => ({
@@ -35,6 +37,8 @@ const newProfile = (): ViaProfile => ({
   result: book.active?.result ? { ...book.active.result } : undefined,
 });
 function loadProfile(p: ViaProfile): void {
+  // a target search still running belongs to the profile shown so far
+  cancelTarget();
   store.loadState(p, p.id);
   store.setUI({ target: p.target, targetDiff: p.targetDiff });
 }
@@ -45,8 +49,7 @@ function loadProfile(p: ViaProfile): void {
  */
 function stateKey(st: ViaState, shared = loadStackup()): string {
   const q = sanitizeQuick(st.quick);
-  const stack = st.mode === 'shared' ? shared : quickStackup(q);
-  return JSON.stringify([st.mode, st.mode === 'quick' ? q : null, sanitizeVia({ ...DEFAULT_VIA, ...st.params }, stack)]);
+  return JSON.stringify([st.mode, st.mode === 'quick' ? q : null, viaEffective({ ...st, quick: q }, shared).params]);
 }
 {
   const a = book.active;
@@ -72,6 +75,7 @@ const side = new SideView(store);
 const top = new TopView(store);
 const controls = new ViaControls(store);
 const results = new ViaResults(store, batch);
+cancelTarget = () => results.cancelTarget();
 const bottom = new ViaBottom(store);
 const currentKey = () => JSON.stringify([store.stack, store.params]).slice(0, -1);
 results.currentKey = currentKey;
@@ -145,15 +149,15 @@ const precSeg = segmented<ViaPrecision>(
 const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), 'Profile & Export (PDF, CSV, Projekt) …']),
   el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
-  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter laden (JSON)']),
+  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter ins Profil laden (JSON)']),
   el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
   el('button', {
     type: 'button',
     onclick: () => {
       store.setQuick({ ...DEFAULT_QUICK }, { ...DEFAULT_VIA }, true);
-      toast('Auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
+      toast('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
     },
-  }, [icon('reset'), 'Zurücksetzen']),
+  }, [icon('reset'), 'Profil zurücksetzen']),
 ]);
 const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
@@ -248,17 +252,20 @@ const tabs = new ProfileTabs(
   {
     items: () =>
       book.items.map((p) => {
-        const st = p.id === book.activeId ? store.stack : viaStack(p, store.shared, quickStackup);
-        const r = p.result && p.result.key === viaKey(st, p.params) ? p.result : undefined;
+        // its layers found again in a changed stackup
+        const eff = p.id === book.activeId ? { stack: store.stack, params: store.params } : viaEffective(p, store.shared);
+        const r = p.result && p.result.key === viaKey(eff.stack, eff.params) ? p.result : undefined;
         const target = p.params.diff ? p.targetDiff : p.target;
         const dev = store.ui.targetOn ? deviation(r?.zvia, target) : null;
-        const name = p.name || viaAutoName(p, st);
+        const name = p.name || viaAutoName({ ...p, params: eff.params }, eff.stack);
         return {
           id: p.id,
           label: name,
           sub: r ? `${fmt(r.zvia, 4)} Ω${dev !== null ? ` · ${dev >= 0 ? '+' : ''}${fmt(dev, 2)} %` : ''}` : '–',
           status: devStatus(dev),
-          title: `${name} – ${p.mode === 'quick' ? `Schnell-Leiterplatte, ${p.quick.n} Lagen` : 'gemeinsamer Lagenaufbau'}${dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''}\nDoppelklick: umbenennen`,
+          title: `${name} – ${p.mode === 'quick' ? `Schnell-Leiterplatte, ${p.quick.n} Lagen` : 'gemeinsamer Lagenaufbau'}${dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''}${
+            r ? '' : ' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)'
+          }\nDoppelklick: umbenennen`,
         };
       }),
     active: () => book.activeId,
@@ -267,6 +274,7 @@ const tabs = new ProfileTabs(
       loadProfile(book.active!);
     },
     add: () => {
+      cancelTarget();
       const p = newProfile();
       book.add(p);
       store.bindHistory(p.id);
@@ -285,18 +293,30 @@ const tabs = new ProfileTabs(
       tabs.render();
     },
     remove: (id) => {
+      const wasActive = id === book.activeId;
       book.remove(id);
-      loadProfile(book.active!);
+      if (wasActive) loadProfile(book.active!);
+      else tabs.render();
     },
     openProject: () => openProject(),
   },
   'Via-Profile',
 );
 
+/** a stored result belongs to the profile's current inputs */
+const resultFits = (p: ViaProfile, key: string) => {
+  const e = viaEffective(p, store.shared);
+  return key === viaKey(e.stack, e.params);
+};
+
 function openProject(): void {
   openProjectDialog({
     unit: store.ui.unit,
     flush: () => book.flush(),
+    onStored: () => {
+      book.syncFromStorage(resultFits);
+      tabs.render();
+    },
     onImported: () => {
       book.reload();
       store.refreshShared(loadStackup());
@@ -311,7 +331,7 @@ function openProject(): void {
 window.addEventListener('storage', (e) => {
   if (e.key === STACK_STORAGE_KEY) store.refreshShared(loadStackup());
   if (e.key === PROJECT_KEY) {
-    if (book.syncFromStorage((p, key) => key === viaKey(viaStack(p, store.shared, quickStackup), p.params))) {
+    if (book.syncFromStorage(resultFits)) {
       if (book.active) loadProfile(book.active);
       else book.add(newProfile());
     }
@@ -399,6 +419,7 @@ function share(): void {
 function summaryText(): string {
   const p = store.params, s = store.stack, r = lastResult;
   const lines = [`Impedance Studio – Via ${s.cu[p.entry].name} → ${s.cu[p.exit].name} (${p.diff ? 'differenziell' : 'single-ended'})`];
+  if (book.active?.name) lines.push(`Profil ${book.active.name}`);
   const H = fmt(layerZ(s).H, 4);
   lines.push(
     store.stackMode === 'quick'
@@ -440,7 +461,12 @@ function importJSON(): void {
     const f = inp.files?.[0];
     if (!f) return;
     try {
-      store.importJSON(await f.text());
+      const text = await f.text();
+      if (JSON.parse(text)?.kind === 'project') {
+        toast('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen', 'err');
+        return;
+      }
+      store.importJSON(text);
       toast('Parameter geladen');
     } catch {
       toast('Datei konnte nicht gelesen werden', 'err');

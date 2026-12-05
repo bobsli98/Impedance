@@ -78,20 +78,25 @@ npm test         # Genauigkeits- und Funktionstests
   zur (meist asymmetrischen) Stripline, eine Außenlage zur Microstrip, eine
   Innenlage mit nur einer Ebene zur Embedded Microstrip. Auf welchem Dielektrikum
   der Leiter geätzt ist, folgt aus der Lage des Cores. Ändert sich der
-  Lagenaufbau, folgen die Werte.
+  Lagenaufbau, folgen die Werte. Die Verknüpfung hängt an der Lage selbst, nicht
+  an ihrer Nummer: Werden Lagen eingefügt, entfernt oder umbenannt,
+  bleibt sie bei derselben Lage.
 - **Lokal überschreiben:** H, εr und T einer verknüpften Leiterbahn lassen sich
   einfach ändern. Die Änderung gilt nur für dieses Profil und wird nie in den
   Lagenaufbau geschrieben. Eine Marke neben dem Wert zeigt, woher er kommt (Name
   der Lage) oder dass er überschrieben ist (↺, ein Klick nimmt wieder den Wert
-  des Aufbaus). Wer die Leitungsart von Hand wechselt, löst die Verknüpfung.
+  des Aufbaus). Der Wechsel zwischen Single und Diff behält die Werte der Lage;
+  wer die Leitungsart von Hand wechselt, löst die Verknüpfung.
 - **Profile:** Über dem Querschnitt liegen die Profile als Tabs, mit Impedanz
   und Abweichung vom Ziel (grün bis 2 %, gelb bis 10 %, sonst rot). „+“ legt eine
   Kopie an; Umbenennen per Doppelklick, Duplizieren und Löschen über „⋯“. Jedes
   Profil hat seinen eigenen Undo-Verlauf. Ein geteilter Link öffnet sich als
-  neues Profil.
+  neues Profil. Ein Tab, dessen Lage sich seit der letzten Rechnung geändert hat,
+  zeigt „–“, bis er geöffnet oder im Bericht nachgerechnet wird.
 - **Komfort:** Einheiten mm, µm und mil; Undo/Redo; der Zustand steckt in der URL
-  (Teilen-Link). Dazu kommen JSON-Export und -Import, PNG-Export und das Kopieren
-  einer Zusammenfassung.
+  (Teilen-Link). Dazu kommen JSON-Export und -Import der Parameter eines Profils
+  („Parameter ins Profil laden“; ein ganzes Projekt lädt „Profile & Export“),
+  PNG-Export und das Kopieren einer Zusammenfassung.
 
 ### Feldlöser und Genauigkeit
 
@@ -155,14 +160,22 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
 - **Einfach und Experte** wie im Leiterbahn-Tool; Undo/Redo, Teilen-Link mit
   Parametern und Lagenaufbau, JSON-Export und -Import.
 - **Profile** wie im Leiterbahn-Tool, je mit eigener Leiterplatte (Schnell oder
-  Lagenaufbau), z. B. ein Via pro Lagenwechsel oder Antipad-Variante.
+  Lagenaufbau), z. B. ein Via pro Lagenwechsel oder Antipad-Variante. Ein Via im
+  Modus „Lagenaufbau“ bleibt bei seinen Lagen, wenn Lagen eingefügt werden;
+  fällt eine weg, rückt es auf die nächste. Undo nimmt eine Änderung am
+  gemeinsamen Lagenaufbau nur in dem Profil zurück, in dem sie gemacht wurde,
+  und nur bis zum nächsten Profilwechsel. Was ein anderes Profil oder ein
+  anderer Tab am Aufbau geändert hat, bleibt stehen.
 
 ### Profile & Export
 
 Beide Werkzeuge speichern ihre Profile im selben Projekt im Browser. In zwei
 Tabs nebeneinander geöffnet, gleichen sie sich ab. „Profile & Export“ (über den
 Tabs oder im Export-Menü) zeigt den Bericht als Vorschau und rechnet fehlende
-oder veraltete Ergebnisse mit Standardpräzision nach:
+oder veraltete Ergebnisse mit Standardpräzision nach. Links wählst du, welche
+Profile in Bericht und CSV kommen; Profile, die noch auf den Standardwerten des
+Tools stehen (etwa das automatisch angelegte erste Via), sind als „Standard“
+markiert und zunächst abgewählt.
 
 - **Drucken / PDF:** A4 quer, mit dem Lagenaufbau (Zeichnung und Tabelle, mit
   den Profilen je Lage), wenn ein Profil ihn nutzt, und den Tabellen der

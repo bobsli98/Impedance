@@ -265,10 +265,10 @@ describe('shared stackup', () => {
     const s: Stackup = {
       preset: 'custom',
       cu: [
-        { name: 'L1', role: 'signal', t: 0.035 },
-        { name: 'L2', role: 'signal', t: 0.035 },
-        { name: 'L3', role: 'plane', t: 0.035 },
-        { name: 'L4', role: 'signal', t: 0.035 },
+        { id: 'a', name: 'L1', role: 'signal', t: 0.035 },
+        { id: 'b', name: 'L2', role: 'signal', t: 0.035 },
+        { id: 'c', name: 'L3', role: 'plane', t: 0.035 },
+        { id: 'd', name: 'L4', role: 'signal', t: 0.035 },
       ],
       diel: [
         { type: 'prepreg', h: 0.1, er: 3.8, tand: 0.02 },

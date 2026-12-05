@@ -1,10 +1,10 @@
 import { describe, test, expect } from 'vitest';
-import { presetStackup, quickStackup, sanitizeStackup, DEFAULT_QUICK, type Stackup } from '../src/suite/stackup';
+import { presetStackup, quickStackup, sanitizeStackup, insertLayerBelow, removeLayer, DEFAULT_QUICK, type Stackup } from '../src/suite/stackup';
 import {
   sanitizeProject, resolveLink, linkedValues, diffOverrides, applyLink, traceAutoName, viaAutoName, viaStack,
   projectFile, parseProjectFile, profilesCSV, deviation, traceKey, type TraceProfile, type ViaProfile, type Project,
 } from '../src/suite/project';
-import { reportModel, refPlanes, traceRow } from '../src/suite/reportData';
+import { reportModel, refPlanes, traceRow, isUntouched, inReport } from '../src/suite/reportData';
 import { reportHTML } from '../src/suite/report';
 import { DEFAULT_PARAMS } from '../src/app/defaults';
 import { DEFAULT_VIA } from '../src/via/defaults';
@@ -45,6 +45,23 @@ describe('trace ↔ layer link', () => {
     expect(resolveLink(s, { layer: 2, name: 'L3' })).toBeNull();
     s.cu[2].role = 'plane';
     expect(resolveLink(s, { layer: 2, name: 'SIG_A' })).toBeNull();
+  });
+
+  test('a link follows its layer when layers are inserted, renamed or removed', () => {
+    const s: Stackup = structuredClone(st8);
+    const link = { id: s.cu[2].id, layer: 2, name: 'L3' };
+    insertLayerBelow(s, 0); // a new layer below L1: the old L3 is now the fourth
+    expect(s.cu[3].id).toBe(link.id);
+    expect(s.cu[2].name).toBe('L3'); // the names were renumbered…
+    expect(resolveLink(s, link)).toBe(3); // …the link stays with its layer
+    s.cu[3].name = 'HS1';
+    expect(resolveLink(s, link)).toBe(3);
+    removeLayer(s, 3);
+    expect(resolveLink(s, link)).toBeNull();
+    // ids survive storage; old stackups get the same ids every time
+    expect(sanitizeStackup(JSON.parse(JSON.stringify(st8))).cu.map((c) => c.id)).toEqual(st8.cu.map((c) => c.id));
+    const old = { ...st8, cu: st8.cu.map(({ name, role, t }) => ({ name, role, t })) };
+    expect(sanitizeStackup(old).cu.map((c) => c.id)).toEqual(sanitizeStackup(old).cu.map((c) => c.id));
   });
 
   test('linked values of an inner layer: stripline between its planes', () => {
@@ -157,7 +174,7 @@ describe('profiles', () => {
 
 describe('report and CSV', () => {
   const linked = trace({ id: 'tA', name: '=HYPERLINK("x")', link: { layer: 2, name: 'L3' }, overrides: ['h1'], params: { ...DEFAULT_PARAMS, h1: 0.3 } });
-  const proj: Project = { name: 'Board <A>', traces: [linked, trace({ id: 'tB', params: { ...DEFAULT_PARAMS, diff: true } })], vias: [via(), via({ id: 'v2', mode: 'shared' })], activeTrace: '', activeVia: '' };
+  const proj: Project = { name: 'Board <A>', traces: [linked, trace({ id: 'tB', params: { ...DEFAULT_PARAMS, diff: true } })], vias: [via({ report: true }), via({ id: 'v2', mode: 'shared' })], activeTrace: '', activeVia: '' };
 
   test('the model applies the links and keeps only matching results', () => {
     const m = reportModel(proj, st8);
@@ -175,6 +192,22 @@ describe('report and CSV', () => {
     expect(traceRow(withResult, st8).result?.z0).toBe(48);
     expect(traceRow({ ...withResult, result: { ...withResult.result, precise: false } }, st8).result).toBeUndefined();
     expect(traceRow({ ...withResult, result: { ...withResult.result, key: traceKey(DEFAULT_PARAMS) } }, st8).result).toBeUndefined();
+  });
+
+  test('untouched profiles stay out unless chosen; the choice wins', () => {
+    const fresh = trace({ id: 'f' });
+    expect(isUntouched('traces', fresh)).toBe(true);
+    expect(inReport('traces', fresh)).toBe(false);
+    expect(inReport('traces', { ...fresh, report: true })).toBe(true);
+    expect(isUntouched('traces', { ...fresh, name: 'GND-Referenz' })).toBe(false);
+    expect(isUntouched('traces', { ...fresh, params: { ...DEFAULT_PARAMS, w: 0.25 } })).toBe(false);
+    expect(inReport('traces', { ...linked, report: false })).toBe(false);
+    expect(isUntouched('vias', via())).toBe(true);
+    expect(isUntouched('vias', via({ mode: 'shared' }))).toBe(false);
+    expect(isUntouched('vias', via({ quick: { ...DEFAULT_QUICK, n: 6, roles: [] } }))).toBe(false);
+    const m = reportModel({ ...proj, traces: [fresh, linked], vias: [via()] }, st8);
+    expect(m.traces.map((r) => r.profile.id)).toEqual(['tA']);
+    expect(m.vias).toEqual([]);
   });
 
   test('CSV: semicolons, decimal comma, labels, formulas defused', () => {

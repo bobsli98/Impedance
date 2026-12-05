@@ -72,10 +72,10 @@ export class ProfileBook<K extends ProfileKind> {
   }
 
   /**
-   * The project was changed in another tab. A different list (a project was
-   * loaded there) replaces this one: returns true. Otherwise results computed
-   * there (by the export) are taken where they fit the profile and this tab
-   * has none as good.
+   * The project was changed elsewhere (another tab, the project dialog). A
+   * different list (a project was loaded) replaces this one: returns true.
+   * Otherwise the report selection is taken, and results computed there are
+   * taken where they fit the profile and this page has none as good.
    */
   syncFromStorage(fits: (p: ProfileOf<K>, key: string) => boolean): boolean {
     const p = loadProject();
@@ -88,6 +88,8 @@ export class ProfileBook<K extends ProfileKind> {
     }
     list.forEach((o, i) => {
       const mine = this.items[i];
+      // the report selection is made in the project dialog only
+      mine.report = o.report;
       const r = o.result;
       if (!r || !r.precise || !fits(mine, r.key)) return;
       if (mine.result && mine.result.precise && fits(mine, mine.result.key)) return;

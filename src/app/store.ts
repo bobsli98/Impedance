@@ -139,6 +139,14 @@ export class Store {
       this.link = o.l ?? null;
       this.overrides = o.o ?? [];
     } else this.params = o;
+    // undo takes back edits, not stackup changes: linked values stay current
+    if (this.link) {
+      const r = applyLink(this.params, this.link, this.overrides, this.stack);
+      if (!r.error) {
+        sanitize(r.params);
+        this.params = r.params;
+      }
+    }
   }
 
   private pushHistory(before: string, force = false): void {
@@ -192,7 +200,7 @@ export class Store {
     const s = this.stack;
     if (!s.cu[layer]) return;
     const before = this.snap();
-    const link = { layer, name: s.cu[layer].name };
+    const link: TraceLink = { id: s.cu[layer].id, layer, name: s.cu[layer].name };
     const r = applyLink({ ...this.params, diff: this.params.topology === 'broadside' ? true : this.params.diff }, link, [], s);
     if (r.error) {
       this.onNotice(r.error);
@@ -242,8 +250,8 @@ export class Store {
     if (!r.error) {
       sanitize(r.params);
       this.params = r.params;
-      // a renamed layer keeps the link
-      if (r.idx !== null) this.link = { layer: r.idx, name: s.cu[r.idx].name };
+      // the layer moved or was renamed: show where it is now
+      if (r.idx !== null) this.link = { id: s.cu[r.idx].id, layer: r.idx, name: s.cu[r.idx].name };
     }
     this.emit(this.snap() !== before, true);
   }
@@ -269,6 +277,7 @@ export class Store {
         sanitize(r.params);
         this.params = r.params;
       }
+      if (r.idx !== null) this.link = { id: this.stack.cu[r.idx].id, layer: r.idx, name: this.stack.cu[r.idx].name };
     }
     this.lastHistoryPush = 0;
     this.emit(true, false);

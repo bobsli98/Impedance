@@ -7,6 +7,8 @@ export type CopperRole = 'signal' | 'plane';
 export type DielType = 'core' | 'prepreg';
 
 export interface CopperLayer {
+  /** stays with the layer when layers are inserted, removed or renamed (links of the trace tool) */
+  id: string;
   name: string;
   role: CopperRole;
   /** copper thickness */
@@ -29,7 +31,16 @@ export interface Stackup {
   diel: DielLayer[];
 }
 
-const cu = (name: string, role: CopperRole, t: number): CopperLayer => ({ name, role, t });
+const cu = (id: string, name: string, role: CopperRole, t: number): CopperLayer => ({ id, name, role, t });
+
+/** an id not used in `s` yet */
+function newLayerId(s: Stackup): string {
+  const used = new Set(s.cu.map((c) => c.id));
+  let id: string;
+  do id = 'k' + Math.random().toString(36).slice(2, 8);
+  while (used.has(id));
+  return id;
+}
 const pp = (h: number, er = 3.9, tand = 0.02): DielLayer => ({ type: 'prepreg', h, er, tand });
 const core = (h: number, er = 4.3, tand = 0.02): DielLayer => ({ type: 'core', h, er, tand });
 
@@ -40,7 +51,7 @@ export interface StackPreset {
 }
 
 function named(id: string, roles: CopperRole[], t: number[], diel: DielLayer[]): Stackup {
-  return { preset: id, cu: roles.map((r, i) => cu('L' + (i + 1), r, t[i])), diel };
+  return { preset: id, cu: roles.map((r, i) => cu('c' + (i + 1), 'L' + (i + 1), r, t[i])), diel };
 }
 
 export const STACK_PRESETS: StackPreset[] = [
@@ -147,11 +158,17 @@ export function sanitizeStackup(raw: unknown): Stackup {
   if (!raw || typeof raw !== 'object') return def;
   const r = raw as Partial<Stackup>;
   if (!Array.isArray(r.cu) || !Array.isArray(r.diel) || r.cu.length < 2 || r.cu.length > 40) return def;
+  const ids = new Set<string>();
   const cuL: CopperLayer[] = r.cu.map((c, i) => {
     const o = (c ?? {}) as Partial<CopperLayer>;
     // names reach markup (tooltips, report): no tags
     const name = typeof o.name === 'string' && o.name.length <= 24 ? o.name.replace(/[<>&"]/g, '').trim() : '';
+    // older stackups have no ids: the same ones every time they are read
+    let id = typeof o.id === 'string' && /^[\w-]{1,24}$/.test(o.id) ? o.id : 'c' + (i + 1);
+    while (ids.has(id)) id += 'x';
+    ids.add(id);
     return {
+      id,
       name: name || 'L' + (i + 1),
       role: o.role === 'plane' ? 'plane' : 'signal',
       t: num(o.t, 0.001, 0.5, 0.035),
@@ -201,7 +218,7 @@ export function renumber(s: Stackup): void {
 export function insertLayerBelow(s: Stackup, i: number): void {
   const iDiel = Math.min(i, s.diel.length - 1);
   const ref = s.diel[iDiel] ?? pp(0.1);
-  s.cu.splice(i + 1, 0, cu('L' + (i + 2), 'signal', 0.035));
+  s.cu.splice(i + 1, 0, cu(newLayerId(s), 'L' + (i + 2), 'signal', 0.035));
   s.diel.splice(i + 1 > s.diel.length ? s.diel.length : i, 0, { ...ref });
   renumber(s);
   s.preset = 'custom';
@@ -322,7 +339,7 @@ export function quickStackup(q: QuickStack): Stackup {
   const h = quickDielH(q);
   return {
     preset: 'quick',
-    cu: q.roles.map((role, i) => cu('L' + (i + 1), role, q.t)),
+    cu: q.roles.map((role, i) => cu('q' + (i + 1), 'L' + (i + 1), role, q.t)),
     // alternate prepreg and core from the outside in (only names the layers;
     // all have the same material)
     diel: Array.from({ length: q.n - 1 }, (_, i) => ({ type: (Math.min(i, q.n - 2 - i) % 2 === 0 ? 'prepreg' : 'core') as DielType, h, er: q.er, tand: q.tand })),

@@ -5,13 +5,20 @@
 import type { LengthUnit } from '../app/units';
 import { fmt, fmtLen, toUnit, UNIT_LABEL } from '../app/units';
 import { layerZ, type Stackup } from './stackup';
-import { etchDelta } from '../core/structure';
+import { etchDelta, effH2 } from '../core/structure';
 import { deviation, traceIsDiff, traceName, viaAutoName, type LinkKey } from './project';
 import type { ReportModel, TraceRow, ViaRow } from './reportData';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 const TOPO: Record<string, string> = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Broadside-Stripline' };
+export const WIDTH_REF: Record<string, string> = { base: 'breite Seite', mid: 'Mitte', narrow: 'schmale Seite' };
+
+/** "8 Lagen (4 Ebenen), 1,6 mm, εr 4,2" for a via's quick board */
+export function quickBoardText(q: { n: number; er: number; roles: string[] }, H: string): string {
+  const planes = q.roles.filter((r) => r === 'plane').length;
+  return `${q.n} Lagen (${planes} Ebene${planes === 1 ? '' : 'n'}), ${H}, εr ${fmt(q.er, 3)}`;
+}
 
 export interface ReportOptions {
   unit: LengthUnit;
@@ -32,7 +39,8 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
   const zCell = (z: number | undefined, target: number, err?: string) => {
     if (err) return `<td class="err" colspan="2">${esc(err)}</td>`;
     if (z === undefined) return `<td class="num pending">${o.pending ? '…' : '–'}</td><td></td>`;
-    const d = deviation(z, target)!;
+    const d = deviation(z, target);
+    if (d === null) return `<td class="num"><b>${fmt(z, 4)}</b></td><td></td>`;
     const cls = Math.abs(d) <= 2 ? 'ok' : Math.abs(d) <= 10 ? 'warn' : 'bad';
     return `<td class="num"><b>${fmt(z, 4)}</b></td><td class="num ${cls}">${d >= 0 ? '+' : ''}${fmt(d, 2)} %</td>`;
   };
@@ -44,19 +52,32 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       const target = diff ? r.profile.targetDiff : r.profile.target;
       const z = res ? (diff ? res.zdiff : res.z0) : undefined;
       const two = p.topology !== 'microstrip';
+      const d = p.t > 0 ? etchDelta(p) : 0;
+      const wNote = d > 0 ? `<div class="note">${WIDTH_REF[p.widthRef]}, Δ ${L(d)}</div>` : '';
+      const sCell =
+        p.topology === 'broadside'
+          ? `${L(p.hs)} / ${fmt(p.ers, 3)}<div class="note">Abstand / εr dazwischen${p.offset ? `, Versatz ${L(p.offset)}` : ''}</div>`
+          : diff
+            ? L(p.s)
+            : '';
+      const h2Cell = two
+        ? `${traceCell(r, 'h2', L(effH2(p)))} / ${traceCell(r, 'er2', fmt(p.er2, 3))}${p.topology === 'stripline' && p.symmetric ? '<div class="note">symmetrisch</div>' : p.topology === 'embedded' ? '<div class="note">bis Oberfläche</div>' : ''}`
+        : p.mask
+          ? `<span class="note">Lötstopplack εr ${fmt(p.maskEr, 3)}, ${L(p.c2)} auf Leiter</span>`
+          : '';
       const extra = res && diff ? `Z<sub>odd</sub> ${fmt(res.zodd!, 4)} · Z<sub>cm</sub> ${fmt(res.zcomm!, 4)}` : '';
       const eeff = res ? fmt(diff ? res.eeffOdd! : res.eeff, 4) : '';
       return `<tr>
         <td class="num">T${i + 1}</td>
         <td><b>${esc(traceName(r.profile, m.shared))}</b>${r.linkError ? `<div class="note warn">${esc(r.linkError)}</div>` : ''}</td>
-        <td>${r.profile.link ? esc(r.layer) : '<span class="muted">eigener</span>'}</td>
+        <td>${r.profile.link ? esc(r.layer) : '<span class="muted">eigene Werte</span>'}</td>
         <td>${esc(r.refs)}</td>
         <td>${traceCell(r, 'topology', TOPO[p.topology])}<div class="note">${diff ? 'differenziell' : 'single-ended'}</div></td>
-        <td class="num">${L(p.w)}${p.t > 0 && etchDelta(p) > 0 ? `<div class="note">${{ base: 'Basis', mid: 'Mitte', narrow: 'schmale Seite' }[p.widthRef]}</div>` : ''}</td>
-        <td class="num">${diff && p.topology !== 'broadside' ? L(p.s) : p.topology === 'broadside' ? `${L(p.hs)}<div class="note">Abstand</div>` : ''}</td>
+        <td class="num">${L(p.w)}${wNote}</td>
+        <td class="num">${sCell}</td>
         <td class="num">${traceCell(r, 't', L(p.t))}</td>
         <td class="num">${traceCell(r, 'h1', L(p.h1))} / ${traceCell(r, 'er1', fmt(p.er1, 3))}</td>
-        <td class="num">${two ? `${traceCell(r, 'h2', L(p.h2))} / ${traceCell(r, 'er2', fmt(p.er2, 3))}` : p.mask ? `<span class="note">Lack εr ${fmt(p.maskEr, 3)}</span>` : ''}</td>
+        <td class="num">${h2Cell}</td>
         <td class="num">${fmt(target, 4)}</td>
         ${zCell(z, target, r.error)}
         <td class="num small">${extra}${extra && eeff ? '<br>' : ''}${eeff ? `ε<sub>eff</sub> ${eeff}` : ''}</td>
@@ -75,7 +96,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
         </tr></thead>
         <tbody>${traceRows}</tbody>
       </table>
-      <p class="foot">W und S an der angegebenen Seite des trapezförmigen Leiters; H₁ unter, H₂ über dem Leiter bis zur Bezugsebene. ${
+      <p class="foot">W an der angegebenen Seite des trapezförmigen Leiters, Δ Ätzrückgang je Flanke; H₁ vom Leiter bis zur unteren Bezugsebene, H₂ bis zur oberen (Embedded: bis zur Oberfläche); Broadside: Abstand der beiden Leiter. ${
         anyOverride ? '<sup>*</sup> lokal abweichend vom Lagenaufbau. ' : ''
       }Z bei differenziellen Paaren: Z<sub>diff</sub>.</p>`
     : '';
@@ -88,10 +109,10 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       const target = p.diff ? r.profile.targetDiff : r.profile.target;
       const span = p.kind === 'through' ? 'durchgehend' : `${p.kind === 'micro' ? 'Microvia' : 'Blind/Buried'} ${nm(p.from)}–${nm(p.to)}`;
       const bd = [p.bdTop ? 'oben' : '', p.bdBot ? 'unten' : ''].filter(Boolean).join(', ');
-      const board = r.profile.mode === 'quick' ? `${r.profile.quick.n} Lagen, ${L(layerZ(s).H)} ${U}, εr ${fmt(r.profile.quick.er, 3)}` : 'Lagenaufbau';
+      const board = r.profile.mode === 'quick' ? quickBoardText(r.profile.quick, `${L(layerZ(s).H)} ${U}`) : 'gemeinsamer Lagenaufbau';
       return `<tr>
         <td class="num">V${i + 1}</td>
-        <td><b>${esc(r.profile.name || viaAutoName(r.profile, s))}</b><div class="note">${esc(board)}</div></td>
+        <td><b>${esc(r.profile.name || viaAutoName(r, s))}</b><div class="note">${esc(board)}</div></td>
         <td>${esc(nm(p.entry))} → ${esc(nm(p.exit))}<div class="note">${esc(span)}</div></td>
         <td class="mode">${p.diff ? `differenziell<div class="note">Pitch ${L(p.pitch)}</div>` : 'single-ended'}</td>
         <td class="num">${L(p.drill)} / ${L(p.pad)} / ${L(p.antipad)}${p.diff ? `<div class="note">${p.antipadShape === 'oval' ? 'ovales Antipad' : 'runde Antipads'}</div>` : ''}</td>
@@ -125,7 +146,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
 
   const empty = !m.traces.length && !m.vias.length ? '<p>Noch keine Profile.</p>' : '';
   return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>
-    <header><div><h1>${esc(title)}</h1><div class="meta">Impedanzprofile · ${m.traces.length} Leiterbahn${m.traces.length === 1 ? '' : 'en'}, ${m.vias.length} Via${
+    <header><div><h1>${esc(title)}</h1><div class="meta">${m.name ? 'Impedanzprofile · ' : ''}${m.traces.length} Leiterbahn${m.traces.length === 1 ? '' : 'en'}, ${m.vias.length} Via${
       m.vias.length === 1 ? '' : 's'
     } · Längen in ${U}</div></div><div class="meta right">Impedance Studio<br>${date}</div></header>
     ${empty}${stackSec}${traceTable}${viaTable}

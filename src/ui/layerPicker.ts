@@ -39,12 +39,14 @@ export function openLayerPicker(store: Store): void {
           : m.topology === 'embedded'
             ? `H ${len(p.h1!)} · εr ${fmt(p.er1!, 3)}  ·  Deckschicht ${len(p.h2!)} · εr ${fmt(p.er2!, 3)}`
             : `H ${len(p.h1!)} · εr ${fmt(p.er1!, 3)}`;
-      const row = el('button', { type: 'button', class: 'lp-row' + (i === linkedIdx ? ' on' : ''), title: `Mit ${s.cu[i].name} verknüpfen` }, [
+      const row = el('button', { type: 'button', class: 'lp-row' + (i === linkedIdx ? ' on' : ''), title: i === linkedIdx ? `Bereits mit ${s.cu[i].name} verknüpft` : `Mit ${s.cu[i].name} verknüpfen` }, [
         name,
         el('span', { class: 'lp-topo' }, [TOPOLOGY_LABEL[m.topology]]),
         el('span', { class: 'lp-dims' }, [`${dims}  ·  T ${len(p.t!)}`]),
       ]);
       row.addEventListener('click', () => {
+        // the layer it is linked to already: keep the local overrides
+        if (i === linkedIdx) return close();
         store.linkTo(i);
         close();
         toast(`Mit ${s.cu[i].name} verknüpft: ${TOPOLOGY_LABEL[m.topology]} – Strg+Z macht es rückgängig`);

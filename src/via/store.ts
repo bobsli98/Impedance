@@ -8,6 +8,7 @@ import {
   type Stackup, type QuickStack,
 } from '../suite/stackup';
 import { DEFAULT_VIA } from './defaults';
+import { remapLayers } from '../suite/project';
 import type { ViaParams } from './types';
 
 export type ViaView = 'side' | 'top';
@@ -153,6 +154,8 @@ export interface ViaState {
   params: ViaParams;
   mode: StackMode;
   quick: QuickStack;
+  /** ids of the copper layers the indices in `params` refer to */
+  ids?: string[];
 }
 
 export class ViaStore {
@@ -217,9 +220,9 @@ export class ViaStore {
     return JSON.stringify({ p: this.params, m: this.stackMode, q: this.quick, s: this.shared } as Snapshot);
   }
 
-  private pushHistory(before: string): void {
+  private pushHistory(before: string, force = false): void {
     const now = performance.now();
-    const push = this.dragging ? !this.dragPushed : now - this.lastPush > 600;
+    const push = this.dragging ? !this.dragPushed : force || now - this.lastPush > 600;
     if (!push) return;
     this.history.push(before);
     if (this.history.length > 200) this.history.shift();
@@ -237,13 +240,16 @@ export class ViaStore {
     this.emit(true, false);
   }
 
-  /** Use (and change) the shared stackup. */
+  /** Use (and change) the shared stackup. The via keeps its layers when layers are inserted or removed. */
   setStack(stack: Stackup, patch: Partial<ViaParams> = {}): void {
+    const next = sanitizeStackup(stack);
+    const ids = this.stack.cu.map((c) => c.id);
+    const { from, to, entry, exit } = remapLayers(this.params, ids, next);
     this.changeBoard(() => {
-      this.shared = sanitizeStackup(stack);
+      this.shared = next;
       this.stackMode = 'shared';
       saveStackup(this.shared);
-    }, patch);
+    }, { from, to, entry, exit, ...patch });
   }
 
   /** Change the quick board; `use` also switches to it. */
@@ -269,8 +275,7 @@ export class ViaStore {
     if (this.snap() === before && JSON.stringify(next) === JSON.stringify(this.params)) return;
     this.params = next;
     // a board change is its own undo step, except while dragging a slider
-    if (!this.dragging) this.lastPush = 0;
-    this.pushHistory(before);
+    this.pushHistory(before, true);
     this.emit(true, false);
   }
 
@@ -278,19 +283,36 @@ export class ViaStore {
   private swapHistory(key: string, fresh: boolean): void {
     if (this.histKey) this.histories.set(this.histKey, { history: this.history, future: this.future });
     const h = (!fresh && this.histories.get(key)) || { history: [], future: [] };
-    this.history = h.history;
-    this.future = h.future;
+    this.history = this.rebase(h.history);
+    this.future = this.rebase(h.future);
     this.histKey = key;
     this.lastPush = 0;
   }
 
+  /**
+   * Undo steps with the current shared stackup. Undo takes back what was done
+   * in this profile; a stackup changed meanwhile (in another profile, the
+   * other tool or another tab) is not turned back by it.
+   */
+  private rebase(entries: string[]): string[] {
+    const s = JSON.stringify(this.shared);
+    return entries.map((j) => {
+      const o = JSON.parse(j) as Snapshot;
+      if (JSON.stringify(o.s) === s) return j;
+      // the via stays on its layers
+      const p = o.m === 'shared' && o.s?.cu ? remapLayers(o.p, o.s.cu.map((c) => c.id), this.shared) : o.p;
+      return JSON.stringify({ ...o, p, s: this.shared });
+    });
+  }
+
   /** Show a profile; each profile keeps its own undo history. */
   loadState(st: ViaState, key: string): void {
+    // the stored stackup (one brought along by a link is dropped here)
+    this.shared = loadStackup();
     this.swapHistory(key, false);
     this.stackMode = st.mode === 'shared' ? 'shared' : 'quick';
     this.quick = sanitizeQuick(st.quick);
-    if (this.stackMode === 'shared') this.shared = loadStackup();
-    this.params = sanitizeVia({ ...DEFAULT_VIA, ...st.params }, this.stack);
+    this.params = sanitizeVia(remapLayers({ ...DEFAULT_VIA, ...st.params }, st.ids, this.stack), this.stack);
     this.emit(true, true);
   }
 
@@ -301,15 +323,18 @@ export class ViaStore {
   }
 
   get state(): ViaState {
-    return { params: { ...this.params }, mode: this.stackMode, quick: structuredClone(this.quick) };
+    return { params: { ...this.params }, mode: this.stackMode, quick: structuredClone(this.quick), ids: this.stack.cu.map((c) => c.id) };
   }
 
   /** the shared stackup changed elsewhere (other tool, other tab) */
   refreshShared(s: Stackup): void {
     if (JSON.stringify(s) === JSON.stringify(this.shared)) return;
+    const ids = this.shared.cu.map((c) => c.id);
     this.shared = sanitizeStackup(s);
+    this.history = this.rebase(this.history);
+    this.future = this.rebase(this.future);
     if (this.stackMode !== 'shared') return;
-    this.params = sanitizeVia(this.params, this.stack);
+    this.params = sanitizeVia(remapLayers(this.params, ids, this.shared), this.stack);
     this.emit(true, false);
   }
 

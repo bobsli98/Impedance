@@ -84,6 +84,14 @@ export class ViaResults {
     this.status.textContent = b === 'final' ? 'präzise …' : b ? 'live …' : this.error ? 'Fehler' : precise ? 'präzise' : 'live';
   }
 
+  /** stop a running target search (another profile is shown now) */
+  cancelTarget(): void {
+    if (!this.batch.running) return;
+    this.batch.cancel();
+    this.targetBtn.classList.remove('busy');
+    this.targetProgress.textContent = '';
+  }
+
   private runTarget(): void {
     const s = this.store;
     if (this.batch.running) {

@@ -8,8 +8,8 @@ import { el, icon, download, toast } from '../ui/dom';
 import { PRECISION_LEVELS } from '../app/store';
 import { VIA_LEVELS } from '../via/store';
 import { loadStackup, saveStackup } from './stackup';
-import { loadProject, updateProject, saveProject, projectFile, parseProjectFile, profilesCSV } from './project';
-import { reportModel, type ReportModel } from './reportData';
+import { loadProject, updateProject, saveProject, projectFile, parseProjectFile, profilesCSV, traceName, viaAutoName } from './project';
+import { reportModel, inReport, isUntouched, viaEffective, type ReportModel } from './reportData';
 import { reportHTML } from './report';
 import { ReportRunner } from './reportClient';
 import './suite.css';
@@ -20,6 +20,8 @@ export interface ProjectDialogOptions {
   onImported: () => void;
   /** write the open page's profiles before reading the project */
   flush: () => void;
+  /** the dialog stored results or the report selection: the page takes them over */
+  onStored: () => void;
 }
 
 const fileName = (name: string, ext: string) => `${(name || 'impedanzprofile').replace(/[^\wäöüÄÖÜß.-]+/g, '_').slice(0, 60)}.${ext}`;
@@ -32,6 +34,18 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   let closed = false;
 
   const frame = el('iframe', { class: 'report-frame', title: 'Berichtsvorschau' }) as HTMLIFrameElement;
+  // the preview is laid out as wide as the printed page and scaled to fit:
+  // A4 landscape minus the 12 mm margins is 273 mm = 1032 px, plus the 18 px body margins on screen
+  const PAGE_W = 1032 + 2 * 18;
+  const sheet = el('div', { class: 'report-sheet' }, [frame]);
+  const fit = () => {
+    const k = Math.min(1, sheet.clientWidth / PAGE_W) || 1;
+    frame.style.width = `${PAGE_W}px`;
+    frame.style.height = `${sheet.clientHeight / k}px`;
+    frame.style.transform = `scale(${k})`;
+  };
+  const ro = new ResizeObserver(fit);
+  ro.observe(sheet);
   const status = el('span', { class: 'rep-status' });
   const nameIn = el('input', { type: 'text', class: 'rep-name', placeholder: 'Projektname (für den Bericht)', maxlength: '80', value: loadProject().name }) as HTMLInputElement;
   nameIn.addEventListener('change', () => {
@@ -40,13 +54,76 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
     render();
   });
 
+  const count = (n: number, what: string) => (n ? `${n} ${what}-Profil${n === 1 ? '' : 'e'}` : '');
   const html = () => reportHTML(model, { unit: o.unit, date: new Date(), pending: busy });
   function render(): void {
     frame.srcdoc = html();
     const n = model.traces.length + model.vias.length;
     const missing = [...model.traces, ...model.vias].filter((r) => !r.result && !r.error).length;
-    status.textContent = busy ? `Berechne fehlende Ergebnisse … noch ${missing}` : `${model.traces.length} Leiterbahn-, ${model.vias.length} Via-Profile` + (n ? '' : ' – noch nichts gespeichert');
+    status.textContent = busy
+      ? `Berechne fehlende Ergebnisse … noch ${missing}`
+      : n
+        ? `Im Bericht: ${[count(model.traces.length, 'Leiterbahn'), count(model.vias.length, 'Via')].filter(Boolean).join(' und ')}`
+        : 'Kein Profil ausgewählt';
     for (const b of [printBtn, csvBtn, htmlBtn]) b.disabled = busy || !n;
+  }
+
+  // ------------------------------------------------------------ which profiles
+  const list = el('div', { class: 'rep-list' });
+  function renderList(): void {
+    const p = loadProject();
+    const shared = loadStackup();
+    const row = (kind: 'traces' | 'vias', id: string, name: string, on: boolean, untouched: boolean) => {
+      const box = el('input', { type: 'checkbox' }) as HTMLInputElement;
+      box.checked = on;
+      box.disabled = busy;
+      box.addEventListener('change', () => select(kind, id, box.checked));
+      return el('label', { class: 'rep-item' + (on ? '' : ' off') }, [
+        box,
+        el('span', { class: 'rep-item-name', title: name }, [name]),
+        untouched ? el('span', { class: 'rep-item-note', title: 'Noch die Standardwerte des Tools' }, ['Standard']) : '',
+      ]);
+    };
+    // the same numbering as the profile tabs, so equal names stay apart
+    const numbered = (names: string[]) => {
+      const seen = new Map<string, number>();
+      return names.map((n) => {
+        const k = (seen.get(n) ?? 0) + 1;
+        seen.set(n, k);
+        return k > 1 ? `${n} (${k})` : n;
+      });
+    };
+    const tNames = numbered(p.traces.map((t) => traceName(t, shared)));
+    const vNames = numbered(
+      p.vias.map((v) => {
+        const e = viaEffective(v, shared);
+        return v.name || viaAutoName(e, e.stack);
+      }),
+    );
+    const group = (title: string, rows: HTMLElement[]) =>
+      rows.length ? [el('div', { class: 'rep-group' }, [title]), ...rows] : [el('div', { class: 'rep-group' }, [title]), el('div', { class: 'rep-empty' }, ['keine'])];
+    list.replaceChildren(
+      el('div', { class: 'rep-list-head' }, ['Im Bericht']),
+      ...group(
+        'Leiterbahnen',
+        p.traces.map((t, i) => row('traces', t.id, tNames[i], inReport('traces', t), isUntouched('traces', t))),
+      ),
+      ...group(
+        'Vias',
+        p.vias.map((v, i) => row('vias', v.id, vNames[i], inReport('vias', v), isUntouched('vias', v))),
+      ),
+    );
+  }
+  function select(kind: 'traces' | 'vias', id: string, on: boolean): void {
+    updateProject((p) => {
+      const x = (p[kind] as { id: string; report?: boolean }[]).find((y) => y.id === id);
+      if (x) x.report = on;
+    });
+    o.onStored();
+    model = reportModel(loadProject(), loadStackup());
+    renderList();
+    render();
+    void computeMissing();
   }
 
   /** compute what is missing, one after another, and keep the results */
@@ -65,6 +142,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
     ];
     if (!jobs.length) return;
     busy = true;
+    renderList();
     render();
     for (const j of jobs) {
       if (closed) return;
@@ -85,6 +163,8 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         if (v && r.result) v.result = r.result;
       }
     });
+    o.onStored();
+    renderList();
     render();
   }
 
@@ -123,6 +203,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         o.onImported();
         nameIn.value = project.name;
         model = reportModel(loadProject(), loadStackup());
+        renderList();
         render();
         toast(`Projekt geladen: ${project.traces.length} Leiterbahn-, ${project.vias.length} Via-Profile`);
         void computeMissing();
@@ -135,6 +216,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
 
   const close = () => {
     closed = true;
+    ro.disconnect();
     runner.dispose();
     overlay.remove();
     document.removeEventListener('keydown', onKey);
@@ -147,9 +229,9 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   const dialog = el('div', { class: 'modal rep-modal', role: 'dialog', 'aria-label': 'Profile und Export' }, [
     el('header', { class: 'modal-head' }, [el('h3', {}, ['Profile & Export']), nameIn]),
     el('p', { class: 'muted small' }, [
-      'Alle gespeicherten Profile beider Tools mit dem Lagenaufbau. Fehlende oder veraltete Ergebnisse werden mit Standardpräzision nachgerechnet. Verknüpfte Leiterbahnen nehmen den aktuellen Lagenaufbau.',
+      'Die Profile beider Tools mit dem Lagenaufbau. Links wählst du, was in Bericht und CSV kommt. Fehlende oder veraltete Ergebnisse werden mit Standardpräzision nachgerechnet; verknüpfte Leiterbahnen nehmen den aktuellen Lagenaufbau.',
     ]),
-    frame,
+    el('div', { class: 'rep-body' }, [list, sheet]),
     el('footer', { class: 'modal-foot' }, [loadBtn, saveBtn, status, el('div', { class: 'tb-spacer' }), csvBtn, htmlBtn, printBtn, closeBtn]),
   ]);
   const overlay = el('div', { class: 'modal-overlay' }, [dialog]);
@@ -158,6 +240,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   });
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);
+  renderList();
   render();
   void computeMissing();
 }

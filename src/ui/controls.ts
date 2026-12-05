@@ -141,7 +141,10 @@ export class ControlsPanel {
         if (s.params.topology === 'broadside') return;
         const diff = v === 'diff';
         if (diff === s.params.diff) return;
-        setP({ diff, ...topologyDefaults(s.params.topology, diff) });
+        const defs = topologyDefaults(s.params.topology, diff);
+        // a linked trace keeps the heights of its layer; only W and S change
+        if (s.link) for (const k of LINK_KEYS) delete (defs as Record<string, unknown>)[k];
+        setP({ diff, ...defs });
       },
       'small head-seg',
     );
@@ -270,7 +273,14 @@ export class ControlsPanel {
         [this.linkBar(), this.row('h1'), this.row('er1', MATERIALS), this.row('hs'), this.row('ers', MATERIALS), this.row('h2'), this.row('er2', MATERIALS)],
         symToggle.root,
         '',
-        { id: 'diel', summary: () => this.summary(['h1', 'hs', 'h2', 'er1', 'ers', 'er2']) },
+        {
+          id: 'diel',
+          summary: () => {
+            const li = s.linkInfo();
+            const from = li && !('error' in li) ? `${s.stack.cu[li.idx].name}${s.overrides.length ? '*' : ''} · ` : '';
+            return from + this.summary(['h1', 'hs', 'h2', 'er1', 'ers', 'er2']);
+          },
+        },
       ),
     );
 

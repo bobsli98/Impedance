@@ -86,3 +86,56 @@ test('links from older versions: the rectangle mode becomes Δ = 0', () => {
   expect(p.etchMode).toBe('delta');
   expect(p.etchDelta).toBe(0);
 });
+
+// ---------------------------------------------------------------- link to the shared stackup
+test('a linked trace: overrides stay local, undo keeps the current stackup', async () => {
+  const { presetStackup } = await import('../src/suite/stackup');
+  // every edit its own undo step (edits within 600 ms are merged)
+  let t = 0;
+  const now = performance.now;
+  performance.now = () => (t += 1000);
+  const s = new mod.Store();
+  s.setParams({ ...DEFAULT_PARAMS });
+  const st = presetStackup('8l');
+  s.stack = st;
+  s.linkTo(2); // L3: stripline between L2 and L4
+  expect(s.params.topology).toBe('stripline');
+  const h1 = s.params.h1, er1 = s.params.er1;
+  expect(s.overrides).toEqual([]);
+
+  // a local change is an override, the stackup is not touched
+  s.setParams({ h1: 0.3 });
+  expect(s.overrides).toEqual(['h1']);
+  expect(st.diel[2].h).toBeCloseTo(h1, 12);
+  // typing the stackup's value again ends the override
+  s.setParams({ h1 });
+  expect(s.overrides).toEqual([]);
+  s.setParams({ w: 0.11 });
+
+  // the stackup changes; undo takes back the width, not the stackup
+  const st2 = structuredClone(st);
+  st2.diel[2].er = 3.5;
+  s.refreshStack(st2);
+  expect(s.params.er1).toBeCloseTo(3.5, 12);
+  s.undo();
+  expect(s.params.w).not.toBe(0.11);
+  expect(s.params.er1).toBeCloseTo(3.5, 12);
+  expect(s.params.er1).not.toBeCloseTo(er1, 6);
+  expect(s.link?.name).toBe('L3');
+  performance.now = now;
+});
+
+test('another line type releases the link', async () => {
+  const { presetStackup } = await import('../src/suite/stackup');
+  const s = new mod.Store();
+  s.stack = presetStackup('8l');
+  const notes: string[] = [];
+  s.onNotice = (m) => notes.push(m);
+  s.linkTo(2);
+  expect(s.link?.name).toBe('L3');
+  s.setParams({ topology: 'microstrip' });
+  expect(s.link).toBeNull();
+  expect(notes[0]).toMatch(/gelöst/);
+  s.undo();
+  expect(s.link?.name).toBe('L3');
+});

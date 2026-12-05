@@ -14,9 +14,10 @@ import type { ComputeResult } from './core/compute';
 import { suiteNav } from './suite/nav';
 import { ProfileBook } from './suite/profiles';
 import { ProfileTabs, devStatus } from './suite/profileTabs';
-import { newId, traceName, traceKey, deviation, traceIsDiff, PROJECT_KEY, type TraceProfile } from './suite/project';
+import { newId, traceName, traceKey, deviation, traceIsDiff, PROJECT_KEY, LINK_LABEL, type TraceProfile } from './suite/project';
 import { traceSummary } from './suite/summaries';
 import { openProjectDialog } from './suite/exportDialog';
+import { traceEffective } from './suite/reportData';
 import { loadStackup, STACK_STORAGE_KEY } from './suite/stackup';
 import { sanitize } from './app/paramDefs';
 
@@ -24,6 +25,7 @@ const store = new Store();
 store.onNotice = (m) => toast(m);
 
 // ------------------------------------------------------------------ profiles
+let cancelTarget = (): void => {};
 const book = new ProfileBook('traces');
 // a copy of what is shown, its result included (checked against its key on use)
 const newProfile = (): TraceProfile => ({
@@ -35,6 +37,8 @@ const newProfile = (): TraceProfile => ({
   result: book.active?.result ? { ...book.active.result } : undefined,
 });
 function loadProfile(p: TraceProfile): void {
+  // a target search still running belongs to the profile shown so far
+  cancelTarget();
   store.loadState(p, p.id);
   store.setUI({ target: p.target, targetDiff: p.targetDiff });
 }
@@ -64,6 +68,7 @@ if (!expert() && (store.ui.view === 'potential' || store.ui.view === 'energy')) 
 const view = new CrossSectionView(store);
 const controls = new ControlsPanel(store);
 const results = new ResultsPanel(store, targetBatch);
+cancelTarget = () => results.cancelTarget();
 const bottom = new BottomPanel(store);
 let lastResult: ComputeResult | null = null;
 let lastStage: Stage | null = null;
@@ -151,7 +156,7 @@ const precSeg = segmented<Precision>(
 const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), 'Profile & Export (PDF, CSV, Projekt) …']),
   el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
-  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter laden (JSON)']),
+  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter ins Profil laden (JSON)']),
   el('button', { type: 'button', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image'), 'Querschnitt als PNG']),
   el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
   el('button', {
@@ -159,9 +164,9 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
     onclick: () => {
       store.unlink();
       store.setParams({ ...DEFAULT_PARAMS });
-      toast('Auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
+      toast('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
     },
-  }, [icon('reset'), 'Zurücksetzen']),
+  }, [icon('reset'), 'Profil zurücksetzen']),
 ]);
 const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
@@ -283,7 +288,9 @@ const tabs = new ProfileTabs(
     items: () =>
       book.items.map((p) => {
         const diff = traceIsDiff(p.params);
-        const r = p.result && p.result.key === traceKey(p.params) ? p.result : undefined;
+        const eff = p.id === book.activeId ? { params: store.params, error: undefined } : traceEffective(p, store.stack);
+        // a result computed before the stackup changed is not shown
+        const r = p.result && p.result.key === traceKey(eff.params) ? p.result : undefined;
         const z = r ? (diff ? r.zdiff : r.z0) : undefined;
         const target = diff ? p.targetDiff : p.target;
         const dev = store.ui.targetOn ? deviation(z, target) : null;
@@ -293,7 +300,9 @@ const tabs = new ProfileTabs(
           label: name,
           sub: z !== undefined ? `${fmt(z, 4)} Ω${dev !== null ? ` · ${dev >= 0 ? '+' : ''}${fmt(dev, 2)} %` : ''}` : '–',
           status: devStatus(dev),
-          title: `${name}${p.link ? ` – verknüpft mit ${p.link.name}` : ''}${dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''}\nDoppelklick: umbenennen`,
+          title: `${name}${p.link ? ` – verknüpft mit ${p.link.name}${p.overrides.length ? ', lokal überschrieben' : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
+            dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''
+          }${z === undefined ? ' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)' : ''}\nDoppelklick: umbenennen`,
         };
       }),
     active: () => book.activeId,
@@ -302,6 +311,7 @@ const tabs = new ProfileTabs(
       loadProfile(book.active!);
     },
     add: () => {
+      cancelTarget();
       const p = newProfile();
       book.add(p);
       store.bindHistory(p.id);
@@ -320,18 +330,27 @@ const tabs = new ProfileTabs(
       tabs.render();
     },
     remove: (id) => {
+      const wasActive = id === book.activeId;
       book.remove(id);
-      loadProfile(book.active!);
+      if (wasActive) loadProfile(book.active!);
+      else tabs.render();
     },
     openProject: () => openProject(),
   },
   'Leiterbahn-Profile',
 );
 
+/** a stored result belongs to the profile's current inputs */
+const resultFits = (p: TraceProfile, key: string) => key === traceKey(traceEffective(p, store.stack).params);
+
 function openProject(): void {
   openProjectDialog({
     unit: store.ui.unit,
     flush: () => book.flush(),
+    onStored: () => {
+      book.syncFromStorage(resultFits);
+      tabs.render();
+    },
     onImported: () => {
       book.reload();
       store.refreshStack(loadStackup());
@@ -349,7 +368,7 @@ function openProject(): void {
 window.addEventListener('storage', (e) => {
   if (e.key === STACK_STORAGE_KEY) store.refreshStack(loadStackup());
   if (e.key === PROJECT_KEY) {
-    if (book.syncFromStorage((p, key) => key === traceKey(p.params))) {
+    if (book.syncFromStorage(resultFits)) {
       if (book.active) loadProfile(book.active);
       else book.add(newProfile());
     }
@@ -428,6 +447,8 @@ store.subscribe(({ params, ui }) => {
 document.addEventListener('keydown', (e) => {
   const tag = (e.target as HTMLElement).tagName;
   const inField = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+  // dialogs (layer, stackup, export) have their own keys
+  if (document.querySelector('.modal-overlay')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
     if (inField && tag !== 'SELECT' && (e.target as HTMLInputElement).type === 'text') return;
     e.preventDefault();
@@ -455,6 +476,12 @@ function summaryText(): string {
   const p = store.params;
   const r = lastResult?.best;
   const lines = [`Impedance Studio – ${TOPOLOGY_LABEL[p.topology]} (${isDiff(p) ? 'differenziell' : 'single-ended'})`];
+  const a = book.active;
+  if (a) {
+    const li = store.linkInfo();
+    const layer = li && !('error' in li) ? `, Lage ${store.stack.cu[li.idx].name} aus dem Lagenaufbau${store.overrides.length ? ` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
+    lines.push(`Profil ${traceName(a, store.stack)}${layer}`);
+  }
   if (r) {
     if (r.nCond === 2) {
       lines.push(`Zdiff = ${fmt(r.zdiff!, 5)} Ω, Zcm = ${fmt(r.zcomm!, 5)} Ω, Zodd = ${fmt(r.zodd!, 5)} Ω, Zeven = ${fmt(r.zeven!, 5)} Ω`);
@@ -488,7 +515,12 @@ function importJSON(): void {
     const f = inp.files?.[0];
     if (!f) return;
     try {
-      store.importJSON(await f.text());
+      const text = await f.text();
+      if (JSON.parse(text)?.kind === 'project') {
+        toast('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen', 'err');
+        return;
+      }
+      store.importJSON(text);
       toast('Parameter geladen');
     } catch {
       toast('Datei konnte nicht gelesen werden', 'err');
