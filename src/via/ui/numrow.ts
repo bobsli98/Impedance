@@ -1,0 +1,158 @@
+// Generic parameter row (slider + text field with units and arithmetic), in
+// the look of the trace tool's rows.
+
+import { toUnit, fromUnit, UNIT_LABEL, fmt, type LengthUnit } from '../../app/units';
+import { el } from '../../ui/dom';
+
+export interface NumSpec {
+  sym: string;
+  label: string;
+  kind: 'len' | 'num' | 'int' | 'freq' | 'ohm' | 'ps';
+  min: number;
+  max: number;
+  log?: boolean;
+  hardMin: number;
+  hardMax: number;
+  get: () => number;
+  set: (v: number) => void;
+  visible?: () => boolean;
+  /** only offered in expert mode */
+  advanced?: boolean;
+  title?: string;
+}
+
+const UNIT_OF: Record<NumSpec['kind'], string> = { len: '', num: '', int: '', freq: 'GHz', ohm: 'Ω', ps: 'ps' };
+
+export class NumRow {
+  readonly root: HTMLElement;
+  private input: HTMLInputElement;
+  private slider: HTMLInputElement;
+  private unit: HTMLElement;
+  private range: [number, number];
+
+  constructor(
+    readonly spec: NumSpec,
+    private ctx: { unit: () => LengthUnit; expert: () => boolean; setInteracting: (v: boolean) => void; release: () => void },
+  ) {
+    const sym = el('span', { class: 'sym' }, [spec.sym]);
+    const lbl = el('span', { class: 'lbl', title: spec.title ?? spec.label }, [spec.label]);
+    this.input = el('input', { type: 'text', inputmode: 'decimal', spellcheck: 'false', 'aria-label': spec.label }) as HTMLInputElement;
+    this.unit = el('span', { class: 'unit' });
+    this.slider = el('input', { type: 'range', min: '0', max: '1000', step: '1', class: 'slider', 'aria-label': spec.label }) as HTMLInputElement;
+    this.root = el('div', { class: 'prow' }, [el('div', { class: 'prow-head' }, [sym, lbl, el('div', { class: 'num' }, [this.input, this.unit])]), this.slider]);
+    this.range = [spec.min, spec.max];
+    const input = this.input;
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('blur', () => this.commit());
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        this.commit();
+        input.select();
+      } else if (e.key === 'Escape') {
+        this.sync(true);
+        input.blur();
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        this.nudge(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
+      }
+    });
+    input.addEventListener(
+      'wheel',
+      (e) => {
+        if (document.activeElement !== input) return;
+        e.preventDefault();
+        this.nudge(e.deltaY < 0 ? 1 : -1, e.shiftKey ? 10 : 1);
+      },
+      { passive: false },
+    );
+    this.slider.addEventListener('input', () => {
+      this.ctx.setInteracting(true);
+      spec.set(this.round(this.fromSlider(Number(this.slider.value))));
+    });
+    this.slider.addEventListener('change', () => {
+      this.ctx.setInteracting(false);
+      this.ctx.release();
+    });
+    this.slider.addEventListener('pointerup', () => this.ctx.setInteracting(false));
+  }
+
+  private round(v: number): number {
+    const k = this.spec.kind;
+    if (k === 'int') return Math.round(v);
+    if (k !== 'len') {
+      if (v === 0) return 0;
+      const mag = Math.pow(10, Math.floor(Math.log10(Math.abs(v))) - 2);
+      return Math.round(v / mag) * mag;
+    }
+    const u = this.ctx.unit();
+    const dv = toUnit(v, u);
+    if (dv === 0) return 0;
+    const mag = Math.pow(10, Math.floor(Math.log10(Math.abs(dv))) - 2);
+    return fromUnit(Math.round(dv / mag) * mag, u);
+  }
+
+  private nudge(dir: number, mult: number): void {
+    const s = this.spec;
+    const v = s.get();
+    let step: number;
+    if (s.kind === 'int') step = 1;
+    else if (s.kind === 'len') {
+      const u = this.ctx.unit();
+      step = (u === 'mil' ? 0.0254 * 0.5 : 0.005) * mult;
+    } else step = Math.max(Math.abs(v) * 0.01, 0.01) * mult;
+    s.set(this.round(Math.min(s.hardMax, Math.max(s.hardMin, v + dir * step))));
+  }
+
+  private commit(): void {
+    const s = this.spec;
+    const txt = this.input.value.trim().replace(',', '.');
+    if (!txt) return this.sync(true);
+    let v: number;
+    try {
+      const m = txt.match(/^([-+*/().\d\seE]+)\s*(mm|um|µm|mil)?$/i);
+      if (!m) throw new Error();
+      const unit = m[2]?.toLowerCase();
+      if (unit && s.kind !== 'len') throw new Error();
+      // eslint-disable-next-line no-new-func
+      v = Function(`"use strict";return (${m[1]})`)();
+      if (s.kind === 'len') v = fromUnit(v, unit ? (unit === 'µm' ? 'um' : (unit as LengthUnit)) : this.ctx.unit());
+    } catch {
+      this.input.classList.add('invalid');
+      setTimeout(() => this.input.classList.remove('invalid'), 800);
+      return this.sync(true);
+    }
+    if (!isFinite(v)) return this.sync(true);
+    if (s.kind === 'int') v = Math.round(v);
+    s.set(Math.min(s.hardMax, Math.max(s.hardMin, v)));
+    this.sync(true);
+    this.ctx.release();
+  }
+
+  private toSlider(v: number): number {
+    const [a, b] = this.range;
+    if (this.spec.log && a > 0) return (1000 * Math.log(Math.max(v, a) / a)) / Math.log(b / a);
+    return (1000 * (v - a)) / (b - a);
+  }
+
+  private fromSlider(x: number): number {
+    const [a, b] = this.range;
+    if (this.spec.log && a > 0) return a * Math.pow(b / a, x / 1000);
+    return a + ((b - a) * x) / 1000;
+  }
+
+  sync(force = false): void {
+    const s = this.spec;
+    const v = s.get();
+    const u = this.ctx.unit();
+    this.unit.textContent = s.kind === 'len' ? UNIT_LABEL[u] : UNIT_OF[s.kind];
+    let [a, b] = [s.min, s.max];
+    if (v > b) b = v * 1.5;
+    if (v < a) a = s.log ? v / 1.5 : v;
+    this.range = [a, b];
+    if (force || document.activeElement !== this.input) this.input.value = s.kind === 'len' ? fmt(toUnit(v, u), 4) : s.kind === 'int' ? String(v) : fmt(v, 4);
+    if (document.activeElement !== this.slider) this.slider.value = String(Math.round(this.toSlider(v)));
+    this.slider.style.setProperty('--pct', `${Math.max(0, Math.min(100, this.toSlider(v) / 10))}%`);
+    const shown = (s.visible ? s.visible() : true) && (this.ctx.expert() || !s.advanced);
+    this.root.style.display = shown ? '' : 'none';
+  }
+}

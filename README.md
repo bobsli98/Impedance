@@ -1,8 +1,14 @@
 # Impedance Studio
 
-Interaktiver Impedanzrechner für Leiterbahnen im Browser, mit einem echten
-2D-Feldlöser (quasi-TEM, Finite Elemente) und Live-Darstellung der Feldverteilung
-im Querschnitt.
+Eine Suite von Impedanzrechnern für Leiterplatten im Browser, mit echten
+Feldlösern und Live-Darstellung der Felder. Zwei Werkzeuge teilen sich einen
+gemeinsamen Lagenaufbau; die Navigation oben wechselt zwischen ihnen.
+
+- **Leiterbahn** (`index.html`): 2D-Feldlöser (quasi-TEM, Finite Elemente) für
+  den Querschnitt von Leiterbahnen und Paaren.
+- **Via** (`via.html`): Impedanz, L, C, Laufzeit, Z-Profil, S-Parameter und TDR
+  von Vias im vollständigen Lagenaufbau, mit Antipads, Masse-Vias, Stubs und
+  Rückbohrung.
 
 ```bash
 npm install
@@ -11,7 +17,7 @@ npm run build    # statischer Build nach dist/ (läuft ohne Server-Backend)
 npm test         # Genauigkeits- und Funktionstests
 ```
 
-## Funktionen
+## Leiterbahn-Tool
 
 - **Einfach und Experte:** Der Modus **Einfach** zeigt nur das Wesentliche:
   Leitungstyp, Breite, Abstand, Kupferdicke, Dielektrikum, Lötstopplack ein/aus,
@@ -59,11 +65,18 @@ npm test         # Genauigkeits- und Funktionstests
 - **Toleranzanalyse:** Empfindlichkeiten ∂Z/∂x per Feldlöser, daraus Worst Case
   und RSS gegen eine einstellbare Spezifikation. Sweep und Analyse zeigen an,
   wenn sich die Geometrie seitdem geändert hat.
+- **Lage aus dem Lagenaufbau:** Unter „Dielektrikum“ übernimmt
+  „Aus Lagenaufbau übernehmen …“ eine Signallage aus dem gemeinsamen Aufbau. Die
+  nächsten Ebenen darüber und darunter werden zu Bezugsebenen, die Schichten
+  dazwischen zu H mit dickengewichtetem εr. Eine Lage zwischen zwei Ebenen wird
+  zur (meist asymmetrischen) Stripline, eine Außenlage zur Microstrip, eine
+  Innenlage mit nur einer Ebene zur Embedded Microstrip. Auf welchem Dielektrikum
+  der Leiter geätzt ist, folgt aus der Lage des Cores.
 - **Komfort:** Einheiten mm, µm und mil; Undo/Redo; der Zustand steckt in der URL
   (Teilen-Link). Dazu kommen JSON-Export und -Import, PNG-Export und das Kopieren
   einer Zusammenfassung.
 
-## Feldlöser und Genauigkeit
+### Feldlöser und Genauigkeit
 
 Für jede Geometrie entsteht ein randangepasstes, zu Ecken hin geometrisch
 verfeinertes Dreiecksnetz. Die Netzlinien folgen den Trapezflanken exakt. Gelöst
@@ -91,12 +104,80 @@ oder verschiebt, schaltet ihn ab; `F` oder ein Doppelklick schaltet ihn wieder
 ein. Bei Änderungen an Dicke, Ätzung oder Trapezform blendet sich eine
 Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
 
+## Via-Tool
+
+- **Via-Arten:** durchgehende Vias, Blind/Buried-Vias und Microvias (einzelne
+  Bohrung über eine oder mehrere Lagen). Jeweils single-ended oder als
+  differenzielles Paar mit gemeinsamem ovalem oder getrennten runden Antipads.
+- **Signalführung:** Ein- und Ausstiegslage sind frei wählbare Signallagen. Was
+  vom Via darüber oder darunter übrig bleibt, ist ein offener Stub. Stubs lassen
+  sich von oben oder unten rückbohren (Reststub, Bohrdurchmesser).
+- **Geometrie:** Bohrung, Pad, Antipad auf allen Ebenen, Pitch des Paars,
+  nicht-funktionale Pads (Experte), Masse-Vias (1–8 Stück, beim Paar auch keine) mit Abstand und
+  Bohrung. Unzulässige Geometrien (Pad kleiner als Bohrung, Masse-Via im Antipad,
+  Kurzschluss …) werden mit einer Meldung abgewiesen.
+- **Ergebnisse:** Z_via bzw. Z_diff und Z_cm, L, C und Laufzeit des
+  Signalpfads, Z-Profil entlang der Bohrung, C des Stubs, Stub-Resonanz,
+  S21/S11 (Paare: Sdd21/Sdd11, im Expertenmodus auch Scc21) bis zu einer
+  einstellbaren Frequenz mit CSV-Export, und das TDR mit einstellbarer
+  Anstiegszeit.
+- **Zielimpedanz:** Antipad (im Expertenmodus auch Pad, Masse-Via-Abstand,
+  Bohrung oder Pitch) wird automatisch angepasst, bis Z_via bzw. Z_diff
+  stimmt.
+- **Ansichten:** Seitenansicht mit Lagenaufbau, Feldbild |E| oder Potential aus
+  dem r–z-Feldlöser und Z-Profil daneben. Draufsicht als Schnitt zwischen den
+  Ebenen (Signal- und Masse-Vias) oder durch eine Ebene (Antipad), jeweils mit
+  dem 2D-Feld.
+- **Einfach und Experte** wie im Leiterbahn-Tool; Undo/Redo, Teilen-Link mit
+  Parametern und Lagenaufbau, JSON-Export und -Import.
+
+### Lagenaufbau
+
+Der Lagenaufbau gilt für die ganze Suite und wird im Browser gespeichert. Es
+gibt Vorlagen (4, 6, 8 und 10 Lagen, HDI 1+6+1); im Editor lassen sich Lagen
+einfügen und entfernen, Kupferlagen als Signal oder Ebene markieren und für
+jedes Dielektrikum Typ (Core/Prepreg), Dicke, εr und tan δ einstellen. Zwischen
+den Strukturen einer Kupferlage liegt das Harz des angrenzenden Prepregs.
+
+### Methode
+
+Das Via wird als kurze, entlang der Bohrung veränderliche Leitung beschrieben:
+je Scheibe in z eine Kapazität C und eine Induktivität L.
+
+- **Kapazität:** rotationssymmetrischer FEM-Feldlöser in der r–z-Ebene (lineare
+  Dreiecke mit Gewicht 2πr, gestaffeltes Netz an allen Kanten, IC-PCG). Er
+  erfasst Pads, Antipads, Ebenen, Rückbohrungen und jede Lage mit eigenem εr.
+  Die Ladung je Scheibe ergibt C(z); zwei Netzstufen werden je Scheibe per
+  Richardson extrapoliert.
+- **Induktivität:** L(z) = μ₀/2π · ln(r_außen/r_innen) mit dem Rückleiter
+  zwischen den Ebenen (Masse-Via-Ring) bzw. dem Antipad-Rand in einer Ebene.
+- **Masse-Vias, Paare, ovale Antipads:** 2D-Randelement-Schnitte zwischen den
+  Ebenen und durch eine Ebene liefern je Mode (single-ended, odd, even)
+  Ersatzradien für Rückleiter und Antipad, die im r–z-Modell dieselbe
+  Kapazität je Länge ergeben.
+- **Frequenzgang:** Jede Scheibe ist ein verlustbehaftetes Leitungsstück mit dem
+  tan δ ihrer Lage; die Stubs sind offene Leitungen an den Ports. Das TDR
+  entsteht aus S11 per FFT mit Gauß-Flanke.
+
+Geprüft wird gegen exakte Lösungen (Koax im r–z-Löser, Koax, exzentrischer
+Koax und Zweidraht-Leitung im Randelementlöser, angepasste Leitung und
+λ/4-Stub im Leitungsmodell), siehe `tests/via.test.ts`.
+
+**Grenzen:** Das Modell ist quasistatisch und gilt, solange die
+Ebenenabstände klein gegen die Wellenlänge sind. Resonanzen zwischen
+Ebenenpaaren, Abstrahlung und die genaue Lage der Leiterbahnanschlüsse bildet es
+nicht ab. Bei nur einem oder zwei Masse-Vias und bei Paaren ist die
+Rotationssymmetrie ein Ersatzmodell; gestapelte Microvias werden als eine Hülse
+mit Pads auf jeder Lage gerechnet.
+
 ## Struktur
 
 ```
-src/core/     Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz
-src/worker/   Web-Worker-Protokoll und Solver-Worker
+src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt
+src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz
+src/worker/   Web-Worker-Protokoll und Solver-Worker (Leiterbahn)
 src/app/      Zustand (Undo, URL, Persistenz), Parameterdefinitionen, Einheiten
 src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Diagramm
+src/via/      Via-Tool: r–z-FEM, Randelemente, Leitungsmodell, Worker, Zustand, UI
 tests/        Genauigkeit gegen analytische Lösungen, Funktions- und Topologietests
 ```

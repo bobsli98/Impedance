@@ -1,0 +1,28 @@
+import type { ViaParams } from './types';
+
+export const DEFAULT_VIA: ViaParams = {
+  diff: false,
+  kind: 'through',
+  from: 0,
+  to: 7,
+  entry: 0,
+  exit: 2,
+  drill: 0.25,
+  pad: 0.5,
+  antipad: 0.8,
+  antipadShape: 'oval',
+  nfp: false,
+  pitch: 1.0,
+  gnd: 4,
+  gndDist: 0.9,
+  gndDrill: 0.25,
+  bdTop: false,
+  bdBot: false,
+  stubRest: 0.15,
+  bdDia: 0.45,
+  zRef: 50,
+  zRefDiff: 100,
+  fEval: 10,
+  fMax: 50,
+  rise: 25,
+};

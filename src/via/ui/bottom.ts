@@ -1,0 +1,154 @@
+import type { ViaStore, ViaBottomTab } from '../store';
+import type { ViaResult } from '../types';
+import { sweep, tdr } from '../line';
+import { LineChart, type Series } from '../../ui/chart';
+import { fmt } from '../../app/units';
+import { el, segmented, download, icon } from '../../ui/dom';
+
+const METHOD_HTML = `
+<div class="method-grid">
+  <div>
+    <h4>Modell</h4>
+    <p>Ein Via wird als kurze, entlang der Bohrung veränderliche Leitung beschrieben. Für jede
+    Scheibe entlang z gibt es eine Kapazität C und eine Induktivität L. Zwischen den
+    Anschlusslagen bilden sie den Signalpfad, darüber und darunter hängen offene Stubs.</p>
+    <ul>
+      <li><b>Kapazität:</b> rotationssymmetrischer FEM-Feldlöser in der r–z-Ebene
+      (lineare Dreiecke, Gewicht 2πr, gestaffeltes Netz an allen Kanten, IC-PCG).
+      Er erfasst Pads, Antipads, Ebenen, Rückbohrung und jede Lage mit eigenem εr.
+      Die Ladung je Scheibe ergibt C(z).</li>
+      <li><b>Induktivität:</b> Der Strom fließt auf der Hülse, das Magnetfeld ist H = I/2πr bis
+      zum nächsten Rückleiter. Das ist zwischen den Ebenen der Masse-Via-Ring und in einer
+      Ebene der Rand des Antipads. Daraus folgt L(z) = μ₀/2π · ln(r_außen/r_innen).</li>
+      <li><b>Masse-Vias, Paare, ovale Antipads:</b> 2D-Randelement-Schnitte, einmal zwischen
+      den Ebenen und einmal durch eine Ebene. Sie bestimmen je Mode die
+      Ersatzradien des koaxialen Rückleiters und des Antipads, die im r–z-Modell dieselbe
+      Kapazität je Länge ergeben. Bei einem Via mit rundem Antipad ist das exakt; bei Paaren
+      und diskreten Masse-Vias ist es ein Ersatzmodell.</li>
+    </ul>
+  </div>
+  <div>
+    <h4>Ergebnisse</h4>
+    <ul>
+      <li><b>Z_via</b> = √(L/C) des Signalpfads, <b>Laufzeit</b> = Σ√(L·C) der Scheiben.
+      Paare: Z_diff = 2·Z_odd, Z_cm = Z_even/2.</li>
+      <li><b>Z-Profil:</b> lokale Impedanz √(L/C) jeder Scheibe. Pads und Ebenen senken sie;
+      das TDR glättet sie mit der Anstiegszeit.</li>
+      <li><b>Frequenzgang:</b> Jede Scheibe ist ein kurzes Leitungsstück mit dem tan δ ihrer
+      Lage, die Stubs sind offene Leitungen. S-Parameter beziehen sich auf die eingestellte
+      Port-Impedanz; Paare zeigen die Gegentaktparameter Sdd.</li>
+      <li><b>TDR:</b> Sprungantwort aus S11 (Gauß-Flanke, 10–90 %) per FFT, mit
+      Z = Z_ref·(1+ρ)/(1−ρ).</li>
+      <li><b>Stub-Resonanz:</b> f = 1/(4·τ_Stub); dort bricht S21 ein. Rückbohren verkürzt den Stub.</li>
+    </ul>
+    <h4>Grenzen</h4>
+    <p>Das Modell ist quasistatisch. Es gilt, solange die Ebenenabstände klein gegen die
+    Wellenlänge sind. Resonanzen der Ebenenpaare, Abstrahlung und die genaue Lage der
+    Leiterbahnanschlüsse bildet es nicht ab. Bei nur einem oder zwei Masse-Vias und bei
+    gestaffelten Microvias ist es eine Näherung. Gestapelte Microvias werden als eine Hülse
+    mit Pads auf jeder Lage gerechnet.</p>
+  </div>
+</div>`;
+
+export class ViaBottom {
+  readonly root: HTMLElement;
+  private tabSeg: { root: HTMLElement; sync: () => void };
+  private pages: Record<ViaBottomTab, HTMLElement>;
+  private sChart = new LineChart();
+  private tChart = new LineChart();
+  private res: ViaResult | null = null;
+  private sNote = el('span', { class: 'hint' });
+  private tNote = el('span', { class: 'hint' });
+
+  constructor(private store: ViaStore) {
+    this.tabSeg = segmented<ViaBottomTab>(
+      [
+        { value: 'sparam', label: 'Frequenzgang' },
+        { value: 'tdr', label: 'TDR' },
+        { value: 'method', label: 'Methode' },
+      ],
+      () => store.ui.bottomTab,
+      (v) => store.setUI({ bottomTab: v }),
+      'tabs',
+    );
+    const csv = el('button', { type: 'button', class: 'btn ghost', title: 'S-Parameter als CSV' }, [icon('download'), 'CSV']);
+    csv.addEventListener('click', () => this.exportCSV());
+    this.pages = {
+      sparam: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.sNote, el('div', { class: 'tb-spacer' }), csv]), this.sChart.root]),
+      tdr: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.tNote]), this.tChart.root]),
+      method: el('div', { class: 'page method', html: METHOD_HTML }),
+    };
+    this.root = el('section', { class: 'bottom card' }, [
+      el('header', { class: 'bottom-head' }, [this.tabSeg.root]),
+      el('div', { class: 'bottom-body' }, Object.values(this.pages)),
+    ]);
+  }
+
+  setResult(r: ViaResult | null): void {
+    this.res = r;
+    this.sync();
+  }
+
+  sync(): void {
+    const s = this.store;
+    this.tabSeg.sync();
+    for (const [k, pg] of Object.entries(this.pages)) pg.classList.toggle('hidden', k !== s.ui.bottomTab);
+    const r = this.res;
+    if (!r) {
+      this.sChart.set([], { xLabel: 'f (GHz)', yLabel: 'dB', xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: ['Noch kein Ergebnis', ''] });
+      this.tChart.set([], { xLabel: 't (ps)', yLabel: 'Ω', xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: ['Noch kein Ergebnis', ''] });
+      return;
+    }
+    const p = s.params;
+    const expert = s.ui.level === 'expert';
+    const zref = r.diff ? p.zRefDiff : p.zRef;
+    if (s.ui.bottomTab === 'sparam') {
+      const sw = sweep(r.odd, p.fMax, r.diff ? zref / 2 : zref);
+      const pre = r.diff ? 'Sdd' : 'S';
+      const series: Series[] = [
+        { name: `|${pre}21|`, color: '#5fd4ff', points: sw.f.map((f, i) => ({ x: f, y: sw.s21[i] })) },
+        { name: `|${pre}11|`, color: '#fb923c', points: sw.f.map((f, i) => ({ x: f, y: sw.s11[i] })) },
+      ];
+      if (r.diff && r.even && expert) {
+        // common mode against half the single-ended port impedance pair (2·Zref/4 = Z_cm reference)
+        const sc = sweep(r.even, p.fMax, zref / 2);
+        series.push({ name: '|Scc21|', color: '#a78bfa', dashed: true, points: sc.f.map((f, i) => ({ x: f, y: sc.s21[i] })) });
+      }
+      this.sChart.set(series, {
+        xLabel: 'f (GHz)',
+        yLabel: 'dB',
+        xFormat: (v) => fmt(v, 3),
+        yFormat: (v) => fmt(v, 3),
+        marker: p.fEval,
+        xName: 'f',
+      });
+      const i = sw.s21.indexOf(Math.min(...sw.s21));
+      const notch = r.stubLen > 0.02 && i > 0 && i < sw.f.length - 1 ? ` · Einbruch bei ${fmt(sw.f[i], 3)} GHz (${fmt(sw.s21[i], 3)} dB)` : '';
+      this.sNote.textContent = `Ports ${fmt(zref, 3)} Ω${r.diff ? ' differenziell' : ''}${notch}`;
+    } else if (s.ui.bottomTab === 'tdr') {
+      const tEnd = Math.max(60, 2 * (r.delay + Math.max(r.odd.tstubTop, r.odd.tstubBot)) * 1e12 + 5 * p.rise);
+      const k = r.diff ? 2 : 1;
+      const t = tdr(r.odd, r.diff ? zref / 2 : zref, p.rise, tEnd);
+      this.tChart.set([{ name: r.diff ? 'Z_diff (TDR)' : 'Z (TDR)', color: '#5fd4ff', points: t.t.map((x, i) => ({ x, y: t.z[i] * k })) }], {
+        xLabel: 't (ps)',
+        yLabel: 'Ω',
+        xFormat: (v) => fmt(v, 3),
+        yFormat: (v) => fmt(v, 3),
+        hline: { y: zref, label: `${fmt(zref, 3)} Ω` },
+      });
+      const zmin = Math.min(...t.z) * k;
+      this.tNote.textContent = `Anstiegszeit ${fmt(p.rise, 3)} ps · Minimum ${fmt(zmin, 3)} Ω · Hin- und Rücklauf, Zeit ab Einstiegslage`;
+    }
+  }
+
+  private exportCSV(): void {
+    const r = this.res;
+    if (!r) return;
+    const p = this.store.params;
+    const zref = r.diff ? p.zRefDiff : p.zRef;
+    const sw = sweep(r.odd, p.fMax, r.diff ? zref / 2 : zref, 401);
+    const lines = [`f_GHz;${r.diff ? 'Sdd21_dB;Sdd11_dB' : 'S21_dB;S11_dB'}`];
+    sw.f.forEach((f, i) => lines.push(`${fmt(f, 6)};${sw.s21[i].toFixed(4)};${sw.s11[i].toFixed(4)}`));
+    download('via-sparameter.csv', lines.join('\n'), 'text/csv');
+  }
+}

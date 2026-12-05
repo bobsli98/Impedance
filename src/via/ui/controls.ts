@@ -1,0 +1,338 @@
+import type { ViaStore } from '../store';
+import type { ViaParams, ViaKind } from '../types';
+import { STACK_PRESETS, presetStackup, layerZ, signalLayers } from '../../suite/stackup';
+import { canBackdrill, viaSpan } from '../geometry';
+import { fmtLen, UNIT_LABEL, fmt } from '../../app/units';
+import { el, segmented, toggle } from '../../ui/dom';
+import { NumRow, type NumSpec } from './numrow';
+
+const FOLD_KEY = 'via-folded';
+const DEFAULT_FOLDED = new Set(['port']);
+
+export class ViaControls {
+  readonly root: HTMLElement;
+  private rows: NumRow[] = [];
+  private syncers: (() => void)[] = [];
+  private folds: Record<string, boolean> = {};
+  onRelease: () => void = () => {};
+  onEditStack: () => void = () => {};
+
+  constructor(private store: ViaStore) {
+    this.root = el('div', { class: 'controls' });
+    try {
+      this.folds = JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}') ?? {};
+    } catch {
+      this.folds = {};
+    }
+    this.build();
+    this.sync();
+  }
+
+  private expert = () => this.store.ui.level === 'expert';
+
+  private section(title: string, body: Node[], extra?: Node, cls = '', fold?: { id: string; summary: () => string }): HTMLElement {
+    const h3 = el('h3', {}, [title]);
+    const head = el('header', { class: 'card-head' });
+    const sec = el('section', { class: 'card ' + cls }, [head, ...body]);
+    if (!fold) {
+      head.append(h3, extra ?? '');
+      return sec;
+    }
+    const sum = el('div', { class: 'fold-sum', title: 'Aufklappen' });
+    const chev = el('span', { class: 'chev', html: '<svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg>' });
+    const btn = el('button', { type: 'button', class: 'fold-btn', title: 'Ein-/ausklappen' }, [chev, h3]);
+    head.append(btn, extra ?? '');
+    head.after(sum);
+    sec.classList.add('foldable');
+    sum.addEventListener('click', () => btn.click());
+    const folded = () => this.folds[fold.id] ?? DEFAULT_FOLDED.has(fold.id);
+    btn.addEventListener('click', () => {
+      this.folds[fold.id] = !folded();
+      try {
+        localStorage.setItem(FOLD_KEY, JSON.stringify(this.folds));
+      } catch {
+        /* ignore */
+      }
+      this.sync();
+    });
+    this.syncers.push(() => {
+      const f = folded();
+      sec.classList.toggle('folded', f);
+      btn.setAttribute('aria-expanded', String(!f));
+      sum.textContent = f ? fold.summary() : '';
+    });
+    return sec;
+  }
+
+  private row(spec: NumSpec): HTMLElement {
+    const r = new NumRow(spec, {
+      unit: () => this.store.ui.unit,
+      expert: this.expert,
+      setInteracting: (v) => (this.store.interacting = v),
+      release: () => this.onRelease(),
+    });
+    this.rows.push(r);
+    return r.root;
+  }
+
+  private len(key: keyof ViaParams, sym: string, label: string, min: number, max: number, extra: Partial<NumSpec> = {}): HTMLElement {
+    const s = this.store;
+    return this.row({
+      sym, label, kind: 'len', min, max, log: true, hardMin: 0, hardMax: 20,
+      get: () => s.params[key] as number,
+      set: (v) => s.setParams({ [key]: v } as Partial<ViaParams>),
+      ...extra,
+    });
+  }
+
+  private layerSelect(get: () => number, set: (v: number) => void, options: () => number[], title: string): { root: HTMLSelectElement; sync: () => void } {
+    const sel = el('select', { class: 'layer-select', title }) as HTMLSelectElement;
+    sel.addEventListener('change', () => set(Number(sel.value)));
+    const sync = () => {
+      const st = this.store.stack;
+      const opts = options();
+      const sig = opts.map((i) => `${i}:${st.cu[i].name}:${st.cu[i].role}`).join('|');
+      if (sel.dataset.sig !== sig) {
+        sel.dataset.sig = sig;
+        sel.replaceChildren(...opts.map((i) => el('option', { value: String(i) }, [`${st.cu[i].name}${st.cu[i].role === 'plane' ? ' (Ebene)' : ''}`])));
+      }
+      sel.value = String(get());
+    };
+    return { root: sel, sync };
+  }
+
+  private build(): void {
+    const s = this.store;
+    const P = () => s.params;
+    const set = (patch: Partial<ViaParams>) => s.setParams(patch);
+    const L = (mm: number) => `${fmtLen(mm, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}`;
+
+    // ---------------------------------------------------------------- via type
+    const modeSeg = segmented<'se' | 'diff'>(
+      [
+        { value: 'se', label: 'Single', title: 'Ein Signal-Via mit Masse-Vias' },
+        { value: 'diff', label: 'Diff', title: 'Differenzielles Via-Paar' },
+      ],
+      () => (P().diff ? 'diff' : 'se'),
+      (v) => {
+        const diff = v === 'diff';
+        if (diff === P().diff) return;
+        // pairs usually sit between two return vias on the pair axis
+        set(diff ? { diff, gnd: 2, gndDist: Math.max(P().gndDist, 0.8) } : { diff, gnd: 4 });
+      },
+      'small head-seg',
+    );
+    const kindSeg = segmented<ViaKind>(
+      [
+        { value: 'through', label: 'Durchgehend', title: 'Durchkontaktierung durch die ganze Leiterplatte' },
+        { value: 'blind', label: 'Blind/Buried', title: 'Bohrung nur über einen Teil der Lagen' },
+        { value: 'micro', label: 'Microvia', title: 'Gestapelte lasergebohrte Microvias mit Pads auf jeder Lage' },
+      ],
+      () => P().kind,
+      (k) => this.setKind(k),
+      'full',
+    );
+    const st = () => s.stack;
+    const allLayers = () => st().cu.map((_, i) => i);
+    const fromSel = this.layerSelect(() => viaSpan(st(), P()).from, (v) => set({ from: v }), () => allLayers().slice(0, -1), 'Erste Lage der Bohrung');
+    const toSel = this.layerSelect(() => viaSpan(st(), P()).to, (v) => set({ to: v }), () => allLayers().slice(1), 'Letzte Lage der Bohrung');
+    const spanRow = el('div', { class: 'subrow' }, [el('span', {}, ['Bohrung']), fromSel.root, el('span', { class: 'muted' }, ['bis']), toSel.root]);
+    this.syncers.push(() => {
+      modeSeg.sync();
+      kindSeg.sync();
+      fromSel.sync();
+      toSel.sync();
+      spanRow.style.display = P().kind === 'through' ? 'none' : '';
+    });
+    this.root.append(
+      this.section('Via', [kindSeg.root, spanRow], modeSeg.root, '', {
+        id: 'type',
+        summary: () => `${P().diff ? 'Paar' : 'Single'} · ${{ through: 'durchgehend', blind: 'Blind/Buried', micro: 'Microvia' }[P().kind]}`,
+      }),
+    );
+
+    // ---------------------------------------------------------------- signal path
+    const sigIn = () => {
+      const { from, to } = viaSpan(st(), P());
+      return signalLayers(st()).filter((i) => i >= from && i <= to);
+    };
+    const entrySel = this.layerSelect(() => P().entry, (v) => set(v === P().exit ? { entry: v, exit: P().entry } : { entry: v }), sigIn, 'Lage, auf der die Leitung ankommt');
+    const exitSel = this.layerSelect(() => P().exit, (v) => set(v === P().entry ? { exit: v, entry: P().exit } : { exit: v }), sigIn, 'Lage, auf der die Leitung weitergeht');
+    const pathRow = el('div', { class: 'subrow path-row' }, [el('span', {}, ['Von']), entrySel.root, el('span', { class: 'arrow' }, ['→']), exitSel.root]);
+    const stubInfo = el('div', { class: 'info-line' });
+    const bdTop = toggle('Stub oben rückbohren', () => P().bdTop, (v) => set({ bdTop: v }), 'Den ungenutzten Via-Teil oberhalb der oberen Signallage von außen aufbohren');
+    const bdBot = toggle('Stub unten rückbohren', () => P().bdBot, (v) => set({ bdBot: v }), 'Den ungenutzten Via-Teil unterhalb der unteren Signallage von außen aufbohren');
+    const restRow = this.len('stubRest', 'S', 'Reststub nach Rückbohrung', 0.02, 0.5, {
+      visible: () => (P().bdTop && canBackdrill(st(), P()).top) || (P().bdBot && canBackdrill(st(), P()).bot),
+      hardMin: 0,
+    });
+    const bdRow = this.len('bdDia', 'Ø', 'Rückbohrung', 0.2, 1, {
+      advanced: true,
+      visible: () => (P().bdTop && canBackdrill(st(), P()).top) || (P().bdBot && canBackdrill(st(), P()).bot),
+    });
+    this.syncers.push(() => {
+      entrySel.sync();
+      exitSel.sync();
+      const bd = canBackdrill(st(), P());
+      bdTop.root.style.display = bd.top ? '' : 'none';
+      bdBot.root.style.display = bd.bot ? '' : 'none';
+      bdTop.sync();
+      bdBot.sync();
+      const z = layerZ(st());
+      const { from, to } = viaSpan(st(), P());
+      const up = Math.min(P().entry, P().exit), lo = Math.max(P().entry, P().exit);
+      const top = (z.cuTop[up] + z.cuBot[up]) / 2 - z.cuTop[from];
+      const bot = z.cuBot[to] - (z.cuTop[lo] + z.cuBot[lo]) / 2;
+      const parts: string[] = [];
+      if (top > 0.06) parts.push(`oben ${L(top)}${P().bdTop && bd.top ? ' (rückgebohrt)' : ''}`);
+      if (bot > 0.06) parts.push(`unten ${L(bot)}${P().bdBot && bd.bot ? ' (rückgebohrt)' : ''}`);
+      stubInfo.innerHTML = parts.length ? `<span>Stub</span> <b>${parts.join(' · ')}</b>` : '<span>Kein nennenswerter Stub</span>';
+    });
+    this.root.append(
+      this.section('Signalführung', [pathRow, stubInfo, bdTop.root, bdBot.root, restRow, bdRow], undefined, '', {
+        id: 'path',
+        summary: () => `${st().cu[P().entry]?.name} → ${st().cu[P().exit]?.name}`,
+      }),
+    );
+
+    // ---------------------------------------------------------------- drill & pads
+    const shapeSeg = segmented<'round' | 'oval'>(
+      [
+        { value: 'oval', label: 'Oval (gemeinsam)', title: 'Ein gemeinsames Langloch-Antipad um beide Vias' },
+        { value: 'round', label: 'Rund je Via', title: 'Ein rundes Antipad um jedes Via' },
+      ],
+      () => P().antipadShape,
+      (v) => set({ antipadShape: v }),
+      'full small',
+    );
+    const shapeRow = el('div', { class: 'subrow' }, [el('span', {}, ['Antipad']), shapeSeg.root]);
+    const nfp = toggle('Nicht-funktionale Pads', () => P().nfp, (v) => set({ nfp: v }), 'Pads auch auf Lagen ohne Anschluss (sonst entfernt)');
+    nfp.root.classList.add('adv');
+    this.syncers.push(() => {
+      shapeSeg.sync();
+      shapeRow.style.display = P().diff ? '' : 'none';
+      nfp.sync();
+      nfp.root.style.display = P().kind === 'micro' ? 'none' : '';
+    });
+    this.root.append(
+      this.section(
+        'Bohrung & Pads',
+        [
+          this.len('drill', 'd', 'Bohrung (Ø)', 0.05, 1),
+          this.len('pad', 'P', 'Pad (Ø)', 0.1, 1.5),
+          this.len('antipad', 'A', 'Antipad (Ø, Ebenen)', 0.2, 3),
+          this.len('pitch', 'p', 'Pitch (Mitte–Mitte)', 0.3, 3, { visible: () => P().diff }),
+          shapeRow,
+          nfp.root,
+        ],
+        undefined,
+        '',
+        {
+          id: 'pads',
+          summary: () => `d ${fmtLen(P().drill, s.ui.unit)} · P ${fmtLen(P().pad, s.ui.unit)} · A ${fmtLen(P().antipad, s.ui.unit)}${P().diff ? ` · p ${fmtLen(P().pitch, s.ui.unit)}` : ''} ${UNIT_LABEL[s.ui.unit]}`,
+        },
+      ),
+    );
+
+    // ---------------------------------------------------------------- return vias
+    const chips = el('div', { class: 'chips gnd-chips' });
+    const chipBtns = [0, 1, 2, 3, 4, 6, 8].map((n) => {
+      const b = el('button', { type: 'button', class: 'chip', onclick: () => set({ gnd: n }) }, [String(n)]);
+      chips.append(b);
+      return { n, b };
+    });
+    const gndInfo = el('div', { class: 'info-line' });
+    this.syncers.push(() => {
+      for (const { n, b } of chipBtns) {
+        b.classList.toggle('on', P().gnd === n);
+        b.style.display = n === 0 && !P().diff ? 'none' : '';
+      }
+      const g = P().gnd;
+      gndInfo.innerHTML =
+        g === 0
+          ? '<span>Ohne Masse-Vias: nur das Gegentaktsignal hat einen definierten Rückweg</span>'
+          : `<span>${g} Via${g > 1 ? 's' : ''} ${P().diff ? 'um das Paar' : 'im Kreis'}, Abstand Mitte–Mitte</span>`;
+    });
+    this.root.append(
+      this.section(
+        'Masse-Vias',
+        [
+          el('div', { class: 'subrow' }, [el('span', {}, ['Anzahl']), chips]),
+          gndInfo,
+          this.len('gndDist', 'R', 'Abstand zum Signal-Via', 0.3, 3, { visible: () => P().gnd > 0 }),
+          this.len('gndDrill', 'd', 'Bohrung Masse-Vias', 0.05, 1, { visible: () => P().gnd > 0, advanced: true }),
+        ],
+        undefined,
+        '',
+        { id: 'gnd', summary: () => (P().gnd ? `${P().gnd} × im Abstand ${L(P().gndDist)}` : 'keine') },
+      ),
+    );
+
+    // ---------------------------------------------------------------- stackup
+    const presetSel = el('select', { class: 'stack-preset', title: 'Vorlage für den Lagenaufbau' }) as HTMLSelectElement;
+    presetSel.append(el('option', { value: 'custom' }, ['Eigener Aufbau']));
+    for (const pr of STACK_PRESETS) presetSel.append(el('option', { value: pr.id }, [pr.label]));
+    presetSel.addEventListener('change', () => {
+      if (presetSel.value === 'custom') return;
+      s.setStack(presetStackup(presetSel.value));
+    });
+    const stackInfo = el('div', { class: 'info-line' });
+    const editBtn = el('button', { type: 'button', class: 'btn small', onclick: () => this.onEditStack() }, ['Bearbeiten …']);
+    this.syncers.push(() => {
+      const stk = st();
+      presetSel.value = STACK_PRESETS.some((p) => p.id === stk.preset) ? stk.preset : 'custom';
+      const planes = stk.cu.filter((c) => c.role === 'plane').length;
+      stackInfo.innerHTML = `<span>${stk.cu.length} Lagen, davon ${planes} Ebenen</span> <b>${L(layerZ(stk).H)}</b>`;
+    });
+    this.root.append(
+      this.section('Lagenaufbau', [el('div', { class: 'subrow' }, [presetSel, editBtn]), stackInfo], undefined, 'stack-card', {
+        id: 'stack',
+        summary: () => `${st().cu.length} Lagen · ${L(layerZ(st()).H)}`,
+      }),
+    );
+
+    // ---------------------------------------------------------------- port & frequency (expert)
+    const num = (sym: string, label: string, kind: NumSpec['kind'], key: keyof ViaParams, min: number, max: number, extra: Partial<NumSpec> = {}) =>
+      this.row({
+        sym, label, kind, min, max, hardMin: min / 10, hardMax: max * 4,
+        get: () => P()[key] as number,
+        set: (v) => set({ [key]: v } as Partial<ViaParams>),
+        ...extra,
+      });
+    this.root.append(
+      this.section(
+        'Anschluss & Frequenz',
+        [
+          num('Z', 'Bezugsimpedanz der Ports', 'ohm', 'zRef', 20, 120, { visible: () => !P().diff }),
+          num('Z', 'Bezugsimpedanz (differenziell)', 'ohm', 'zRefDiff', 40, 200, { visible: () => P().diff }),
+          num('f', 'Bewertungsfrequenz', 'freq', 'fEval', 0.5, 60, { log: true }),
+          num('f', 'Diagramm bis', 'freq', 'fMax', 5, 120, { log: true }),
+          num('t', 'Anstiegszeit (TDR, 10–90 %)', 'ps', 'rise', 5, 100, { log: true }),
+        ],
+        undefined,
+        'adv',
+        { id: 'port', summary: () => `${fmt(P().diff ? P().zRefDiff : P().zRef, 3)} Ω · ${fmt(P().fEval, 3)} GHz · ${fmt(P().rise, 3)} ps` },
+      ),
+    );
+  }
+
+  /** switching the via kind brings sensible spans and sizes along */
+  private setKind(k: ViaKind): void {
+    const s = this.store;
+    const p = s.params;
+    if (k === p.kind) return;
+    const up = Math.min(p.entry, p.exit), lo = Math.max(p.entry, p.exit);
+    if (k === 'through') s.setParams({ kind: k, ...(p.kind === 'micro' ? { drill: 0.25, pad: 0.5, antipad: 0.8, gndDrill: 0.25 } : {}) });
+    else if (k === 'blind') s.setParams({ kind: k, from: up, to: lo, bdTop: false, bdBot: false, ...(p.kind === 'micro' ? { drill: 0.25, pad: 0.5, antipad: 0.8, gndDrill: 0.25 } : {}) });
+    else
+      s.setParams({
+        kind: k, from: up, to: lo, drill: 0.1, pad: 0.25, antipad: 0.5, gndDrill: 0.1, gndDist: Math.min(p.gndDist, 0.6), bdTop: false, bdBot: false,
+        ...(p.diff ? { pitch: Math.min(p.pitch, 0.6) } : {}),
+      });
+  }
+
+  sync(): void {
+    for (const r of this.rows) r.sync();
+    for (const f of this.syncers) f();
+  }
+}

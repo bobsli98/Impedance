@@ -5,6 +5,7 @@ import { MATERIALS, MASK_MATERIALS, topologyDefaults } from '../app/defaults';
 import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM, type LengthUnit } from '../app/units';
 import { isDiff, trapWidths, etchDelta } from '../core/structure';
 import { el, segmented, toggle } from './dom';
+import { openLayerPicker } from './layerPicker';
 
 const TOPO_ICONS: Record<Topology, string> = {
   microstrip: `<svg viewBox="0 0 64 40"><rect x="4" y="32" width="56" height="4" class="cu"/><rect x="4" y="16" width="56" height="16" class="die"/><path d="M24 16l2-4h12l2 4z" class="cu"/></svg>`,
@@ -258,10 +259,15 @@ export class ControlsPanel {
       symToggle.sync();
       symToggle.root.style.display = s.params.topology === 'stripline' ? '' : 'none';
     });
+    const fromStack = el(
+      'button',
+      { type: 'button', class: 'btn ghost small stack-link', title: 'H, εr und T einer Signallage aus dem gemeinsamen Lagenaufbau (auch im Via-Tool) übernehmen', onclick: () => openLayerPicker(s) },
+      ['Aus Lagenaufbau übernehmen …'],
+    );
     this.root.append(
       this.section(
         'Dielektrikum',
-        [this.row('h1'), this.row('er1', MATERIALS), this.row('hs'), this.row('ers', MATERIALS), this.row('h2'), this.row('er2', MATERIALS)],
+        [this.row('h1'), this.row('er1', MATERIALS), this.row('hs'), this.row('ers', MATERIALS), this.row('h2'), this.row('er2', MATERIALS), fromStack],
         symToggle.root,
         '',
         { id: 'diel', summary: () => this.summary(['h1', 'hs', 'h2', 'er1', 'ers', 'er2']) },

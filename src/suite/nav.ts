@@ -1,0 +1,22 @@
+// Navigation between the tools of the suite.
+import { el } from '../ui/dom';
+import './suite.css';
+
+export type SuitePage = 'trace' | 'via';
+
+const PAGES: { id: SuitePage; href: string; label: string; title: string }[] = [
+  { id: 'trace', href: './index.html', label: 'Leiterbahn', title: 'Impedanz von Leiterbahnen (2D-Feldlöser im Querschnitt)' },
+  { id: 'via', href: './via.html', label: 'Via', title: 'Impedanz, L, C und Frequenzgang von Vias im Lagenaufbau' },
+];
+
+export function suiteNav(current: SuitePage): HTMLElement {
+  return el(
+    'nav',
+    { class: 'suite-nav', 'aria-label': 'Werkzeuge' },
+    PAGES.map((p) =>
+      p.id === current
+        ? el('span', { class: 'suite-link on', 'aria-current': 'page', title: p.title }, [p.label])
+        : el('a', { class: 'suite-link', href: p.href, title: p.title }, [p.label]),
+    ),
+  );
+}

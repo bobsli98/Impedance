@@ -1,0 +1,233 @@
+/* ------------------------------------------------------------ suite navigation */
+.suite-nav {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #0c121a;
+  border: 1px solid var(--line);
+  margin-left: 6px;
+}
+.suite-link {
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+}
+a.suite-link:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+.suite-link.on {
+  color: #0a0e14;
+  background: var(--accent);
+}
+
+/* ------------------------------------------------------------ compact header */
+.brand-name {
+  white-space: nowrap;
+}
+@media (max-width: 1500px) {
+  .app-header .brand-sub,
+  .app-header .hlabel {
+    display: none;
+  }
+}
+@media (max-width: 1340px) {
+  .app-header .btn-label {
+    display: none;
+  }
+  .app-header {
+    gap: 10px;
+    padding: 0 12px;
+  }
+  .header-tools {
+    gap: 6px;
+  }
+}
+@media (max-width: 1160px) {
+  .app-header .brand-name {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------ modal */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(4, 7, 11, 0.66);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  backdrop-filter: blur(2px);
+}
+.modal {
+  width: min(860px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  padding: 16px 18px;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.modal-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.modal-head select {
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--line2);
+  background: var(--panel2);
+  padding: 0 8px;
+}
+.modal p {
+  margin: 8px 0 12px;
+}
+.modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.stk-total {
+  font-size: 12px;
+  color: var(--muted);
+}
+.stk-scroll {
+  overflow: auto;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.stk-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.stk-table td {
+  padding: 3px 6px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.stk-table tr.stk-cu td {
+  background: rgba(212, 146, 79, 0.07);
+}
+.stk-table tr.stk-cu.plane td {
+  background: rgba(212, 146, 79, 0.16);
+}
+.stk-table tr.stk-diel td {
+  background: rgba(70, 140, 90, 0.07);
+}
+.stk-sw {
+  display: block;
+  width: 10px;
+  height: 22px;
+  border-radius: 3px;
+}
+.stk-cu .stk-sw {
+  background: var(--copper);
+  height: 10px;
+}
+.stk-cu.signal .stk-sw {
+  opacity: 0.5;
+}
+.stk-diel .stk-sw {
+  background: rgba(90, 160, 110, 0.55);
+}
+.stk-table input,
+.stk-table select {
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--line2);
+  background: #0c121a;
+  padding: 0 6px;
+}
+.stk-name {
+  width: 90px;
+}
+.stk-num {
+  width: 72px;
+  font-family: var(--font-num);
+  text-align: right;
+}
+.stk-num.short {
+  width: 60px;
+}
+.stk-table .unit,
+.stk-table .lab {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0 4px;
+}
+.stk-act {
+  text-align: right;
+}
+.stk-act .btn {
+  height: 24px;
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* ------------------------------------------------------------ layer picker (trace tool) */
+.lp-modal {
+  width: min(680px, 100%);
+}
+.lp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  overflow: auto;
+  min-height: 0;
+}
+.lp-row {
+  display: grid;
+  grid-template-columns: 56px 150px 1fr;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line2);
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.lp-row:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.07);
+}
+.lp-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.lp-name {
+  font-weight: 700;
+}
+.lp-topo {
+  color: var(--copper);
+}
+.lp-dims {
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  white-space: pre;
+}
+.stack-link {
+  width: 100%;
+  justify-content: center;
+  margin-top: 6px;
+}

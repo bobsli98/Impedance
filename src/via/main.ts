@@ -1,0 +1,314 @@
+import '../styles.css';
+import './via.css';
+import { ViaStore, VIA_LEVELS, type ViaView, type ViaField, type SliceKind, type ViaPrecision, type ViaUI } from './store';
+import { ViaLiveSolver, ViaBatch, type ViaStage } from './client';
+import { ViaControls } from './ui/controls';
+import { SideView } from './ui/sideview';
+import { TopView } from './ui/topview';
+import { ViaResults } from './ui/results';
+import { ViaBottom } from './ui/bottom';
+import { openStackupEditor } from '../suite/stackupEditor';
+import { suiteNav } from '../suite/nav';
+import { presetStackup, DEFAULT_STACK_ID } from '../suite/stackup';
+import { DEFAULT_VIA } from './defaults';
+import { sParams, dB } from './line';
+import { el, icon, segmented, toggle, toast, download } from '../ui/dom';
+import { fmt, type LengthUnit } from '../app/units';
+import type { ViaResult } from './types';
+
+const store = new ViaStore();
+const batch = new ViaBatch();
+const expert = () => store.ui.level === 'expert';
+const side = new SideView(store);
+const top = new TopView(store);
+const controls = new ViaControls(store);
+const results = new ViaResults(store, batch);
+const bottom = new ViaBottom(store);
+const currentKey = () => JSON.stringify([store.stack, store.params]).slice(0, -1);
+results.currentKey = currentKey;
+let lastResult: ViaResult | null = null;
+
+const solver = new ViaLiveSolver(
+  (u) => {
+    // ignore results for parameter sets that are no longer current
+    if (!u.key.startsWith(currentKey())) return;
+    if (u.error) {
+      results.setError(u.error);
+      side.setResult(null);
+      top.setResult(null);
+      bottom.setResult(null);
+      lastResult = null;
+      return;
+    }
+    if (!u.result) return;
+    lastResult = u.result;
+    results.setResult(u.result, u.key, u.stage);
+    side.setResult(u.result);
+    top.setResult(u.result);
+    bottom.setResult(u.result);
+  },
+  () => ({ drag: [1, 2], live: [1, 2], final: VIA_LEVELS[store.ui.precision] }),
+  () => store.interacting,
+);
+solver.busyChanged = (busy, stage: ViaStage | null) => {
+  results.setBusy(busy ? stage : null);
+  document.body.classList.toggle('solving', busy);
+};
+controls.onRelease = () => solver.request(store.stack, store.params);
+controls.onEditStack = () => openStackupEditor(store.stack, store.ui.unit, (s) => store.setStack(s));
+
+// ------------------------------------------------------------------ header
+const levelSeg = segmented<'simple' | 'expert'>(
+  [
+    { value: 'simple', label: 'Einfach', title: 'Das Wesentliche: Lagen, Bohrung, Pads, Antipad, Masse-Vias' },
+    { value: 'expert', label: 'Experte', title: 'Alle Einstellungen: Präzision, Port-Impedanz, Frequenzen, Ersatzradien' },
+  ],
+  () => store.ui.level,
+  (v) => store.setUI({ level: v, ...(v === 'simple' && store.ui.field === 'potential' ? { field: 'emag' as ViaField } : {}) }),
+  'level-seg',
+);
+const unitSeg = segmented<LengthUnit>(
+  [
+    { value: 'mm', label: 'mm' },
+    { value: 'um', label: 'µm' },
+    { value: 'mil', label: 'mil' },
+  ],
+  () => store.ui.unit,
+  (v) => store.setUI({ unit: v }),
+);
+const precSeg = segmented<ViaPrecision>(
+  [
+    { value: 'standard', label: 'Standard', title: 'Netzstufen 2+3' },
+    { value: 'high', label: 'Hoch', title: 'Netzstufen 3+4' },
+    { value: 'max', label: 'Maximal', title: 'Netzstufen 4+5' },
+  ],
+  () => store.ui.precision,
+  (v) => {
+    store.setUI({ precision: v });
+    solver.refine(store.stack, store.params);
+  },
+);
+const exportMenu = el('div', { class: 'menu hidden' }, [
+  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
+  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter laden (JSON)']),
+  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
+  el('button', {
+    type: 'button',
+    onclick: () => {
+      store.setStack(presetStackup(DEFAULT_STACK_ID), { ...DEFAULT_VIA });
+      toast('Auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
+    },
+  }, [icon('reset'), 'Zurücksetzen']),
+]);
+const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
+exportBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  exportMenu.classList.toggle('hidden');
+});
+document.addEventListener('click', () => exportMenu.classList.add('hidden'));
+const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Rückgängig (Strg+Z)', onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
+const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Wiederholen (Strg+Y)', onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
+const header = el('header', { class: 'app-header' }, [
+  el('div', { class: 'brand' }, [
+    el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 9h9M20 9h9M3 16h9M20 16h9M3 23h9M20 23h9" class="g"/><rect x="14" y="5" width="4" height="22" rx="1" class="v"/></svg>` }),
+    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['Vias im Lagenaufbau'])]),
+    suiteNav('via'),
+    levelSeg.root,
+  ]),
+  el('div', { class: 'header-tools' }, [
+    undoBtn,
+    redoBtn,
+    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
+    el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
+    el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern und dem Lagenaufbau kopieren', onclick: () => share() }, [icon('share'), el('span', { class: 'btn-label' }, ['Teilen'])]),
+    el('div', { class: 'menu-wrap' }, [exportBtn, exportMenu]),
+  ]),
+]);
+
+// ------------------------------------------------------------------ view
+const viewSeg = segmented<ViaView>(
+  [
+    { value: 'side', label: 'Seitenansicht', title: 'Schnitt längs durch das Via mit Lagenaufbau und Z-Profil' },
+    { value: 'top', label: 'Draufsicht', title: 'Horizontaler Schnitt mit Masse-Vias und Antipad' },
+  ],
+  () => store.ui.view,
+  (v) => store.setUI({ view: v }),
+);
+const fieldSeg = segmented<ViaField>(
+  [
+    { value: 'geometry', label: 'Geometrie' },
+    { value: 'emag', label: '|E|', title: 'Elektrische Feldstärke' },
+    { value: 'potential', label: 'Potential', cls: 'adv' },
+  ],
+  () => store.ui.field,
+  (v) => store.setUI({ field: v }),
+);
+const sliceSeg = segmented<SliceKind>(
+  [
+    { value: 'gap', label: 'Dielektrikum', title: 'Schnitt im Dielektrikum zwischen zwei Ebenen: Signal- und Masse-Vias' },
+    { value: 'plane', label: 'Ebene', title: 'Schnitt durch eine Ebene: Via im Antipad' },
+  ],
+  () => store.ui.slice,
+  (v) => store.setUI({ slice: v }),
+  'small',
+);
+const cmapSel = el('select', { title: 'Farbskala', class: 'adv' }) as HTMLSelectElement;
+for (const c of ['inferno', 'magma', 'plasma', 'viridis', 'turbo']) cmapSel.append(el('option', { value: c }, [c]));
+cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value as ViaUI['colormap'] }));
+const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), 'Logarithmische Farbskala');
+tLog.root.classList.add('adv');
+const viewHost = el('div', { class: 'via-views' }, [side.root, top.root]);
+const viewToolbar = el('div', { class: 'view-toolbar' }, [viewSeg.root, fieldSeg.root, sliceSeg.root, el('div', { class: 'tb-spacer' }), cmapSel, tLog.root]);
+
+// ------------------------------------------------------------------ layout
+const splitter = el('div', { class: 'splitter', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
+const setBottomHeight = (h: number) => {
+  const c = Math.max(44, Math.min(window.innerHeight * 0.7, h));
+  bottom.root.style.height = c + 'px';
+  bottom.root.classList.toggle('collapsed', c <= 46);
+  localStorage.setItem('via-bottom-h', String(c));
+};
+setBottomHeight(Number(localStorage.getItem('via-bottom-h')) || Math.round(Math.min(300, Math.max(220, window.innerHeight * 0.28))));
+splitter.addEventListener('pointerdown', (e) => {
+  splitter.setPointerCapture(e.pointerId);
+  const y0 = e.clientY, h0 = bottom.root.getBoundingClientRect().height;
+  const move = (ev: PointerEvent) => setBottomHeight(h0 - (ev.clientY - y0));
+  const up = () => {
+    splitter.removeEventListener('pointermove', move);
+    splitter.removeEventListener('pointerup', up);
+  };
+  splitter.addEventListener('pointermove', move);
+  splitter.addEventListener('pointerup', up);
+});
+let lastOpenH = 300;
+splitter.addEventListener('dblclick', () => {
+  const h = bottom.root.getBoundingClientRect().height;
+  if (h > 46) {
+    lastOpenH = h;
+    setBottomHeight(44);
+  } else setBottomHeight(lastOpenH);
+});
+const center = el('main', { class: 'center' }, [el('div', { class: 'view-card' }, [viewToolbar, viewHost]), splitter, bottom.root]);
+const app = el('div', { class: 'app via-app' }, [
+  header,
+  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
+]);
+document.getElementById('app')!.replaceWith(app);
+
+// ------------------------------------------------------------------ syncing
+function syncToolbar(): void {
+  document.body.classList.toggle('simple', !expert());
+  undoBtn.disabled = !store.canUndo;
+  redoBtn.disabled = !store.canRedo;
+  levelSeg.sync();
+  unitSeg.sync();
+  precSeg.sync();
+  viewSeg.sync();
+  fieldSeg.sync();
+  sliceSeg.sync();
+  tLog.sync();
+  cmapSel.value = store.ui.colormap;
+  sliceSeg.root.style.display = store.ui.view === 'top' ? '' : 'none';
+  const fieldShown = store.ui.field !== 'geometry';
+  cmapSel.style.display = fieldShown ? '' : 'none';
+  tLog.root.style.display = fieldShown && store.ui.field === 'emag' ? '' : 'none';
+  side.root.style.display = store.ui.view === 'side' ? '' : 'none';
+  top.root.style.display = store.ui.view === 'top' ? '' : 'none';
+}
+
+store.subscribe(({ params, ui }) => {
+  if (params) {
+    controls.sync();
+    side.update();
+    top.update();
+    results.sync();
+    syncToolbar();
+    solver.request(store.stack, store.params);
+  }
+  if (ui) {
+    controls.sync();
+    results.sync();
+    bottom.sync();
+    syncToolbar();
+    side.draw();
+    top.draw();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  const tag = (e.target as HTMLElement).tagName;
+  const inField = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+  if (document.querySelector('.modal-overlay')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+    if (inField && (e.target as HTMLInputElement).type === 'text') return;
+    e.preventDefault();
+    store.undo();
+  } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
+    if (inField && (e.target as HTMLInputElement).type === 'text') return;
+    e.preventDefault();
+    store.redo();
+  }
+});
+
+// ------------------------------------------------------------------ actions
+function share(): void {
+  const url = store.shareURL();
+  navigator.clipboard?.writeText(url).then(
+    () => toast('Link in die Zwischenablage kopiert'),
+    () => prompt('Link kopieren:', url),
+  );
+}
+
+function summaryText(): string {
+  const p = store.params, s = store.stack, r = lastResult;
+  const lines = [`Impedance Studio – Via ${s.cu[p.entry].name} → ${s.cu[p.exit].name} (${p.diff ? 'differenziell' : 'single-ended'})`];
+  lines.push(`Bohrung ${p.drill} mm, Pad ${p.pad} mm, Antipad ${p.antipad} mm${p.diff ? `, Pitch ${p.pitch} mm` : ''}, ${p.gnd} Masse-Vias im Abstand ${p.gndDist} mm`);
+  if (r) {
+    const zref = r.diff ? p.zRefDiff : p.zRef;
+    const sp = sParams(r.odd, p.fEval, r.diff ? zref / 2 : zref);
+    lines.push(`${r.diff ? 'Z_diff' : 'Z_via'} = ${fmt(r.zvia, 4)} Ω, L = ${fmt(r.L * 1e12, 4)} pH, C = ${fmt(r.C * 1e15, 4)} fF, Laufzeit ${fmt(r.delay * 1e12, 3)} ps`);
+    lines.push(`|S21| = ${fmt(dB(sp.s21), 3)} dB, |S11| = ${fmt(dB(sp.s11), 3)} dB bei ${p.fEval} GHz` + (r.stubLen > 0.02 ? `, Stub-Resonanz ${fmt(r.fStub, 3)} GHz` : ''));
+  }
+  lines.push(store.shareURL());
+  return lines.join('\n');
+}
+
+function copySummary(): void {
+  navigator.clipboard?.writeText(summaryText()).then(() => toast('Zusammenfassung kopiert'));
+}
+
+function exportJSON(): void {
+  const r = lastResult;
+  const out = {
+    app: 'Impedance Studio – Via',
+    version: 1,
+    units: 'mm, GHz, s, H, F',
+    params: store.params,
+    stackup: store.stack,
+    result: r ? { ...r, field: undefined } : null,
+  };
+  download('via.json', JSON.stringify(out, null, 2), 'application/json');
+}
+
+function importJSON(): void {
+  const inp = el('input', { type: 'file', accept: '.json,application/json' }) as HTMLInputElement;
+  inp.addEventListener('change', async () => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    try {
+      store.importJSON(await f.text());
+      toast('Parameter geladen');
+    } catch {
+      toast('Datei konnte nicht gelesen werden', 'err');
+    }
+  });
+  inp.click();
+}
+
+// ------------------------------------------------------------------ start
+syncToolbar();
+side.update();
+top.update();
+results.sync();
+bottom.sync();
+solver.request(store.stack, store.params);

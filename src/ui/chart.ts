@@ -17,6 +17,8 @@ export interface ChartOptions {
   hline?: { y: number; label: string };
   /** short name of the x quantity, used to annotate target crossings */
   xName?: string;
+  /** text shown without data (two lines) */
+  empty?: [string, string];
 }
 
 function niceTicks(lo: number, hi: number, n = 6): number[] {
@@ -137,10 +139,11 @@ export class LineChart {
       ctx.fillStyle = text;
       ctx.textAlign = 'center';
       ctx.font = '12px var(--font-ui, system-ui)';
-      ctx.fillText('Noch keine Daten – Sweep starten', w / 2, h / 2 - 8);
+      const [e1, e2] = this.opts.empty ?? ['Noch keine Daten – Sweep starten', 'Durchgezogen: Feldlöser · gestrichelt: Formel · Klick ins Diagramm übernimmt den Wert'];
+      ctx.fillText(e1, w / 2, h / 2 - 8);
       ctx.font = '11px var(--font-ui, system-ui)';
       ctx.globalAlpha = 0.6;
-      ctx.fillText('Durchgezogen: Feldlöser · gestrichelt: Formel · Klick ins Diagramm übernimmt den Wert', w / 2, h / 2 + 12);
+      ctx.fillText(e2, w / 2, h / 2 + 12);
       ctx.globalAlpha = 1;
       ctx.textAlign = 'left';
       return;

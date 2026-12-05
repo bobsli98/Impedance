@@ -47,7 +47,7 @@ interface Track {
   ids: string[];
 }
 
-interface Feat {
+export interface Feat {
   p: number;
   h: number;
 }
@@ -62,7 +62,7 @@ function sizeAt(x: number, feats: Feat[], g: number, hmax: number): number {
 }
 
 /** Interior node positions of a graded subdivision of [a,b]. */
-function subdivide(a: number, b: number, feats: Feat[], g: number, hmax: number): number[] {
+export function subdivide(a: number, b: number, feats: Feat[], g: number, hmax: number): number[] {
   const L = b - a;
   if (L <= 0) return [];
   const xs: number[] = [a];
@@ -360,7 +360,7 @@ export function buildMesh(st: Structure, opts: MeshOptions): Mesh {
   return { nx, ny, x: xs, y: ys, diag, er, fixed, bounds: { x0: -X, x1: X, y0: 0, y1: yTop } };
 }
 
-function mergeClose(v: number[], tol: number): number[] {
+export function mergeClose(v: number[], tol: number): number[] {
   const out: number[] = [];
   for (const x of v) if (!out.length || x - out[out.length - 1] > tol) out.push(x);
   return out;

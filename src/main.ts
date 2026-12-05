@@ -11,6 +11,7 @@ import { TOPOLOGY_LABEL } from './app/paramDefs';
 import { isDiff } from './core/structure';
 import { fmt, type LengthUnit } from './app/units';
 import type { ComputeResult } from './core/compute';
+import { suiteNav } from './suite/nav';
 
 const store = new Store();
 const targetBatch = new BatchRunner();
@@ -112,7 +113,7 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
     },
   }, [icon('reset'), 'Zurücksetzen']),
 ]);
-const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), 'Export']);
+const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   exportMenu.classList.toggle('hidden');
@@ -125,6 +126,7 @@ const header = el('header', { class: 'app-header' }, [
   el('div', { class: 'brand' }, [
     el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 24h26" class="g"/><path d="M10 20l2-7h8l2 7z" class="c"/><path d="M4 9c4 0 4-4 8-4s4 4 8 4 4-4 8-4" class="w"/></svg>` }),
     el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['2D-Feldlöser für Leiterbahnen'])]),
+    suiteNav('trace'),
     levelSeg.root,
   ]),
   el('div', { class: 'header-tools' }, [
@@ -132,7 +134,7 @@ const header = el('header', { class: 'app-header' }, [
     redoBtn,
     el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
     el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
-    el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern kopieren', onclick: () => share() }, [icon('share'), 'Teilen']),
+    el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern kopieren', onclick: () => share() }, [icon('share'), el('span', { class: 'btn-label' }, ['Teilen'])]),
     el('div', { class: 'menu-wrap' }, [exportBtn, exportMenu]),
   ]),
 ]);
