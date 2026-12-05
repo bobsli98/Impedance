@@ -1,6 +1,6 @@
 import type { Params, Topology } from '../core/types';
 import type { Store } from '../app/store';
-import { NUM_DEFS, type NumDef, type NumKey, TOPOLOGY_LABEL, isShown } from '../app/paramDefs';
+import { NUM_DEFS, DEF_BY_KEY, type NumDef, type NumKey, TOPOLOGY_LABEL, isShown } from '../app/paramDefs';
 import { MATERIALS, MASK_MATERIALS, topologyDefaults } from '../app/defaults';
 import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM, type LengthUnit } from '../app/units';
 import { isDiff, trapWidths, etchDelta } from '../core/structure';
@@ -12,6 +12,19 @@ const TOPO_ICONS: Record<Topology, string> = {
   stripline: `<svg viewBox="0 0 64 40"><rect x="4" y="33" width="56" height="4" class="cu"/><rect x="4" y="3" width="56" height="4" class="cu"/><rect x="4" y="7" width="56" height="26" class="die"/><path d="M24 22l2-4h12l2 4z" class="cu"/></svg>`,
   broadside: `<svg viewBox="0 0 64 40"><rect x="4" y="33" width="56" height="4" class="cu"/><rect x="4" y="3" width="56" height="4" class="cu"/><rect x="4" y="7" width="56" height="26" class="die"/><path d="M24 15l2 3h12l2-3z" class="cu"/><path d="M24 26l2-3h12l2 3z" class="cu"/></svg>`,
 };
+
+/** sections folded by default (rarely changed details) */
+const DEFAULT_FOLDED = new Set(['etch', 'mask']);
+const FOLD_KEY = 'impedance-folded';
+
+function loadFolds(): Record<string, boolean> {
+  try {
+    const o = JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}');
+    return o && typeof o === 'object' ? o : {};
+  } catch {
+    return {};
+  }
+}
 
 interface Row {
   def: NumDef;
@@ -28,6 +41,7 @@ export class ControlsPanel {
   readonly root: HTMLElement;
   private rows = new Map<NumKey, Row>();
   private syncers: (() => void)[] = [];
+  private folds = loadFolds();
   onHighlight: (dim: string | null) => void = () => {};
   onRelease: () => void = () => {};
 
@@ -37,12 +51,60 @@ export class ControlsPanel {
     this.sync();
   }
 
-  private section(title: string, body: Node[], extra?: Node, cls = ''): HTMLElement {
-    const sec = el('section', { class: 'card ' + cls }, [
-      el('header', { class: 'card-head' }, [el('h3', {}, [title]), extra ?? null]),
-      ...body,
-    ]);
+  /**
+   * A card. With `fold`, a click on the title folds it; a folded card shows a
+   * one-line summary of its values instead of the controls.
+   */
+  private section(title: string, body: Node[], extra?: Node, cls = '', fold?: { id: string; summary: () => string }): HTMLElement {
+    const h3 = el('h3', {}, [title]);
+    const head = el('header', { class: 'card-head' });
+    const sec = el('section', { class: 'card ' + cls }, [head, ...body]);
+    if (!fold) {
+      head.append(h3, extra ?? '');
+      return sec;
+    }
+    const sum = el('div', { class: 'fold-sum', title: 'Aufklappen' });
+    const chev = el('span', { class: 'chev', html: '<svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg>' });
+    const btn = el('button', { type: 'button', class: 'fold-btn', title: 'Ein-/ausklappen' }, [chev, h3]);
+    head.append(btn, extra ?? '');
+    head.after(sum);
+    sec.classList.add('foldable');
+    sum.addEventListener('click', () => btn.click());
+    btn.addEventListener('click', () => {
+      this.folds[fold.id] = !this.isFolded(fold.id);
+      try {
+        localStorage.setItem(FOLD_KEY, JSON.stringify(this.folds));
+      } catch {
+        /* ignore */
+      }
+      this.sync();
+    });
+    this.syncers.push(() => {
+      const f = this.isFolded(fold.id);
+      sec.classList.toggle('folded', f);
+      btn.setAttribute('aria-expanded', String(!f));
+      sum.textContent = f ? fold.summary() : '';
+      sum.title = sum.textContent ? `${sum.textContent} – aufklappen` : '';
+    });
     return sec;
+  }
+
+  private isFolded(id: string): boolean {
+    return this.folds[id] ?? DEFAULT_FOLDED.has(id);
+  }
+
+  /** compact "W 0.2 · S 0.18 mm · εr 4.2" summary of the shown parameters */
+  private summary(keys: NumKey[]): string {
+    const s = this.store;
+    const p = s.params;
+    const u = s.ui.unit;
+    const defs = keys.map((k) => DEF_BY_KEY[k]).filter((d) => isShown(d, p, s.ui.level === 'expert'));
+    const lens = defs.filter((d) => d.kind === 'len').map((d) => `${d.symbol(p)} ${fmtLen(p[d.key], u)}`);
+    const ers = defs.filter((d) => d.kind === 'er').map((d) => fmt(p[d.key], 3));
+    const parts: string[] = [];
+    if (lens.length) parts.push(`${lens.join(' · ')} ${UNIT_LABEL[u]}`);
+    if (ers.length) parts.push(`εr ${ers.join(' / ')}`);
+    return parts.join(' · ');
   }
 
   private build(): void {
@@ -65,8 +127,8 @@ export class ControlsPanel {
     this.syncers.push(() => topoBtns.forEach((b, i) => b.classList.toggle('on', (Object.keys(TOPO_ICONS) as Topology[])[i] === s.params.topology)));
     const modeSeg = segmented<'se' | 'diff'>(
       [
-        { value: 'se', label: 'Single-ended' },
-        { value: 'diff', label: 'Differenziell' },
+        { value: 'se', label: 'Single', title: 'Single-ended: eine Leitung gegen Masse' },
+        { value: 'diff', label: 'Diff', title: 'Differenzielles Paar' },
       ],
       () => (isDiff(s.params) ? 'diff' : 'se'),
       (v) => {
@@ -75,16 +137,22 @@ export class ControlsPanel {
         if (diff === s.params.diff) return;
         setP({ diff, ...topologyDefaults(s.params.topology, diff) });
       },
-      'full',
+      'small head-seg',
     );
     this.syncers.push(() => {
       modeSeg.sync();
       modeSeg.root.classList.toggle('disabled', s.params.topology === 'broadside');
     });
-    this.root.append(this.section('Leitungstyp', [topoGrid, modeSeg.root]));
+    this.root.append(
+      this.section('Leitungstyp', [topoGrid], modeSeg.root, 'topo-card', {
+        id: 'topo',
+        summary: () => TOPOLOGY_LABEL[s.params.topology],
+      }),
+    );
 
     // --- conductor
-    const eqToggle = toggle('Gleiche Breiten', () => s.params.equalWidths, (v) => setP({ equalWidths: v, w2: s.params.w }));
+    const eqToggle = toggle('W₁ = W₂', () => s.params.equalWidths, (v) => setP({ equalWidths: v, w2: s.params.w }), 'Beide Leiter gleich breit');
+    eqToggle.root.classList.add('small', 'hide-folded');
     this.syncers.push(() => {
       eqToggle.sync();
       eqToggle.root.style.display = isDiff(s.params) && s.ui.level === 'expert' ? '' : 'none';
@@ -96,15 +164,13 @@ export class ControlsPanel {
       this.syncers.push(() => b.classList.toggle('on', Math.abs(s.params.t - oz * OZ_MM) < 0.0006));
     }
     this.root.append(
-      this.section('Leiter', [
-        this.row('w'),
+      this.section(
+        'Leiter',
+        [this.row('w'), this.row('w2'), this.row('s'), this.row('offset'), this.row('t'), ozChips],
         eqToggle.root,
-        this.row('w2'),
-        this.row('s'),
-        this.row('offset'),
-        this.row('t'),
-        ozChips,
-      ]),
+        '',
+        { id: 'cond', summary: () => this.summary(['w', 'w2', 's', 'offset', 't']) },
+      ),
     );
 
     // --- trapezoid / etch
@@ -121,9 +187,9 @@ export class ControlsPanel {
     );
     const refSeg = segmented<Params['widthRef']>(
       [
-        { value: 'base', label: 'Basis (breit)' },
-        { value: 'mid', label: 'Mitte' },
-        { value: 'narrow', label: 'Oberseite (schmal)' },
+        { value: 'base', label: 'Basis', title: 'W ist die Breite der breiten Seite (Basis)' },
+        { value: 'mid', label: 'Mitte', title: 'W ist die Breite auf halber Höhe' },
+        { value: 'narrow', label: 'Schmal', title: 'W ist die Breite der schmalen Seite' },
       ],
       () => s.params.widthRef,
       (v) => setP({ widthRef: v }),
@@ -131,8 +197,8 @@ export class ControlsPanel {
     );
     const orientSeg = segmented<'down' | 'up'>(
       [
-        { value: 'down', label: 'Breite Seite unten' },
-        { value: 'up', label: 'Breite Seite oben' },
+        { value: 'down', label: 'unten', title: 'Breite Seite unten, auf dem Substrat (üblich)' },
+        { value: 'up', label: 'oben', title: 'Breite Seite oben' },
       ],
       () => (s.params.invert ? 'up' : 'down'),
       (v) => setP({ invert: v === 'up' }),
@@ -140,8 +206,8 @@ export class ControlsPanel {
     );
     const traceOnSeg = segmented<'lower' | 'upper'>(
       [
-        { value: 'lower', label: 'Auf unterem Dielektr.', title: 'Leiter auf dem unteren Dielektrikum geätzt (Basis unten), seitlich vom oberen umgeben' },
-        { value: 'upper', label: 'Auf oberem Dielektr.', title: 'Leiter auf dem oberen Dielektrikum geätzt (Basis oben), seitlich vom unteren umgeben' },
+        { value: 'lower', label: 'unten', title: 'Leiter auf dem unteren Dielektrikum geätzt (Basis unten), seitlich vom oberen umgeben' },
+        { value: 'upper', label: 'oben', title: 'Leiter auf dem oberen Dielektrikum geätzt (Basis oben), seitlich vom unteren umgeben' },
       ],
       () => s.params.traceOn,
       (v) => setP({ traceOn: v }),
@@ -149,15 +215,16 @@ export class ControlsPanel {
     );
     const coreSeg = segmented<'core' | 'pp'>(
       [
-        { value: 'core', label: 'Kern dazwischen', title: 'Beide Leiter sind auf den Kern zwischen ihnen geätzt (Basis zum Kern)' },
-        { value: 'pp', label: 'Prepreg dazwischen', title: 'Die Leiter liegen auf den äußeren Kernen, Prepreg füllt den Raum zwischen ihnen' },
+        { value: 'core', label: 'Kern', title: 'Beide Leiter sind auf den Kern zwischen ihnen geätzt (Basis zum Kern)' },
+        { value: 'pp', label: 'Prepreg', title: 'Die Leiter liegen auf den äußeren Kernen, Prepreg füllt den Raum zwischen ihnen' },
       ],
       () => (s.params.coreBetween ? 'core' : 'pp'),
       (v) => setP({ coreBetween: v === 'core' }),
       'full small',
     );
     const etchInfo = el('div', { class: 'info-line' });
-    const orientWrap = el('div', { class: 'sub' }, [el('div', { class: 'sub-label' }, ['Ausrichtung']), orientSeg.root, traceOnSeg.root, coreSeg.root]);
+    const orientLabel = el('span', {});
+    const orientWrap = el('div', { class: 'subrow' }, [orientLabel, orientSeg.root, traceOnSeg.root, coreSeg.root]);
     this.syncers.push(() => {
       etchSeg.sync();
       refSeg.sync();
@@ -168,6 +235,7 @@ export class ControlsPanel {
       orientSeg.root.style.display = p.topology === 'microstrip' || p.topology === 'embedded' ? '' : 'none';
       traceOnSeg.root.style.display = p.topology === 'stripline' ? '' : 'none';
       coreSeg.root.style.display = p.topology === 'broadside' ? '' : 'none';
+      orientLabel.textContent = p.topology === 'broadside' ? 'Dazwischen' : 'Basis liegt';
       refWrap.style.display = p.etchMode === 'none' ? 'none' : '';
       const tw = trapWidths(p, p.w);
       const d = etchDelta(p);
@@ -180,32 +248,42 @@ export class ControlsPanel {
           : `<span>Basis <b>${fmtLen(tw.base, u)}</b></span> · <span>Schmal <b>${fmtLen(tw.narrow, u)}</b> ${UNIT_LABEL[u]}</span> · <span>θ <b>${fmt(ang, 3)}°</b></span> · <span>Δ <b>${fmtLen(d, u, 3)}</b></span>` +
             (clipped ? `<div class="warn">Ätzung größer als die Leiterbreite zulässt: schmale Seite auf 2 % der Basis begrenzt (Dreieck).</div>` : '');
     });
-    const refWrap = el('div', { class: 'sub' }, [el('div', { class: 'sub-label' }, ['W bezieht sich auf']), refSeg.root]);
+    const refWrap = el('div', { class: 'subrow' }, [el('span', {}, ['Bezug W']), refSeg.root]);
     this.root.append(
-      this.section('Trapezform & Ätzung', [etchSeg.root, this.row('etchDelta'), this.row('etchAngle'), this.row('etchFactor'), refWrap, orientWrap, etchInfo], undefined, 'adv'),
+      this.section('Trapezform & Ätzung', [etchSeg.root, this.row('etchDelta'), this.row('etchAngle'), this.row('etchFactor'), refWrap, orientWrap, etchInfo], undefined, 'adv', {
+        id: 'etch',
+        summary: () => {
+          const p = s.params;
+          if (p.etchMode === 'none') return 'Rechteck';
+          const how = p.etchMode === 'angle' ? `θ ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? `Ätzfaktor ${fmt(p.etchFactor, 3)}` : `Δ ${fmtLen(p.etchDelta, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}`;
+          return `${how} · W an ${{ base: 'Basis', mid: 'Mitte', narrow: 'schmaler Seite' }[p.widthRef]}`;
+        },
+      }),
     );
 
     // --- dielectric
-    const symToggle = toggle('Symmetrisch (Leiter mittig)', () => s.params.symmetric, (v) => setP({ symmetric: v, h2: s.params.h1 }));
+    const symToggle = toggle('Symmetrisch', () => s.params.symmetric, (v) => setP({ symmetric: v, h2: s.params.h1 }), 'Leiter mittig zwischen den Ebenen (H₁ = H₂)');
+    symToggle.root.classList.add('small', 'hide-folded');
     this.syncers.push(() => {
       symToggle.sync();
       symToggle.root.style.display = s.params.topology === 'stripline' ? '' : 'none';
     });
     this.root.append(
-      this.section('Dielektrikum', [
+      this.section(
+        'Dielektrikum',
+        [this.row('h1'), this.row('er1', MATERIALS), this.row('hs'), this.row('ers', MATERIALS), this.row('h2'), this.row('er2', MATERIALS)],
         symToggle.root,
-        this.row('h1'),
-        this.row('er1', MATERIALS),
-        this.row('hs'),
-        this.row('ers', MATERIALS),
-        this.row('h2'),
-        this.row('er2', MATERIALS),
-      ]),
+        '',
+        { id: 'diel', summary: () => this.summary(['h1', 'hs', 'h2', 'er1', 'ers', 'er2']) },
+      ),
     );
 
     // --- solder mask
     const maskToggle = toggle('', () => s.params.mask, (v) => setP({ mask: v }), 'Lötstopplack ein/aus');
-    const maskSec = this.section('Lötstopplack', [this.row('maskEr', MASK_MATERIALS), this.row('c1'), this.row('c2'), this.row('c3')], maskToggle.root, 'mask-card');
+    const maskSec = this.section('Lötstopplack', [this.row('maskEr', MASK_MATERIALS), this.row('c1'), this.row('c2'), this.row('c3')], maskToggle.root, 'mask-card', {
+      id: 'mask',
+      summary: () => (s.params.mask ? this.summary(['c1', 'c2', 'c3', 'maskEr']) : ''),
+    });
     this.syncers.push(() => {
       maskToggle.sync();
       maskSec.style.display = s.params.topology === 'microstrip' ? '' : 'none';
@@ -215,8 +293,7 @@ export class ControlsPanel {
 
     // --- simple mode: what the hidden expert settings currently assume
     const assume = el('div', { class: 'assume-list' });
-    const toExpert = el('button', { type: 'button', class: 'btn ghost small', onclick: () => s.setUI({ level: 'expert' }) }, ['Im Expertenmodus anpassen']);
-    this.root.append(this.section('Weitere Annahmen', [assume, toExpert], undefined, 'simple-only assume'));
+    const toExpert = el('button', { type: 'button', class: 'link-btn hide-folded', title: 'Im Expertenmodus anpassen', onclick: () => s.setUI({ level: 'expert' }) }, ['Anpassen →']);
     this.syncers.push(() => {
       const p = s.params;
       const u = s.ui.unit;
@@ -237,6 +314,12 @@ export class ControlsPanel {
       if (p.topology === 'broadside' && !p.coreBetween) items.push(['Aufbau', 'Prepreg zwischen den Leitern']);
       assume.replaceChildren(...items.map(([k, v]) => el('div', { class: 'assume-item' }, [el('span', {}, [k]), el('b', {}, [v])])));
     });
+    this.root.append(
+      this.section('Weitere Annahmen', [assume], toExpert, 'simple-only assume', {
+        id: 'assume',
+        summary: () => [...assume.querySelectorAll('b')].map((b) => b.textContent).join(' · '),
+      }),
+    );
   }
 
   private row(key: NumKey, presets?: { name: string; er: number; note?: string }[]): HTMLElement {
@@ -382,6 +465,7 @@ export class ControlsPanel {
     const u = this.store.ui.unit;
     row.sym.textContent = def.symbol(p);
     row.lbl.textContent = def.label(p);
+    row.lbl.title = def.label(p);
     row.unit.textContent = def.kind === 'len' ? UNIT_LABEL[u] : def.kind === 'angle' ? '°' : '';
     // extend the slider range when the value leaves it
     let [a, b] = [def.min, def.max];

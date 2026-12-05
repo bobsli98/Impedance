@@ -19,7 +19,9 @@ npm test         # Genauigkeits- und Funktionstests
   Leitungsparameter. Was nur im Expertenmodus einstellbar ist (Ätzung, Lackdicken,
   ungleiche Breiten, …), gilt trotzdem und steht unter „Weitere Annahmen“.
   Der Modus **Experte** zeigt alles: Präzisionsstufen, Darstellungsoptionen,
-  Sweep, Toleranzanalyse und den Formelvergleich.
+  Sweep, Toleranzanalyse und den Formelvergleich. Die Parameterkarten lassen
+  sich per Klick auf den Titel einklappen und zeigen dann eine Zusammenfassung
+  ihrer Werte; Ätzung und Lötstopplack sind anfangs eingeklappt.
 - **Leitungstypen:** Microstrip, Embedded Microstrip, Stripline (symmetrisch und
   asymmetrisch, mit unterschiedlichen εr oben und unten) und Broadside-gekoppelte
   Stripline. Alle außer Broadside gibt es single-ended und differenziell

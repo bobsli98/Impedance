@@ -509,7 +509,7 @@ input.short {
 .prow .num input {
   border: 0;
   background: transparent;
-  width: 72px;
+  width: 64px;
   text-align: right;
   font-family: var(--font-num);
   font-size: 12.5px;
@@ -1462,5 +1462,171 @@ body.simple .mask-card .card-head {
   }
   .level-seg button {
     padding: 4px 9px;
+  }
+}
+
+/* ------------------------------------------------------------ compact, foldable parameter cards */
+.controls .card {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.controls .card-head {
+  margin-bottom: 4px;
+  min-height: 22px;
+  gap: 8px;
+}
+.fold-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.fold-btn h3 {
+  flex: none;
+}
+.fold-btn:hover h3,
+.fold-btn:focus-visible h3 {
+  color: var(--text);
+}
+.chev svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s;
+}
+.fold-btn:hover .chev svg {
+  stroke: var(--text);
+}
+.card.folded .chev svg {
+  transform: rotate(-90deg);
+}
+.fold-sum {
+  display: none;
+  margin: 3px 0 0 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-family: var(--font-num);
+  color: #aebccb;
+  cursor: pointer;
+}
+.card.folded .fold-sum:not(:empty) {
+  display: block;
+}
+.card.folded > :not(.card-head):not(.fold-sum) {
+  display: none !important;
+}
+.card.folded .card-head {
+  margin-bottom: 0;
+}
+body.simple .mask-card .chev,
+body.simple .mask-card .fold-sum {
+  display: none;
+}
+body.simple .mask-card .fold-btn {
+  pointer-events: none;
+}
+.subrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+.subrow > span {
+  flex: none;
+  width: 62px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.subrow .seg {
+  flex: 1;
+}
+.subrow .seg button {
+  padding: 4px 2px;
+}
+.topo-grid {
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.topo {
+  padding: 4px 2px 4px;
+  gap: 1px;
+  font-size: 10px;
+}
+.topo svg {
+  width: 42px;
+  height: 25px;
+}
+.prow {
+  padding: 4px 0 1px;
+}
+.prow .num {
+  height: 26px;
+}
+.prow .num input {
+  height: 24px;
+}
+.preset {
+  height: 26px;
+}
+.slider {
+  height: 16px;
+  margin-top: 2px;
+}
+.controls .chips {
+  margin: 0 0 2px;
+}
+.controls .info-line {
+  margin-top: 7px;
+  padding: 5px 8px;
+}
+.card-head .switch {
+  margin: 0;
+  flex: none;
+}
+.card-head .switch .switch-label {
+  font-size: 11.5px;
+}
+.card.folded .hide-folded {
+  display: none !important;
+}
+.head-seg {
+  flex: none;
+}
+.head-seg button {
+  padding: 3px 10px;
+}
+.link-btn {
+  flex: none;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font-size: 11.5px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+.controls .assume-list {
+  margin: 2px 0 0;
+  gap: 3px;
+}
+@media (max-width: 1380px) {
+  .view-toolbar .btn-text {
+    display: none;
   }
 }

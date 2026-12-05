@@ -85,8 +85,8 @@ export const NUM_DEFS: NumDef[] = [
       switch (p.topology) {
         case 'microstrip': return 'Substrathöhe';
         case 'embedded': return 'Dielektrikum unter Leiter';
-        case 'stripline': return p.symmetric ? 'Abstand zu jeder Ebene' : 'Abstand Leiter → untere Ebene';
-        case 'broadside': return 'Abstand Leiter 1 → untere Ebene';
+        case 'stripline': return p.symmetric ? 'Abstand zu jeder Ebene' : 'Leiter → untere Ebene';
+        case 'broadside': return 'Leiter 1 → untere Ebene';
       }
     },
     visible: () => true, sweepable: true, dim: 'h1',
@@ -94,17 +94,17 @@ export const NUM_DEFS: NumDef[] = [
   {
     key: 'er1', kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
     symbol: (p) => (p.topology === 'microstrip' ? 'εr' : 'εr₁'),
-    label: (p) => (p.topology === 'microstrip' ? 'Substrat' : 'Dielektrikum unten'),
+    label: (p) => (p.topology === 'microstrip' || p.topology === 'embedded' ? 'Substrat' : 'Unten'),
     visible: () => true, sweepable: true, dim: 'er1',
   },
   {
     key: 'hs', kind: 'len', min: 0.02, max: 3, log: true, hardMin: 0.001, hardMax: 50,
-    symbol: () => 'Hₛ', label: () => 'Abstand zwischen den Leitern',
+    symbol: () => 'Hₛ', label: () => 'Zwischen den Leitern',
     visible: (p) => p.topology === 'broadside', sweepable: true, dim: 'hs',
   },
   {
     key: 'ers', kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
-    symbol: () => 'εrₛ', label: () => 'Zwischen den Leitern',
+    symbol: () => 'εrₛ', label: () => 'Zwischenlage',
     visible: (p) => p.topology === 'broadside', sweepable: true, dim: 'ers',
   },
   {
@@ -113,8 +113,8 @@ export const NUM_DEFS: NumDef[] = [
     label: (p) => {
       switch (p.topology) {
         case 'embedded': return 'Deckschicht über Leiter';
-        case 'stripline': return 'Abstand Leiter → obere Ebene';
-        default: return 'Abstand Leiter 2 → obere Ebene';
+        case 'stripline': return 'Leiter → obere Ebene';
+        default: return 'Leiter 2 → obere Ebene';
       }
     },
     visible: (p) => p.topology === 'embedded' || p.topology === 'broadside' || (p.topology === 'stripline' && !p.symmetric),
@@ -122,7 +122,7 @@ export const NUM_DEFS: NumDef[] = [
   },
   {
     key: 'er2', kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
-    symbol: () => 'εr₂', label: (p) => (p.topology === 'embedded' ? 'Deckschicht' : 'Dielektrikum oben'),
+    symbol: () => 'εr₂', label: (p) => (p.topology === 'embedded' ? 'Deckschicht' : 'Oben'),
     visible: (p) => p.topology !== 'microstrip', sweepable: true, dim: 'er2',
   },
   {

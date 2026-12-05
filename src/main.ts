@@ -156,7 +156,6 @@ cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value a
 const tLines = toggle('Feldlinien', () => store.ui.showLines, (v) => store.setUI({ showLines: v }));
 const tAnim = toggle('Animation', () => store.ui.animate, (v) => store.setUI({ animate: v }));
 const tCont = toggle('Äquipotential', () => store.ui.showContours, (v) => store.setUI({ showContours: v }));
-tCont.root.classList.add('adv');
 const tMesh = toggle('Netz', () => store.ui.showMesh, (v) => store.setUI({ showMesh: v }));
 const tDims = toggle('Maße', () => store.ui.showDims, (v) => store.setUI({ showDims: v }));
 const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), 'Logarithmische Farbskala');
@@ -168,19 +167,19 @@ view.onAutoFitChange = (on) => fitBtn.classList.toggle('on', on);
 const lensSel = el('select', { title: 'Vergrößerte Ansicht der Leiterflanke' }) as HTMLSelectElement;
 for (const [l, v] of [['automatisch', 'auto'], ['immer', 'on'], ['aus', 'off']]) lensSel.append(el('option', { value: v }, [l]));
 lensSel.addEventListener('change', () => store.setUI({ lens: lensSel.value as 'auto' | 'on' | 'off' }));
-const pngBtn = el('button', { type: 'button', class: 'btn icon-only adv', title: 'Als PNG speichern', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image')]);
 const viewTitle = el('div', { class: 'view-title' });
 const dispPanel = el('div', { class: 'menu disp hidden' }, [
   el('div', { class: 'disp-row' }, [el('span', {}, ['Farbskala']), cmapSel]),
   el('div', { class: 'disp-row' }, [el('span', {}, ['Feldliniendichte']), densSel]),
   el('div', { class: 'disp-row' }, [el('span', {}, ['Detail-Lupe']), lensSel]),
+  tCont.root,
   tLog.root,
   tAnim.root,
   tMesh.root,
   tDims.root,
 ]);
 dispPanel.addEventListener('click', (e) => e.stopPropagation());
-const dispBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Darstellungsoptionen' }, [icon('sliders'), 'Darstellung']);
+const dispBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Darstellungsoptionen' }, [icon('sliders'), el('span', { class: 'btn-text' }, ['Darstellung'])]);
 dispBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   dispPanel.classList.toggle('hidden');
@@ -189,11 +188,10 @@ document.addEventListener('click', () => dispPanel.classList.add('hidden'));
 const viewToolbar = el('div', { class: 'view-toolbar' }, [
   viewSeg.root,
   modeSel,
-  el('div', { class: 'tb-group' }, [tLines.root, tCont.root]),
+  el('div', { class: 'tb-group' }, [tLines.root]),
   el('div', { class: 'tb-spacer' }),
   el('div', { class: 'menu-wrap adv' }, [dispBtn, dispPanel]),
   fitBtn,
-  pngBtn,
 ]);
 view.root.append(viewTitle);
 
@@ -205,7 +203,8 @@ const setBottomHeight = (h: number) => {
   bottom.root.classList.toggle('collapsed', clamped <= 46);
   localStorage.setItem('impedance-bottom-h', String(clamped));
 };
-setBottomHeight(Number(localStorage.getItem('impedance-bottom-h')) || 330);
+// default: about a third of the window, so the cross-section keeps the larger share
+setBottomHeight(Number(localStorage.getItem('impedance-bottom-h')) || Math.round(Math.min(330, Math.max(230, window.innerHeight * 0.3))));
 splitter.addEventListener('pointerdown', (e) => {
   splitter.setPointerCapture(e.pointerId);
   const y0 = e.clientY, h0 = bottom.root.getBoundingClientRect().height;
