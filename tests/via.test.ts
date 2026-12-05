@@ -10,6 +10,7 @@ import { DEFAULT_VIA } from '../src/via/defaults';
 import type { ModeLine, ViaParams } from '../src/via/types';
 import {
   presetStackup, layerZ, sanitizeStackup, insertLayerBelow, removeLayer, traceEnvironment, STACK_PRESETS, type Stackup,
+  defaultRoles, sanitizeQuick, quickStackup, quickDielH, quickMinH, DEFAULT_QUICK,
 } from '../src/suite/stackup';
 import { traceFromLayer } from '../src/suite/traceLink';
 
@@ -287,5 +288,47 @@ describe('shared stackup', () => {
     // no plane at all
     const none: Stackup = { ...s, cu: s.cu.map((c) => ({ ...c, role: 'signal' as const })) };
     expect('error' in traceFromLayer(none, 1, cur)).toBe(true);
+  });
+});
+
+describe('quick board', () => {
+  test('default roles: signals outside, planes and signals alternating, mirrored', () => {
+    expect(defaultRoles(2).join()).toBe('signal,signal');
+    expect(defaultRoles(4).join()).toBe('signal,plane,plane,signal');
+    expect(defaultRoles(6).join()).toBe('signal,plane,signal,signal,plane,signal');
+    expect(defaultRoles(8)).toEqual(presetStackup('8l').cu.map((c) => c.role));
+  });
+
+  test('builds an evenly spaced board of the given thickness', () => {
+    const q = sanitizeQuick({ ...DEFAULT_QUICK, n: 6, H: 1.2, er: 3.7, roles: defaultRoles(6) });
+    const s = quickStackup(q);
+    expect(s.cu.length).toBe(6);
+    expect(s.diel.length).toBe(5);
+    expect(layerZ(s).H).toBeCloseTo(1.2, 12);
+    for (const d of s.diel) {
+      expect(d.h).toBeCloseTo(quickDielH(q), 12);
+      expect(d.er).toBe(3.7);
+    }
+    expect(sanitizeStackup(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+
+  test('sanitising keeps the dielectrics positive and the roles consistent', () => {
+    const q = sanitizeQuick({ n: 30, H: 0.01, er: 'x', roles: ['plane'] });
+    expect(q.n).toBe(24);
+    expect(q.H).toBeCloseTo(quickMinH(24, q.t), 12);
+    expect(quickDielH(q)).toBeGreaterThan(0);
+    expect(q.roles).toEqual(defaultRoles(24));
+    expect(q.er).toBe(DEFAULT_QUICK.er);
+  });
+
+  test('a via in a quick board solves and follows the board thickness', () => {
+    const thin = quickStackup(sanitizeQuick({ ...DEFAULT_QUICK, n: 4, H: 0.8, roles: defaultRoles(4) }));
+    const thick = quickStackup(sanitizeQuick({ ...DEFAULT_QUICK, n: 4, H: 2.4, roles: defaultRoles(4) }));
+    const p = (s: Stackup) => sanitizeVia({ ...DEFAULT_VIA, entry: 0, exit: 3 }, s);
+    const a = computeVia(thin, p(thin), [1, 2]);
+    const b = computeVia(thick, p(thick), [1, 2]);
+    expect(b.L).toBeGreaterThan(2 * a.L);
+    expect(b.delay).toBeGreaterThan(2 * a.delay);
+    expect(a.stubLen).toBeLessThan(0.05);
   });
 });

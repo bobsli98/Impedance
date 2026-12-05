@@ -36,6 +36,8 @@ interface Row {
   unit: HTMLElement;
   slider: HTMLInputElement;
   range: [number, number];
+  /** the text syncRow() last put into the field */
+  shown?: string;
 }
 
 export class ControlsPanel {
@@ -413,6 +415,8 @@ export class ControlsPanel {
   }
 
   private commitInput(row: Row): void {
+    // leaving an untouched field must not write back its rounded display value
+    if (row.input.value === row.shown) return;
     const txt = row.input.value.trim().replace(',', '.');
     if (!txt) return this.syncRow(row, true);
     let v: number;
@@ -468,6 +472,7 @@ export class ControlsPanel {
     row.range = [a, b];
     if (force || document.activeElement !== row.input) {
       row.input.value = def.kind === 'len' ? fmt(toUnit(v, u), 4) : fmt(v, 4);
+      row.shown = row.input.value;
     }
     if (!this.store.interacting || document.activeElement !== row.slider) row.slider.value = String(Math.round(this.toSlider(row, v)));
     const pct = this.toSlider(row, v) / 10;

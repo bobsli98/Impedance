@@ -1,8 +1,12 @@
-// State of the via page: via parameters + the shared stackup (both undoable,
-// both in the share link) and the UI settings.
+// State of the via page: via parameters and the board (both undoable, both in
+// the share link) and the UI settings. The board is either a quick one (layer
+// count, thickness, εr; kept with the via) or the suite's shared stackup.
 
 import type { LengthUnit } from '../app/units';
-import { loadStackup, saveStackup, sanitizeStackup, signalLayers, type Stackup } from '../suite/stackup';
+import {
+  loadStackup, saveStackup, sanitizeStackup, signalLayers, sanitizeQuick, quickStackup, DEFAULT_QUICK,
+  type Stackup, type QuickStack,
+} from '../suite/stackup';
 import { DEFAULT_VIA } from './defaults';
 import type { ViaParams } from './types';
 
@@ -133,21 +137,40 @@ export function sanitizeVia(raw: Partial<ViaParams>, s: Stackup): ViaParams {
 
 type Listener = (what: { params: boolean; ui: boolean }) => void;
 
+export type StackMode = 'quick' | 'shared';
+
 interface Snapshot {
   p: ViaParams;
+  m: StackMode;
+  q: QuickStack;
   s: Stackup;
 }
 
+const BOARD_KEY = 'via-board';
+
 export class ViaStore {
   params: ViaParams;
-  stack: Stackup;
+  /** where the board comes from */
+  stackMode: StackMode = 'quick';
+  quick: QuickStack = sanitizeQuick(DEFAULT_QUICK);
+  /** the suite's shared stackup (saved for all tools when changed here) */
+  shared: Stackup;
   ui: ViaUI;
+  private quickCache: { key: string; stack: Stackup } | null = null;
   private listeners: Listener[] = [];
   private history: string[] = [];
   private future: string[] = [];
   private lastPush = 0;
   private dragging = false;
   private dragPushed = false;
+
+  /** the board the via is computed in */
+  get stack(): Stackup {
+    if (this.stackMode === 'shared') return this.shared;
+    const key = JSON.stringify(this.quick);
+    if (this.quickCache?.key !== key) this.quickCache = { key, stack: quickStackup(this.quick) };
+    return this.quickCache.stack;
+  }
 
   get interacting(): boolean {
     return this.dragging;
@@ -164,7 +187,7 @@ export class ViaStore {
   }
 
   constructor() {
-    this.stack = loadStackup();
+    this.shared = loadStackup();
     this.params = sanitizeVia(DEFAULT_VIA, this.stack);
     this.ui = { ...DEFAULT_VIA_UI };
     this.load();
@@ -180,7 +203,7 @@ export class ViaStore {
   }
 
   private snap(): string {
-    return JSON.stringify({ p: this.params, s: this.stack } as Snapshot);
+    return JSON.stringify({ p: this.params, m: this.stackMode, q: this.quick, s: this.shared } as Snapshot);
   }
 
   private pushHistory(before: string): void {
@@ -203,16 +226,40 @@ export class ViaStore {
     this.emit(true, false);
   }
 
+  /** Use (and change) the shared stackup. */
   setStack(stack: Stackup, patch: Partial<ViaParams> = {}): void {
+    this.changeBoard(() => {
+      this.shared = sanitizeStackup(stack);
+      this.stackMode = 'shared';
+      saveStackup(this.shared);
+    }, patch);
+  }
+
+  /** Change the quick board; `use` also switches to it. */
+  setQuick(patch: Partial<QuickStack>, viaPatch: Partial<ViaParams> = {}, use = false): void {
+    this.changeBoard(() => {
+      this.quick = sanitizeQuick({ ...this.quick, ...patch });
+      if (use) this.stackMode = 'quick';
+    }, viaPatch);
+  }
+
+  setStackMode(m: StackMode): void {
+    if (m === this.stackMode) return;
+    this.changeBoard(() => {
+      if (m === 'shared') this.shared = loadStackup();
+      this.stackMode = m;
+    });
+  }
+
+  private changeBoard(apply: () => void, patch: Partial<ViaParams> = {}): void {
     const before = this.snap();
-    const s = sanitizeStackup(stack);
-    const next = sanitizeVia({ ...this.params, ...patch }, s);
-    if (JSON.stringify(s) === JSON.stringify(this.stack) && JSON.stringify(next) === JSON.stringify(this.params)) return;
-    this.lastPush = 0;
-    this.pushHistory(before);
-    this.stack = s;
+    apply();
+    const next = sanitizeVia({ ...this.params, ...patch }, this.stack);
+    if (this.snap() === before && JSON.stringify(next) === JSON.stringify(this.params)) return;
     this.params = next;
-    saveStackup(s);
+    // a board change is its own undo step, except while dragging a slider
+    if (!this.dragging) this.lastPush = 0;
+    this.pushHistory(before);
     this.emit(true, false);
   }
 
@@ -223,9 +270,23 @@ export class ViaStore {
 
   private restore(json: string): void {
     const o = JSON.parse(json) as Snapshot;
-    this.stack = sanitizeStackup(o.s);
+    const sharedChanged = JSON.stringify(o.s) !== JSON.stringify(this.shared);
+    this.stackMode = o.m === 'shared' ? 'shared' : 'quick';
+    this.quick = sanitizeQuick(o.q);
+    this.shared = sanitizeStackup(o.s);
     this.params = sanitizeVia(o.p, this.stack);
-    saveStackup(this.stack);
+    if (sharedChanged) saveStackup(this.shared);
+  }
+
+  /** what goes into the link: the quick board, or the stackup in use */
+  private linkState(): object {
+    return {
+      v: 2,
+      u: this.ui.unit,
+      p: this.params,
+      m: this.stackMode,
+      ...(this.stackMode === 'quick' ? { q: this.quick } : { s: this.shared }),
+    };
   }
 
   undo(): void {
@@ -246,7 +307,7 @@ export class ViaStore {
 
   shareURL(): string {
     const u = new URL(location.href);
-    u.hash = 'v=' + encode({ v: 1, u: this.ui.unit, p: this.params, s: this.stack });
+    u.hash = 'v=' + encode(this.linkState());
     return u.toString();
   }
 
@@ -255,9 +316,10 @@ export class ViaStore {
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
       try {
-        history.replaceState(null, '', '#v=' + encode({ v: 1, u: this.ui.unit, p: this.params, s: this.stack }));
+        history.replaceState(null, '', '#v=' + encode(this.linkState()));
         localStorage.setItem('via-ui', JSON.stringify(this.ui));
         localStorage.setItem('via-params', JSON.stringify(this.params));
+        localStorage.setItem(BOARD_KEY, JSON.stringify({ m: this.stackMode, q: this.quick }));
       } catch {
         /* ignore */
       }
@@ -276,6 +338,11 @@ export class ViaStore {
       }
       const ps = localStorage.getItem('via-params');
       if (ps) raw = { ...DEFAULT_VIA, ...JSON.parse(ps) };
+      const b = JSON.parse(localStorage.getItem(BOARD_KEY) ?? 'null');
+      if (b) {
+        this.stackMode = b.m === 'shared' ? 'shared' : 'quick';
+        this.quick = sanitizeQuick(b.q);
+      }
     } catch {
       /* ignore */
     }
@@ -283,7 +350,15 @@ export class ViaStore {
     if (m) {
       const st = decode(m[1]);
       if (st) {
-        if (st.s) this.stack = sanitizeStackup(st.s);
+        // a link with a stackup brings it along (shown, not saved until changed)
+        if (st.q) {
+          this.quick = sanitizeQuick(st.q);
+          this.stackMode = 'quick';
+        }
+        if (st.s) {
+          this.shared = sanitizeStackup(st.s);
+          this.stackMode = 'shared';
+        }
         if (st.p) raw = { ...DEFAULT_VIA, ...st.p };
         if (st.u && ['mm', 'um', 'mil'].includes(st.u)) this.ui.unit = st.u;
       }
@@ -293,8 +368,9 @@ export class ViaStore {
 
   importJSON(text: string): void {
     const o = JSON.parse(text);
-    const s = o.stackup ? sanitizeStackup(o.stackup) : this.stack;
-    this.setStack(s, { ...DEFAULT_VIA, ...(o.params ?? {}) });
+    const params = { ...DEFAULT_VIA, ...(o.params ?? {}) };
+    if (o.board?.mode === 'quick' && o.board.quick) this.setQuick(sanitizeQuick(o.board.quick), params, true);
+    else this.setStack(o.stackup ? sanitizeStackup(o.stackup) : this.stack, params);
   }
 }
 
@@ -302,7 +378,7 @@ function encode(o: unknown): string {
   return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function decode(s: string): { p?: Partial<ViaParams>; s?: unknown; u?: LengthUnit } | null {
+function decode(s: string): { p?: Partial<ViaParams>; s?: unknown; q?: unknown; u?: LengthUnit } | null {
   try {
     const json = decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
     const o = JSON.parse(json);

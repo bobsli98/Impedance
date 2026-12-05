@@ -264,3 +264,65 @@ export function traceEnvironment(s: Stackup, layer: number): TraceEnvironment {
     outer: layer === 0 || layer === n - 1,
   };
 }
+
+// ---------------------------------------------------------------- quick board
+/**
+ * A board described by a handful of numbers, for a quick calculation without
+ * the full stackup: n copper layers evenly spaced in one dielectric.
+ */
+export interface QuickStack {
+  /** number of copper layers */
+  n: number;
+  /** board thickness */
+  H: number;
+  er: number;
+  tand: number;
+  /** copper thickness of every layer */
+  t: number;
+  /** role of each copper layer (length n) */
+  roles: CopperRole[];
+}
+
+/** Outer layers carry signals; inside, planes and signals alternate, mirrored about the middle. */
+export function defaultRoles(n: number): CopperRole[] {
+  const r: CopperRole[] = [];
+  for (let i = 0; i < n; i++) {
+    const k = Math.min(i, n - 1 - i);
+    r.push(k % 2 === 1 ? 'plane' : 'signal');
+  }
+  return r;
+}
+
+export const DEFAULT_QUICK: QuickStack = { n: 8, H: 1.6, er: 4.2, tand: 0.02, t: 0.035, roles: defaultRoles(8) };
+
+export const QUICK_MIN_DIEL = 0.02;
+
+/** Smallest board thickness that leaves every dielectric at least QUICK_MIN_DIEL thick. */
+export function quickMinH(n: number, t: number): number {
+  return n * t + (n - 1) * QUICK_MIN_DIEL;
+}
+
+export function sanitizeQuick(raw: unknown): QuickStack {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<QuickStack>;
+  const n = Math.round(num(r.n, 2, 24, DEFAULT_QUICK.n));
+  const t = num(r.t, 0.005, 0.2, DEFAULT_QUICK.t);
+  const H = num(r.H, quickMinH(n, t), 10, Math.max(DEFAULT_QUICK.H, quickMinH(n, t)));
+  const roles = Array.isArray(r.roles) && r.roles.length === n ? r.roles.map((x) => (x === 'plane' ? 'plane' : 'signal') as CopperRole) : defaultRoles(n);
+  return { n, H, er: num(r.er, 1, 20, DEFAULT_QUICK.er), tand: num(r.tand, 0, 0.2, DEFAULT_QUICK.tand), t, roles };
+}
+
+/** Thickness of each dielectric of a quick board. */
+export function quickDielH(q: QuickStack): number {
+  return (q.H - q.n * q.t) / (q.n - 1);
+}
+
+export function quickStackup(q: QuickStack): Stackup {
+  const h = quickDielH(q);
+  return {
+    preset: 'quick',
+    cu: q.roles.map((role, i) => cu('L' + (i + 1), role, q.t)),
+    // alternate prepreg and core from the outside in (only names the layers;
+    // all have the same material)
+    diel: Array.from({ length: q.n - 1 }, (_, i) => ({ type: (Math.min(i, q.n - 2 - i) % 2 === 0 ? 'prepreg' : 'core') as DielType, h, er: q.er, tand: q.tand })),
+  };
+}

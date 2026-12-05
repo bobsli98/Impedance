@@ -29,6 +29,8 @@ export class NumRow {
   private slider: HTMLInputElement;
   private unit: HTMLElement;
   private range: [number, number];
+  /** the text sync() last put into the field */
+  private shownText = '';
 
   constructor(
     readonly spec: NumSpec,
@@ -105,6 +107,8 @@ export class NumRow {
 
   private commit(): void {
     const s = this.spec;
+    // leaving an untouched field must not write back its rounded display value
+    if (this.input.value === this.shownText) return;
     const txt = this.input.value.trim().replace(',', '.');
     if (!txt) return this.sync(true);
     let v: number;
@@ -149,7 +153,10 @@ export class NumRow {
     if (v > b) b = v * 1.5;
     if (v < a) a = s.log ? v / 1.5 : v;
     this.range = [a, b];
-    if (force || document.activeElement !== this.input) this.input.value = s.kind === 'len' ? fmt(toUnit(v, u), 4) : s.kind === 'int' ? String(v) : fmt(v, 4);
+    if (force || document.activeElement !== this.input) {
+      this.input.value = s.kind === 'len' ? fmt(toUnit(v, u), 4) : s.kind === 'int' ? String(v) : fmt(v, 4);
+      this.shownText = this.input.value;
+    }
     if (document.activeElement !== this.slider) this.slider.value = String(Math.round(this.toSlider(v)));
     this.slider.style.setProperty('--pct', `${Math.max(0, Math.min(100, this.toSlider(v) / 10))}%`);
     const shown = (s.visible ? s.visible() : true) && (this.ctx.expert() || !s.advanced);

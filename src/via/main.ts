@@ -9,7 +9,7 @@ import { ViaResults } from './ui/results';
 import { ViaBottom } from './ui/bottom';
 import { openStackupEditor } from '../suite/stackupEditor';
 import { suiteNav } from '../suite/nav';
-import { presetStackup, DEFAULT_STACK_ID } from '../suite/stackup';
+import { DEFAULT_QUICK, layerZ } from '../suite/stackup';
 import { DEFAULT_VIA } from './defaults';
 import { sParams, dB } from './line';
 import { el, icon, segmented, toggle, toast, download } from '../ui/dom';
@@ -95,7 +95,7 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', {
     type: 'button',
     onclick: () => {
-      store.setStack(presetStackup(DEFAULT_STACK_ID), { ...DEFAULT_VIA });
+      store.setQuick({ ...DEFAULT_QUICK }, { ...DEFAULT_VIA }, true);
       toast('Auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
     },
   }, [icon('reset'), 'Zurücksetzen']),
@@ -262,6 +262,12 @@ function share(): void {
 function summaryText(): string {
   const p = store.params, s = store.stack, r = lastResult;
   const lines = [`Impedance Studio – Via ${s.cu[p.entry].name} → ${s.cu[p.exit].name} (${p.diff ? 'differenziell' : 'single-ended'})`];
+  const H = fmt(layerZ(s).H, 4);
+  lines.push(
+    store.stackMode === 'quick'
+      ? `Leiterplatte ${s.cu.length} Lagen, ${H} mm, εr ${fmt(store.quick.er, 3)} (gleichmäßig)`
+      : `Lagenaufbau ${s.cu.length} Lagen, ${H} mm`,
+  );
   lines.push(`Bohrung ${p.drill} mm, Pad ${p.pad} mm, Antipad ${p.antipad} mm${p.diff ? `, Pitch ${p.pitch} mm` : ''}, ${p.gnd} Masse-Vias im Abstand ${p.gndDist} mm`);
   if (r) {
     const zref = r.diff ? p.zRefDiff : p.zRef;
@@ -284,6 +290,7 @@ function exportJSON(): void {
     version: 1,
     units: 'mm, GHz, s, H, F',
     params: store.params,
+    board: { mode: store.stackMode, quick: store.stackMode === 'quick' ? store.quick : undefined },
     stackup: store.stack,
     result: r ? { ...r, field: undefined } : null,
   };

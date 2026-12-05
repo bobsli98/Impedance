@@ -1,6 +1,6 @@
-import type { ViaStore } from '../store';
+import type { ViaStore, StackMode } from '../store';
 import type { ViaParams, ViaKind } from '../types';
-import { STACK_PRESETS, presetStackup, layerZ, signalLayers } from '../../suite/stackup';
+import { STACK_PRESETS, presetStackup, layerZ, signalLayers, defaultRoles, quickMinH, quickDielH } from '../../suite/stackup';
 import { canBackdrill, viaSpan } from '../geometry';
 import { fmtLen, UNIT_LABEL, fmt } from '../../app/units';
 import { el, segmented, toggle } from '../../ui/dom';
@@ -150,6 +150,7 @@ export class ViaControls {
         summary: () => `${P().diff ? 'Paar' : 'Single'} · ${{ through: 'durchgehend', blind: 'Blind/Buried', micro: 'Microvia' }[P().kind]}`,
       }),
     );
+    this.root.append(this.boardCard());
 
     // ---------------------------------------------------------------- signal path
     const sigIn = () => {
@@ -268,29 +269,6 @@ export class ViaControls {
       ),
     );
 
-    // ---------------------------------------------------------------- stackup
-    const presetSel = el('select', { class: 'stack-preset', title: 'Vorlage für den Lagenaufbau' }) as HTMLSelectElement;
-    presetSel.append(el('option', { value: 'custom' }, ['Eigener Aufbau']));
-    for (const pr of STACK_PRESETS) presetSel.append(el('option', { value: pr.id }, [pr.label]));
-    presetSel.addEventListener('change', () => {
-      if (presetSel.value === 'custom') return;
-      s.setStack(presetStackup(presetSel.value));
-    });
-    const stackInfo = el('div', { class: 'info-line' });
-    const editBtn = el('button', { type: 'button', class: 'btn small', onclick: () => this.onEditStack() }, ['Bearbeiten …']);
-    this.syncers.push(() => {
-      const stk = st();
-      presetSel.value = STACK_PRESETS.some((p) => p.id === stk.preset) ? stk.preset : 'custom';
-      const planes = stk.cu.filter((c) => c.role === 'plane').length;
-      stackInfo.innerHTML = `<span>${stk.cu.length} Lagen, davon ${planes} Ebenen</span> <b>${L(layerZ(stk).H)}</b>`;
-    });
-    this.root.append(
-      this.section('Lagenaufbau', [el('div', { class: 'subrow' }, [presetSel, editBtn]), stackInfo], undefined, 'stack-card', {
-        id: 'stack',
-        summary: () => `${st().cu.length} Lagen · ${L(layerZ(st()).H)}`,
-      }),
-    );
-
     // ---------------------------------------------------------------- port & frequency (expert)
     const num = (sym: string, label: string, kind: NumSpec['kind'], key: keyof ViaParams, min: number, max: number, extra: Partial<NumSpec> = {}) =>
       this.row({
@@ -314,6 +292,109 @@ export class ViaControls {
         { id: 'port', summary: () => `${fmt(P().diff ? P().zRefDiff : P().zRef, 3)} Ω · ${fmt(P().fEval, 3)} GHz · ${fmt(P().rise, 3)} ps` },
       ),
     );
+  }
+
+  /**
+   * The board: a quick one (layer count, thickness, εr, planes by click) that
+   * lives with the via, or the suite's shared stackup.
+   */
+  private boardCard(): HTMLElement {
+    const s = this.store;
+    const Q = () => s.quick;
+    const L = (mm: number) => `${fmtLen(mm, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}`;
+    const quick = () => s.stackMode === 'quick';
+    const modeSeg = segmented<StackMode>(
+      [
+        { value: 'quick', label: 'Schnell', title: 'Leiterplatte mit Lagenzahl, Dicke und εr – gleichmäßige Lagenabstände, nur für diese Rechnung' },
+        { value: 'shared', label: 'Lagenaufbau', title: 'Der gemeinsame, detaillierte Lagenaufbau der Suite (auch im Leiterbahn-Tool)' },
+      ],
+      () => s.stackMode,
+      (m) => s.setStackMode(m),
+      'full small',
+    );
+
+    // quick board
+    const qrow = (spec: Omit<NumSpec, 'visible'>) => this.row({ ...spec, visible: quick });
+    const roleChips = el('div', { class: 'chips role-chips' });
+    const roleRow = el('div', { class: 'subrow role-row' }, [el('span', {}, ['Ebenen']), roleChips]);
+    const quickInfo = el('div', { class: 'info-line' });
+    const toDetail = el('button', { type: 'button', class: 'link-btn adv', title: 'Diesen Aufbau im Editor verfeinern (wird damit zum gemeinsamen Lagenaufbau)', onclick: () => this.onEditStack() }, ['Detailliert bearbeiten →']);
+    const quickBody = el('div', { class: 'quick-body' }, [
+      qrow({ sym: 'n', label: 'Lagen', kind: 'int', min: 2, max: 16, hardMin: 2, hardMax: 24, get: () => Q().n, set: (v) => this.setLayers(v) }),
+      qrow({ sym: 'H', label: 'Leiterplattendicke', kind: 'len', min: 0.2, max: 4, log: true, hardMin: 0.05, hardMax: 10, get: () => Q().H, set: (v) => s.setQuick({ H: v }) }),
+      qrow({ sym: 'εr', label: 'Dielektrikum', kind: 'num', min: 2, max: 10, hardMin: 1, hardMax: 20, get: () => Q().er, set: (v) => s.setQuick({ er: v }) }),
+      qrow({ sym: 'tan δ', label: 'Verlustfaktor', kind: 'num', min: 0.001, max: 0.05, log: true, hardMin: 0, hardMax: 0.2, get: () => Q().tand, set: (v) => s.setQuick({ tand: v }), advanced: true }),
+      qrow({ sym: 'T', label: 'Kupferdicke', kind: 'len', min: 0.009, max: 0.105, log: true, hardMin: 0.005, hardMax: 0.2, get: () => Q().t, set: (v) => s.setQuick({ t: v }), advanced: true }),
+      roleRow,
+      el('div', { class: 'subrow quick-info' }, [quickInfo, toDetail]),
+    ]);
+    let chipSig = '';
+    this.syncers.push(() => {
+      const q = Q();
+      const sig = q.roles.join(',');
+      if (sig !== chipSig) {
+        chipSig = sig;
+        roleChips.replaceChildren(
+          ...q.roles.map((r, i) => {
+            const b = el('button', {
+              type: 'button',
+              class: 'chip role ' + r,
+              title: `L${i + 1}: ${r === 'plane' ? 'Ebene' : 'Signallage'} – klicken für ${r === 'plane' ? 'Signallage' : 'Ebene'}`,
+              onclick: () => {
+                const roles = Q().roles.slice();
+                roles[i] = roles[i] === 'plane' ? 'signal' : 'plane';
+                s.setQuick({ roles });
+              },
+            }, [String(i + 1)]);
+            return b;
+          }),
+        );
+      }
+      const planes = q.roles.filter((r) => r === 'plane').length;
+      quickInfo.innerHTML = `<span>${planes} Ebenen · Abstand je</span> <b>${L(quickDielH(q))}</b>`;
+    });
+
+    // shared stackup
+    const presetSel = el('select', { class: 'stack-preset', title: 'Vorlage für den Lagenaufbau' }) as HTMLSelectElement;
+    presetSel.append(el('option', { value: 'custom' }, ['Eigener Aufbau']));
+    for (const pr of STACK_PRESETS) presetSel.append(el('option', { value: pr.id }, [pr.label]));
+    presetSel.addEventListener('change', () => {
+      if (presetSel.value === 'custom') return;
+      s.setStack(presetStackup(presetSel.value));
+    });
+    const stackInfo = el('div', { class: 'info-line' });
+    const editBtn = el('button', { type: 'button', class: 'btn small', onclick: () => this.onEditStack() }, ['Bearbeiten …']);
+    const sharedBody = el('div', { class: 'shared-body' }, [
+      el('div', { class: 'subrow' }, [presetSel, editBtn]),
+      stackInfo,
+      el('div', { class: 'hint-line' }, ['Gilt auch im Leiterbahn-Tool (Lage übernehmen).']),
+    ]);
+    this.syncers.push(() => {
+      modeSeg.sync();
+      quickBody.style.display = quick() ? '' : 'none';
+      sharedBody.style.display = quick() ? 'none' : '';
+      const stk = s.shared;
+      presetSel.value = STACK_PRESETS.some((p) => p.id === stk.preset) ? stk.preset : 'custom';
+      const planes = stk.cu.filter((c) => c.role === 'plane').length;
+      stackInfo.innerHTML = `<span>${stk.cu.length} Lagen, davon ${planes} Ebenen</span> <b>${L(layerZ(stk).H)}</b>`;
+    });
+    return this.section('Leiterplatte', [modeSeg.root, quickBody, sharedBody], undefined, 'stack-card', {
+      id: 'stack',
+      summary: () => {
+        const st = s.stack;
+        const H = L(layerZ(st).H);
+        return quick() ? `${Q().n} Lagen · ${H} · εr ${fmt(Q().er, 3)}` : `Lagenaufbau · ${st.cu.length} Lagen · ${H}`;
+      },
+    });
+  }
+
+  /** a new layer count keeps the board thickness when it can and resets the planes */
+  private setLayers(n: number): void {
+    const s = this.store;
+    const q = s.quick;
+    n = Math.round(Math.min(24, Math.max(2, n)));
+    if (n === q.n) return;
+    s.setQuick({ n, roles: defaultRoles(n), H: Math.max(q.H, quickMinH(n, q.t)) });
   }
 
   /** switching the via kind brings sensible spans and sizes along */

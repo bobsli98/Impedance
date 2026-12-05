@@ -1,14 +1,15 @@
 # Impedance Studio
 
 Eine Suite von Impedanzrechnern für Leiterplatten im Browser, mit echten
-Feldlösern und Live-Darstellung der Felder. Zwei Werkzeuge teilen sich einen
-gemeinsamen Lagenaufbau; die Navigation oben wechselt zwischen ihnen.
+Feldlösern und Live-Darstellung der Felder. Die Navigation oben wechselt
+zwischen den Werkzeugen. Jedes funktioniert für sich allein; wer möchte, legt
+einen gemeinsamen Lagenaufbau an, den beide nutzen können.
 
 - **Leiterbahn** (`index.html`): 2D-Feldlöser (quasi-TEM, Finite Elemente) für
   den Querschnitt von Leiterbahnen und Paaren.
 - **Via** (`via.html`): Impedanz, L, C, Laufzeit, Z-Profil, S-Parameter und TDR
-  von Vias im vollständigen Lagenaufbau, mit Antipads, Masse-Vias, Stubs und
-  Rückbohrung.
+  von Vias, mit Antipads, Masse-Vias, Stubs und Rückbohrung – in einer schnell
+  beschriebenen Leiterplatte oder im vollständigen Lagenaufbau.
 
 ```bash
 npm install
@@ -106,6 +107,13 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
 
 ## Via-Tool
 
+- **Leiterplatte:** Im Modus **Schnell** (Standard) genügen Lagenzahl,
+  Leiterplattendicke und εr (als Experte auch tan δ und Kupferdicke); die Lagen
+  liegen gleichmäßig verteilt, ein Klick auf eine Lage schaltet zwischen Signal
+  und Ebene um. Dieser Aufbau gehört nur zur aktuellen Rechnung und steckt im
+  Teilen-Link. Im Modus **Lagenaufbau** rechnet das Tool mit dem gemeinsamen,
+  detaillierten Aufbau der Suite. „Detailliert bearbeiten“ übernimmt den
+  Schnell-Aufbau in den Editor.
 - **Via-Arten:** durchgehende Vias, Blind/Buried-Vias und Microvias (einzelne
   Bohrung über eine oder mehrere Lagen). Jeweils single-ended oder als
   differenzielles Paar mit gemeinsamem ovalem oder getrennten runden Antipads.
@@ -131,9 +139,11 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
 - **Einfach und Experte** wie im Leiterbahn-Tool; Undo/Redo, Teilen-Link mit
   Parametern und Lagenaufbau, JSON-Export und -Import.
 
-### Lagenaufbau
+### Gemeinsamer Lagenaufbau
 
-Der Lagenaufbau gilt für die ganze Suite und wird im Browser gespeichert. Es
+Der detaillierte Lagenaufbau ist optional. Er gilt für die ganze Suite und wird
+im Browser gespeichert; das Via-Tool nutzt ihn im Modus „Lagenaufbau“, das
+Leiterbahn-Tool übernimmt daraus auf Wunsch eine Lage. Es
 gibt Vorlagen (4, 6, 8 und 10 Lagen, HDI 1+6+1); im Editor lassen sich Lagen
 einfügen und entfernen, Kupferlagen als Signal oder Ebene markieren und für
 jedes Dielektrikum Typ (Core/Prepreg), Dicke, εr und tan δ einstellen. Zwischen
