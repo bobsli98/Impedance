@@ -1,5 +1,5 @@
 import { test, expect, beforeAll } from 'vitest';
-import { sanitize } from '../src/app/paramDefs';
+import { sanitize, isShown, NUM_DEFS } from '../src/app/paramDefs';
 import { DEFAULT_PARAMS } from '../src/app/defaults';
 import type { Params } from '../src/core/types';
 
@@ -61,4 +61,15 @@ test('a whole drag is one undo step', () => {
   expect(s.canRedo).toBe(true);
   s.redo();
   expect(s.params.w).toBeCloseTo(w0 + 0.05, 12);
+});
+
+test('simple mode is the default level and hides only expert parameters', () => {
+  expect(mod.sanitizeUI({}).level).toBe('simple');
+  expect(mod.sanitizeUI({ level: 'expert' }).level).toBe('expert');
+  expect(mod.sanitizeUI({ level: 'guru' as never }).level).toBe('simple');
+  const p: Params = { ...DEFAULT_PARAMS, topology: 'microstrip', diff: true, equalWidths: false, mask: true };
+  const simple = NUM_DEFS.filter((d) => isShown(d, p, false)).map((d) => d.key);
+  const expert = NUM_DEFS.filter((d) => isShown(d, p, true)).map((d) => d.key);
+  expect(simple).toEqual(['w', 's', 't', 'h1', 'er1']);
+  expect(expert).toEqual(expect.arrayContaining(['w2', 'etchDelta', 'maskEr', 'c1', 'c2', 'c3']));
 });

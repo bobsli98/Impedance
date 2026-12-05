@@ -239,7 +239,9 @@ export class CrossSectionView {
     const b = this.focusBox();
     const pad = { l: 70, r: 110, t: 50, b: 40 };
     const w = Math.max(50, this.cam.w - pad.l - pad.r), h = Math.max(50, this.cam.h - pad.t - pad.b);
-    const scale = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0));
+    // the side margins are flexible: a tall view trades them for a larger structure
+    const full = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0));
+    const scale = Math.max(full, Math.min(w / b.minW, h / (b.y1 - b.y0)));
     const cx = (b.x0 + b.x1) / 2 + (pad.r - pad.l) / 2 / scale;
     // open structure: put the ground plane near the bottom, extra room goes to the air above
     const cy =
@@ -263,7 +265,7 @@ export class CrossSectionView {
   }
 
   // ------------------------------------------------------------ geometry helpers
-  private focusBox(): { x0: number; x1: number; y0: number; y1: number } {
+  private focusBox(): { x0: number; x1: number; y0: number; y1: number; minW: number } {
     const st = this.st;
     let x0 = Infinity, x1 = -Infinity, yTop = 0;
     for (const tr of st.traces) {
@@ -278,7 +280,9 @@ export class CrossSectionView {
     const mx = st.topGround !== null ? Math.max(H * 0.8, span * 0.3, 0.05) : Math.max(H * 1.4, span * 0.35, 0.05);
     const plane = this.planeThickness();
     const top = st.topGround !== null ? st.topGround + plane : yTop + Math.max(H * 0.9, span * 0.25);
-    return { x0: x0 - mx, x1: x1 + mx, y0: -plane, y1: top };
+    // minimum side margin: open structures need room for the fringing field
+    const mxMin = st.topGround !== null ? Math.max(H * 0.45, span * 0.15, 0.03) : Math.max(H * 1.0, span * 0.3, 0.05);
+    return { x0: x0 - mx, x1: x1 + mx, y0: -plane, y1: top, minW: span + 2 * Math.min(mx, mxMin) };
   }
 
   private planeThickness(): number {

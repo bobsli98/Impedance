@@ -5,9 +5,12 @@ import { isDiff } from '../core/structure';
 import { C0 } from '../core/solve';
 import { PRECISION_LEVELS, type Store } from '../app/store';
 import type { BatchRunner, Stage } from '../app/solverClient';
-import { NUM_DEFS, DEF_BY_KEY, type NumKey } from '../app/paramDefs';
+import { NUM_DEFS, DEF_BY_KEY, isShown, type NumKey } from '../app/paramDefs';
 import { fmt, fmtLen, UNIT_LABEL } from '../app/units';
 import { el, icon, toast, toggle } from './dom';
+
+/** line parameters shown in simple mode */
+const SIMPLE_ITEMS = new Set(['εeff', 'Laufzeit', 'L′', 'C′', 'Z_odd', 'Z_cm', 'εeff odd', 'Laufzeit odd']);
 
 export class ResultsPanel {
   readonly root: HTMLElement;
@@ -49,17 +52,17 @@ export class ResultsPanel {
       el('div', { class: 'hero-top' }, [this.heroLabel, this.statusChip]),
       this.heroValue,
       this.heroSub,
-      el('div', { class: 'hero-actions' }, [this.preciseBtn, this.autoToggle.root]),
+      el('div', { class: 'hero-actions adv' }, [this.preciseBtn, this.autoToggle.root]),
     ]);
     this.targetBox = this.buildTarget();
     this.grid = el('div', { class: 'kv-grid' });
     this.formulas = el('div', { class: 'formulas' });
-    this.info = el('div', { class: 'solver-info' });
+    this.info = el('div', { class: 'solver-info adv' });
     this.root = el('div', { class: 'results' }, [
       this.hero,
       this.targetBox,
       el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Leitungsparameter'])]), this.grid]),
-      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Vergleich mit Formeln'])]), this.formulas]),
+      el('section', { class: 'card adv' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Vergleich mit Formeln'])]), this.formulas]),
       this.info,
     ]);
   }
@@ -181,7 +184,8 @@ export class ResultsPanel {
     tq.textContent = diff ? 'Z_diff' : 'Z₀';
     const tv = diff ? s.ui.targetDiff : s.ui.target;
     if (document.activeElement !== this.targetInput) this.targetInput.value = fmt(tv, 4);
-    const keys = NUM_DEFS.filter((d) => d.sweepable && d.visible(p) && d.kind === 'len' && d.key !== 'offset');
+    const expert = s.ui.level === 'expert';
+    const keys = NUM_DEFS.filter((d) => d.sweepable && isShown(d, p, expert) && d.kind === 'len' && d.key !== 'offset');
     const prev = this.targetKey.value;
     this.targetKey.innerHTML = '';
     for (const d of keys) this.targetKey.append(el('option', { value: d.key }, [`${d.symbol(p)} – ${d.label(p)}`]));
@@ -255,7 +259,8 @@ export class ResultsPanel {
       items.push(['λ/10 bei 1 GHz', `${fmt(lam / 10, 4, true)} mm`, 'Grenze für „elektrisch kurz“']);
     }
     this.grid.innerHTML = '';
-    for (const [k, v, t, c] of items) this.grid.append(el('div', { class: 'kv ' + (c ?? ''), title: t ?? '' }, [el('span', {}, [k]), el('b', {}, [v])]));
+    const shown = expert ? items : items.filter(([k]) => SIMPLE_ITEMS.has(k));
+    for (const [k, v, t, c] of shown) this.grid.append(el('div', { class: 'kv ' + (c ?? ''), title: t ?? '' }, [el('span', {}, [k]), el('b', {}, [v])]));
 
     // formula comparison
     const est = estimate(params);

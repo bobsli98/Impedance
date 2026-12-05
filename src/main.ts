@@ -1,5 +1,5 @@
 import './styles.css';
-import { Store, PRECISION_LEVELS, type ViewMode, type Colormap, type Precision } from './app/store';
+import { Store, PRECISION_LEVELS, type ViewMode, type Colormap, type Precision, type Level, type UIState } from './app/store';
 import { LiveSolver, BatchRunner, type Stage } from './app/solverClient';
 import { ControlsPanel } from './ui/controls';
 import { ResultsPanel } from './ui/results';
@@ -14,6 +14,9 @@ import type { ComputeResult } from './core/compute';
 
 const store = new Store();
 const targetBatch = new BatchRunner();
+const expert = () => store.ui.level === 'expert';
+// simple mode only offers |E| and geometry and always shows the odd mode
+if (!expert() && (store.ui.view === 'potential' || store.ui.view === 'energy')) store.ui.view = 'emag';
 
 const view = new CrossSectionView(store);
 const controls = new ControlsPanel(store);
@@ -37,7 +40,8 @@ const solver = new LiveSolver(
   },
   () => ({ drag: [1, 2], live: [2, 3], final: PRECISION_LEVELS[store.ui.precision] }),
   () => store.interacting,
-  () => store.ui.autoPrecise,
+  // simple mode has no precise button: it always refines automatically
+  () => store.ui.autoPrecise || !expert(),
 );
 results.onPrecise = () => solver.refine(store.params);
 solver.busyChanged = (busy, stage) => {
@@ -53,6 +57,25 @@ controls.onRelease = () => {
 view.onDragEnd = () => solver.request(store.params);
 
 // ------------------------------------------------------------------ header
+const levelSeg = segmented<Level>(
+  [
+    { value: 'simple', label: 'Einfach', title: 'Nur das Wesentliche: Leiter, Dielektrikum, Ergebnis' },
+    { value: 'expert', label: 'Experte', title: 'Alle Einstellungen: Ätzung, Lötstopplack-Dicken, Präzision, Sweeps, Toleranzanalyse, Formelvergleich' },
+  ],
+  () => store.ui.level,
+  (v) => setLevel(v),
+  'level-seg',
+);
+function setLevel(v: Level): void {
+  if (v === store.ui.level) return;
+  const patch: Partial<UIState> = { level: v };
+  if (v === 'simple') {
+    if (store.ui.view === 'potential' || store.ui.view === 'energy') patch.view = 'emag';
+    patch.mode = 0;
+  }
+  store.setUI(patch);
+  if (v === 'simple') solver.refine(store.params);
+}
 const unitSeg = segmented<LengthUnit>(
   [
     { value: 'mm', label: 'mm' },
@@ -102,12 +125,13 @@ const header = el('header', { class: 'app-header' }, [
   el('div', { class: 'brand' }, [
     el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 24h26" class="g"/><path d="M10 20l2-7h8l2 7z" class="c"/><path d="M4 9c4 0 4-4 8-4s4 4 8 4 4-4 8-4" class="w"/></svg>` }),
     el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['2D-Feldlöser für Leiterbahnen'])]),
+    levelSeg.root,
   ]),
   el('div', { class: 'header-tools' }, [
     undoBtn,
     redoBtn,
     el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
-    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
+    el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
     el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern kopieren', onclick: () => share() }, [icon('share'), 'Teilen']),
     el('div', { class: 'menu-wrap' }, [exportBtn, exportMenu]),
   ]),
@@ -118,8 +142,8 @@ const viewSeg = segmented<ViewMode>(
   [
     { value: 'geometry', label: 'Geometrie' },
     { value: 'emag', label: '|E|', title: 'Elektrische Feldstärke' },
-    { value: 'potential', label: 'Potential' },
-    { value: 'energy', label: 'Energie', title: 'Elektrische Energiedichte εr|E|²' },
+    { value: 'potential', label: 'Potential', cls: 'adv' },
+    { value: 'energy', label: 'Energie', title: 'Elektrische Energiedichte εr|E|²', cls: 'adv' },
   ],
   () => store.ui.view,
   (v) => store.setUI({ view: v }),
@@ -132,6 +156,7 @@ cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value a
 const tLines = toggle('Feldlinien', () => store.ui.showLines, (v) => store.setUI({ showLines: v }));
 const tAnim = toggle('Animation', () => store.ui.animate, (v) => store.setUI({ animate: v }));
 const tCont = toggle('Äquipotential', () => store.ui.showContours, (v) => store.setUI({ showContours: v }));
+tCont.root.classList.add('adv');
 const tMesh = toggle('Netz', () => store.ui.showMesh, (v) => store.setUI({ showMesh: v }));
 const tDims = toggle('Maße', () => store.ui.showDims, (v) => store.setUI({ showDims: v }));
 const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), 'Logarithmische Farbskala');
@@ -143,7 +168,7 @@ view.onAutoFitChange = (on) => fitBtn.classList.toggle('on', on);
 const lensSel = el('select', { title: 'Vergrößerte Ansicht der Leiterflanke' }) as HTMLSelectElement;
 for (const [l, v] of [['automatisch', 'auto'], ['immer', 'on'], ['aus', 'off']]) lensSel.append(el('option', { value: v }, [l]));
 lensSel.addEventListener('change', () => store.setUI({ lens: lensSel.value as 'auto' | 'on' | 'off' }));
-const pngBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Als PNG speichern', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image')]);
+const pngBtn = el('button', { type: 'button', class: 'btn icon-only adv', title: 'Als PNG speichern', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image')]);
 const viewTitle = el('div', { class: 'view-title' });
 const dispPanel = el('div', { class: 'menu disp hidden' }, [
   el('div', { class: 'disp-row' }, [el('span', {}, ['Farbskala']), cmapSel]),
@@ -166,14 +191,14 @@ const viewToolbar = el('div', { class: 'view-toolbar' }, [
   modeSel,
   el('div', { class: 'tb-group' }, [tLines.root, tCont.root]),
   el('div', { class: 'tb-spacer' }),
-  el('div', { class: 'menu-wrap' }, [dispBtn, dispPanel]),
+  el('div', { class: 'menu-wrap adv' }, [dispBtn, dispPanel]),
   fitBtn,
   pngBtn,
 ]);
 view.root.append(viewTitle);
 
 // ------------------------------------------------------------------ layout
-const splitter = el('div', { class: 'splitter', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
+const splitter = el('div', { class: 'splitter adv', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
 const setBottomHeight = (h: number) => {
   const clamped = Math.max(44, Math.min(window.innerHeight * 0.7, h));
   bottom.root.style.height = clamped + 'px';
@@ -200,6 +225,7 @@ splitter.addEventListener('dblclick', () => {
     setBottomHeight(44);
   } else setBottomHeight(lastOpenH);
 });
+bottom.root.classList.add('adv');
 const center = el('main', { class: 'center' }, [
   el('div', { class: 'view-card' }, [viewToolbar, view.root]),
   splitter,
@@ -216,6 +242,8 @@ function syncToolbar(): void {
   const ui = store.ui;
   undoBtn.disabled = !store.canUndo;
   redoBtn.disabled = !store.canRedo;
+  document.body.classList.toggle('simple', !expert());
+  levelSeg.sync();
   viewSeg.sync();
   unitSeg.sync();
   precSeg.sync();
@@ -226,7 +254,7 @@ function syncToolbar(): void {
   const fieldView = ui.view !== 'geometry';
   viewToolbar.classList.toggle('geometry', !fieldView);
   const diff = isDiff(store.params);
-  modeSel.style.display = diff && fieldView ? '' : 'none';
+  modeSel.style.display = diff && fieldView && expert() ? '' : 'none';
   const names = ['Differenziell (odd)', 'Gleichtakt (even)', 'Nur Leiter 1'];
   if (modeSel.options.length !== names.length) {
     modeSel.innerHTML = '';

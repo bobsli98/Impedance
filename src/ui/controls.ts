@@ -1,6 +1,6 @@
 import type { Params, Topology } from '../core/types';
 import type { Store } from '../app/store';
-import { NUM_DEFS, type NumDef, type NumKey, TOPOLOGY_LABEL } from '../app/paramDefs';
+import { NUM_DEFS, type NumDef, type NumKey, TOPOLOGY_LABEL, isShown } from '../app/paramDefs';
 import { MATERIALS, MASK_MATERIALS, topologyDefaults } from '../app/defaults';
 import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM, type LengthUnit } from '../app/units';
 import { isDiff, trapWidths, etchDelta } from '../core/structure';
@@ -87,7 +87,7 @@ export class ControlsPanel {
     const eqToggle = toggle('Gleiche Breiten', () => s.params.equalWidths, (v) => setP({ equalWidths: v, w2: s.params.w }));
     this.syncers.push(() => {
       eqToggle.sync();
-      eqToggle.root.style.display = isDiff(s.params) ? '' : 'none';
+      eqToggle.root.style.display = isDiff(s.params) && s.ui.level === 'expert' ? '' : 'none';
     });
     const ozChips = el('div', { class: 'chips' });
     for (const [lbl, oz] of [['½ oz', 0.5], ['1 oz', 1], ['2 oz', 2], ['3 oz', 3]] as [string, number][]) {
@@ -182,7 +182,7 @@ export class ControlsPanel {
     });
     const refWrap = el('div', { class: 'sub' }, [el('div', { class: 'sub-label' }, ['W bezieht sich auf']), refSeg.root]);
     this.root.append(
-      this.section('Trapezform & Ätzung', [etchSeg.root, this.row('etchDelta'), this.row('etchAngle'), this.row('etchFactor'), refWrap, orientWrap, etchInfo]),
+      this.section('Trapezform & Ätzung', [etchSeg.root, this.row('etchDelta'), this.row('etchAngle'), this.row('etchFactor'), refWrap, orientWrap, etchInfo], undefined, 'adv'),
     );
 
     // --- dielectric
@@ -212,6 +212,31 @@ export class ControlsPanel {
       maskSec.classList.toggle('collapsed', !s.params.mask);
     });
     this.root.append(maskSec);
+
+    // --- simple mode: what the hidden expert settings currently assume
+    const assume = el('div', { class: 'assume-list' });
+    const toExpert = el('button', { type: 'button', class: 'btn ghost small', onclick: () => s.setUI({ level: 'expert' }) }, ['Im Expertenmodus anpassen']);
+    this.root.append(this.section('Weitere Annahmen', [assume, toExpert], undefined, 'simple-only assume'));
+    this.syncers.push(() => {
+      const p = s.params;
+      const u = s.ui.unit;
+      const L = (v: number) => `${fmtLen(v, u)} ${UNIT_LABEL[u]}`;
+      const items: [string, string][] = [];
+      if (p.etchMode === 'none' || p.t === 0) items.push(['Querschnitt', 'Rechteck']);
+      else {
+        const how =
+          p.etchMode === 'angle' ? `Flanke ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? `Ätzfaktor ${fmt(p.etchFactor, 3)}` : `Δ ${L(etchDelta(p))} je Flanke`;
+        items.push(['Querschnitt', `Trapez, ${how}`]);
+        items.push(['W gemessen an', { base: 'breiter Seite', mid: 'Mitte', narrow: 'schmaler Seite' }[p.widthRef]]);
+      }
+      if (isDiff(p) && !p.equalWidths) items.push(['Breite Leiter 2', L(p.w2)]);
+      if (p.topology === 'broadside' && p.offset !== 0) items.push(['Seitlicher Versatz', L(p.offset)]);
+      if (p.topology === 'microstrip' && p.mask) items.push(['Lötstopplack', `εr ${fmt(p.maskEr, 3)}, ${L(p.c2)} auf Leiter`]);
+      if ((p.topology === 'microstrip' || p.topology === 'embedded') && p.invert) items.push(['Ausrichtung', 'breite Seite oben']);
+      if (p.topology === 'stripline' && p.traceOn === 'upper') items.push(['Ausrichtung', 'auf oberem Dielektrikum']);
+      if (p.topology === 'broadside' && !p.coreBetween) items.push(['Aufbau', 'Prepreg zwischen den Leitern']);
+      assume.replaceChildren(...items.map(([k, v]) => el('div', { class: 'assume-item' }, [el('span', {}, [k]), el('b', {}, [v])])));
+    });
   }
 
   private row(key: NumKey, presets?: { name: string; er: number; note?: string }[]): HTMLElement {
@@ -369,7 +394,7 @@ export class ControlsPanel {
     if (!this.store.interacting || document.activeElement !== row.slider) row.slider.value = String(Math.round(this.toSlider(row, v)));
     const pct = this.toSlider(row, v) / 10;
     row.slider.style.setProperty('--pct', `${Math.max(0, Math.min(100, pct))}%`);
-    row.root.style.display = def.visible(p) ? '' : 'none';
+    row.root.style.display = isShown(def, p, this.store.ui.level === 'expert') ? '' : 'none';
   }
 
   sync(): void {

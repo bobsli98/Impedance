@@ -6,8 +6,11 @@ import { sanitize } from './paramDefs';
 export type ViewMode = 'geometry' | 'emag' | 'potential' | 'energy';
 export type Colormap = 'inferno' | 'viridis' | 'turbo' | 'magma' | 'plasma';
 export type Precision = 'standard' | 'high' | 'max';
+/** simple: the essentials only; expert: every setting and analysis */
+export type Level = 'simple' | 'expert';
 
 export interface UIState {
+  level: Level;
   unit: LengthUnit;
   view: ViewMode;
   mode: number;
@@ -31,6 +34,7 @@ export interface UIState {
 }
 
 export const DEFAULT_UI: UIState = {
+  level: 'simple',
   unit: 'mm',
   view: 'emag',
   mode: 0,
@@ -59,7 +63,7 @@ export const PRECISION_LEVELS: Record<Precision, [number, number]> = {
 
 type Listener = (what: { params: boolean; ui: boolean }) => void;
 
-const UI_PERSIST: (keyof UIState)[] = ['unit', 'view', 'showLines', 'showContours', 'showMesh', 'showDims', 'logScale', 'colormap', 'precision', 'targetOn', 'target', 'targetDiff', 'animate', 'lineDensity', 'autoPrecise', 'lens'];
+const UI_PERSIST: (keyof UIState)[] = ['level', 'unit', 'view', 'showLines', 'showContours', 'showMesh', 'showDims', 'logScale', 'colormap', 'precision', 'targetOn', 'target', 'targetDiff', 'animate', 'lineDensity', 'autoPrecise', 'lens'];
 
 export class Store {
   params: Params;
@@ -199,6 +203,7 @@ function encodeState(p: Params, unit: LengthUnit): string {
 }
 
 const UI_ENUMS: Partial<Record<keyof UIState, readonly unknown[]>> = {
+  level: ['simple', 'expert'],
   unit: ['mm', 'um', 'mil'],
   view: ['geometry', 'emag', 'potential', 'energy'],
   colormap: ['inferno', 'viridis', 'turbo', 'magma', 'plasma'],

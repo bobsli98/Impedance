@@ -1411,3 +1411,56 @@ table.mini th {
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.04);
 }
+
+/* ------------------------------------------------------------ simple / expert */
+body.simple .adv {
+  display: none !important;
+}
+body:not(.simple) .simple-only {
+  display: none !important;
+}
+.level-seg {
+  margin-left: 14px;
+}
+.level-seg button {
+  padding: 5px 14px;
+  font-weight: 600;
+}
+.assume-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.assume-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.assume-item b {
+  color: var(--text);
+  font-weight: 500;
+  text-align: right;
+}
+.btn.small {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.card.assume .btn {
+  width: 100%;
+  justify-content: center;
+}
+body.simple .mask-card .card-head {
+  margin-bottom: 0;
+}
+@media (max-width: 720px) {
+  .level-seg {
+    margin-left: 4px;
+  }
+  .level-seg button {
+    padding: 4px 9px;
+  }
+}

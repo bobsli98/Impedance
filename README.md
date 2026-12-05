@@ -13,6 +13,13 @@ npm test         # Genauigkeits- und Funktionstests
 
 ## Funktionen
 
+- **Einfach und Experte:** Der Modus **Einfach** zeigt nur das Wesentliche:
+  Leitungstyp, Breite, Abstand, Kupferdicke, Dielektrikum, Lötstopplack ein/aus,
+  das Ergebnis (immer präzise gerechnet), die Zielimpedanz und die wichtigsten
+  Leitungsparameter. Was nur im Expertenmodus einstellbar ist (Ätzung, Lackdicken,
+  ungleiche Breiten, …), gilt trotzdem und steht unter „Weitere Annahmen“.
+  Der Modus **Experte** zeigt alles: Präzisionsstufen, Darstellungsoptionen,
+  Sweep, Toleranzanalyse und den Formelvergleich.
 - **Leitungstypen:** Microstrip, Embedded Microstrip, Stripline (symmetrisch und
   asymmetrisch, mit unterschiedlichen εr oben und unten) und Broadside-gekoppelte
   Stripline. Alle außer Broadside gibt es single-ended und differenziell

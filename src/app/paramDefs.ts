@@ -25,6 +25,13 @@ export interface NumDef {
   sweepable?: boolean;
   /** dimension id highlighted in the drawing */
   dim?: string;
+  /** only offered in expert mode (the value still applies in simple mode) */
+  advanced?: boolean;
+}
+
+/** Is the parameter offered to the user at the current level? */
+export function isShown(d: NumDef, p: Params, expert: boolean): boolean {
+  return d.visible(p) && (expert || !d.advanced);
 }
 
 const edge = (p: Params) => isDiff(p) && p.topology !== 'broadside';
@@ -37,7 +44,7 @@ export const NUM_DEFS: NumDef[] = [
     visible: () => true, sweepable: true, dim: 'w',
   },
   {
-    key: 'w2', kind: 'len', min: 0.01, max: 3, log: true, hardMin: 0.001, hardMax: 50,
+    key: 'w2', advanced: true, kind: 'len', min: 0.01, max: 3, log: true, hardMin: 0.001, hardMax: 50,
     symbol: () => 'W₂', label: () => 'Breite Leiter 2',
     visible: (p) => isDiff(p) && !p.equalWidths, sweepable: true, dim: 'w2',
   },
@@ -47,7 +54,7 @@ export const NUM_DEFS: NumDef[] = [
     visible: edge, sweepable: true, dim: 's',
   },
   {
-    key: 'offset', kind: 'len', min: -2, max: 2, hardMin: -50, hardMax: 50,
+    key: 'offset', advanced: true, kind: 'len', min: -2, max: 2, hardMin: -50, hardMax: 50,
     symbol: () => 'X', label: () => 'Seitlicher Versatz',
     visible: (p) => p.topology === 'broadside', sweepable: true, dim: 'offset',
   },
@@ -57,17 +64,17 @@ export const NUM_DEFS: NumDef[] = [
     visible: () => true, sweepable: true, dim: 't',
   },
   {
-    key: 'etchDelta', kind: 'len', min: 0, max: 0.06, hardMin: 0, hardMax: 1,
+    key: 'etchDelta', advanced: true, kind: 'len', min: 0, max: 0.06, hardMin: 0, hardMax: 1,
     symbol: () => 'Δ', label: () => 'Ätzrückgang je Flanke',
     visible: (p) => p.etchMode === 'delta', sweepable: true, dim: 'etch',
   },
   {
-    key: 'etchAngle', kind: 'angle', min: 30, max: 90, hardMin: 10, hardMax: 90,
+    key: 'etchAngle', advanced: true, kind: 'angle', min: 30, max: 90, hardMin: 10, hardMax: 90,
     symbol: () => 'θ', label: () => 'Flankenwinkel',
     visible: (p) => p.etchMode === 'angle', sweepable: true, dim: 'etch',
   },
   {
-    key: 'etchFactor', kind: 'factor', min: 0.5, max: 10, log: true, hardMin: 0.2, hardMax: 100,
+    key: 'etchFactor', advanced: true, kind: 'factor', min: 0.5, max: 10, log: true, hardMin: 0.2, hardMax: 100,
     symbol: () => 'EF', label: () => 'Ätzfaktor T/Δ',
     visible: (p) => p.etchMode === 'factor', sweepable: true, dim: 'etch',
   },
@@ -119,22 +126,22 @@ export const NUM_DEFS: NumDef[] = [
     visible: (p) => p.topology !== 'microstrip', sweepable: true, dim: 'er2',
   },
   {
-    key: 'maskEr', kind: 'er', min: 1, max: 8, hardMin: 1, hardMax: 30,
+    key: 'maskEr', advanced: true, kind: 'er', min: 1, max: 8, hardMin: 1, hardMax: 30,
     symbol: () => 'εr,L', label: () => 'Lack',
     visible: (p) => p.topology === 'microstrip' && p.mask, sweepable: true, dim: 'mask',
   },
   {
-    key: 'c1', kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
+    key: 'c1', advanced: true, kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
     symbol: () => 'C₁', label: () => 'Lack über Substrat',
     visible: (p) => p.topology === 'microstrip' && p.mask, sweepable: true, dim: 'c1',
   },
   {
-    key: 'c2', kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
+    key: 'c2', advanced: true, kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
     symbol: () => 'C₂', label: () => 'Lack über Leiter',
     visible: (p) => p.topology === 'microstrip' && p.mask, sweepable: true, dim: 'c2',
   },
   {
-    key: 'c3', kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
+    key: 'c3', advanced: true, kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
     symbol: () => 'C₃', label: () => 'Lack zwischen Leitern',
     visible: (p) => p.topology === 'microstrip' && p.mask && isDiff(p), sweepable: true, dim: 'c3',
   },

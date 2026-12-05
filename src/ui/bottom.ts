@@ -509,6 +509,7 @@ const METHOD_HTML = `
       <kbd>F</kbd> oder Doppelklick schaltet den Auto-Zoom wieder ein.</li>
       <li><kbd>Strg</kbd>+<kbd>Enter</kbd>: präzise berechnen · <kbd>Strg</kbd>+<kbd>Z</kbd> / <kbd>Strg</kbd>+<kbd>Y</kbd>: Rückgängig / Wiederholen.</li>
       <li>Der Zustand steckt in der URL – „Teilen“ kopiert einen Link mit allen Parametern.</li>
+      <li><b>Einfach</b> blendet alles außer Leiter, Dielektrikum und Ergebnis aus; die Experten-Einstellungen gelten dabei weiter.</li>
     </ul>
   </div>
 </div>`;

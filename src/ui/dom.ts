@@ -51,14 +51,14 @@ export function icon(name: string): SVGSVGElement {
 }
 
 export function segmented<T extends string>(
-  options: { value: T; label: string; title?: string }[],
+  options: { value: T; label: string; title?: string; cls?: string }[],
   get: () => T,
   set: (v: T) => void,
   cls = '',
 ): { root: HTMLElement; sync: () => void } {
   const root = el('div', { class: 'seg ' + cls, role: 'tablist' });
   const btns = options.map((o) => {
-    const b = el('button', { type: 'button', title: o.title, onclick: () => set(o.value) }, [o.label]);
+    const b = el('button', { type: 'button', title: o.title, class: o.cls, onclick: () => set(o.value) }, [o.label]);
     root.append(b);
     return b;
   });
