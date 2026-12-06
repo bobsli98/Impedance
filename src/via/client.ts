@@ -5,6 +5,7 @@ import type { Stackup } from '../suite/stackup';
 import type { ViaParams, ViaResult } from './types';
 import type { ViaRequest, ViaResponse } from './protocol';
 import type { ViaTargetKey, ViaTargetResult } from './batch';
+import type { Field3D } from './field3d';
 
 function makeWorker(): Worker {
   return new Worker(new URL('./via.worker.ts', import.meta.url), { type: 'module' });
@@ -102,7 +103,7 @@ export class ViaLiveSolver {
     this.queued = null;
     this.busy = job;
     this.busyChanged(true, job.stage);
-    const req: ViaRequest = { type: 'solve', id: ++this.id, stack: job.stack, params: job.params, levels: this.levels()[job.stage], field: true };
+    const req: ViaRequest = { type: 'solve', id: ++this.id, stack: job.stack, params: job.params, levels: this.levels()[job.stage] };
     this.w.postMessage(req);
   }
 
@@ -120,6 +121,50 @@ export class ViaLiveSolver {
       if (job.stage !== 'final' && !this.queued && !this.interacting()) this.submit(job.stack, job.params, 'final');
     } else if (m.type === 'error') this.onUpdate({ stage: job.stage, error: m.message, key: job.key });
     this.pump();
+  }
+}
+
+/**
+ * The 3D field for the pictures, in a worker of its own so it never holds up
+ * the numbers. The newest request wins: a running one is dropped.
+ */
+export class ViaFieldSolver {
+  private w: Worker | null = null;
+  private id = 0;
+  private running: string | null = null;
+  private cache: { key: string; field: Field3D } | null = null;
+
+  constructor(private onDone: (key: string, field: Field3D | null, error?: string) => void) {}
+
+  /** key identifies the request (stack, params, precision) */
+  request(key: string, stack: Stackup, params: ViaParams, precision: 'standard' | 'high' | 'max'): void {
+    if (this.cache?.key === key) return this.onDone(key, this.cache.field);
+    if (this.running === key) return;
+    this.cancel();
+    const w = (this.w = makeWorker());
+    const id = ++this.id;
+    this.running = key;
+    w.onmessage = (ev: MessageEvent<ViaResponse>) => {
+      const m = ev.data;
+      if (m.id !== id) return;
+      this.cancel();
+      if (m.type === 'field3d') {
+        this.cache = { key, field: m.field };
+        this.onDone(key, m.field);
+      } else if (m.type === 'error') this.onDone(key, null, m.message);
+    };
+    w.onerror = () => {
+      this.cancel();
+      this.onDone(key, null, 'Worker-Fehler');
+    };
+    const req: ViaRequest = { type: 'field3d', id, stack: structuredClone(stack), params: { ...params }, precision };
+    w.postMessage(req);
+  }
+
+  cancel(): void {
+    this.w?.terminate();
+    this.w = null;
+    this.running = null;
   }
 }
 

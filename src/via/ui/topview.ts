@@ -1,27 +1,79 @@
-// Top view: horizontal slice between two planes or through a plane, with the
-// 2D field of the boundary-element solution (odd mode for pairs).
+// Top view: a horizontal cut through the 3D field at one layer of the board
+// (a copper layer or the middle of a dielectric), with the traces of the
+// connection, pads, return vias and the plane around the antipad.
 
 import type { ViaStore } from '../store';
-import type { ViaResult, SliceField } from '../types';
-import { gndPositions, sigCentres, topExtent } from '../slices';
-import { fmtLen, UNIT_LABEL } from '../../app/units';
+import type { Field3D } from '../field3d';
+import { buildViaGeom, holeRadius, type ViaGeom } from '../geometry';
+import { gndPositions, sigCentres, connection, blockedGnd } from '../slices';
+import { layerZ, type Stackup } from '../../suite/stackup';
+import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el } from '../../ui/dom';
-import { HiDPICanvas, lut, niceStep, tag, COPPER } from './draw';
+import { HiDPICanvas, niceStep, tag, COPPER } from './draw';
+import { topSlice, paintSlice, probe, type Slice2D } from './fieldSlice';
+
+export interface CutSlot {
+  slot: number;
+  label: string;
+  z: number;
+  kind: 'cu' | 'diel';
+  idx: number;
+}
+
+/** The heights a top view can cut at: every copper layer and the middle of every dielectric, top to bottom. */
+export function cutSlots(st: Stackup, entry: number, exit: number): CutSlot[] {
+  const z = layerZ(st);
+  const out: CutSlot[] = [];
+  st.cu.forEach((c, i) => {
+    const port = i === entry ? ' · Eingang' : i === exit ? ' · Ausgang' : '';
+    out.push({ slot: 2 * i, label: `${c.name} · ${c.role === 'plane' ? 'Ebene' : 'Signal'}${port}`, z: (z.cuTop[i] + z.cuBot[i]) / 2, kind: 'cu', idx: i });
+    if (i < st.diel.length) {
+      const d = st.diel[i];
+      out.push({ slot: 2 * i + 1, label: `${d.type === 'core' ? 'Core' : 'Prepreg'} ${c.name}–${st.cu[i + 1].name}`, z: (z.cuBot[i] + z.cuTop[i + 1]) / 2, kind: 'diel', idx: i });
+    }
+  });
+  return out;
+}
+
+/** The slot shown: the chosen one, or the entry layer. */
+export function currentSlot(store: ViaStore): CutSlot {
+  const slots = cutSlots(store.stack, store.params.entry, store.params.exit);
+  const want = store.ui.cut >= 0 ? store.ui.cut : 2 * store.params.entry;
+  return slots.find((s) => s.slot === want) ?? slots[Math.min(slots.length - 1, 2 * store.params.entry)];
+}
 
 export class TopView {
   readonly root: HTMLElement;
   private c: HiDPICanvas;
-  private res: ViaResult | null = null;
   private img: { key: string; canvas: HTMLCanvasElement } | null = null;
+  private field: Field3D | null = null;
+  private fresh = false;
+  private status: string | null = null;
+  private slice: { field: Field3D; z: number; s: Slice2D } | null = null;
+  private view: { cx: number; cy: number; s: number } | null = null;
+  private tip: HTMLElement;
+  private hover: { x: number; y: number } | null = null;
 
   constructor(private store: ViaStore) {
     this.root = el('div', { class: 'view via-view' });
     this.c = new HiDPICanvas(this.root, () => this.draw());
+    this.tip = el('div', { class: 'tooltip hidden' });
+    this.root.append(this.tip);
+    this.c.canvas.addEventListener('pointermove', (e) => {
+      const r = this.c.canvas.getBoundingClientRect();
+      this.hover = { x: e.clientX - r.left, y: e.clientY - r.top };
+      this.updateTip();
+    });
+    this.c.canvas.addEventListener('pointerleave', () => {
+      this.hover = null;
+      this.tip.classList.add('hidden');
+    });
   }
 
-  setResult(r: ViaResult | null): void {
-    this.res = r;
-    this.img = null;
+  setField(f: Field3D | null, fresh: boolean, status: string | null): void {
+    this.field = f;
+    this.fresh = fresh;
+    this.status = status;
     this.draw();
   }
 
@@ -29,10 +81,11 @@ export class TopView {
     this.draw();
   }
 
-  private slice(): SliceField | null {
-    const top = this.res?.field?.top;
-    if (!top?.length) return null;
-    return this.store.ui.slice === 'plane' ? top[1] ?? top[0] : top[0];
+  private cut(z: number): Slice2D | null {
+    const f = this.field;
+    if (!f) return null;
+    if (this.slice?.field !== f || this.slice.z !== z) this.slice = { field: f, z, s: topSlice(f, z) };
+    return this.slice.s;
   }
 
   draw(): void {
@@ -40,85 +93,149 @@ export class TopView {
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#0b0f15';
     ctx.fillRect(0, 0, W, H);
+    if (this.root.offsetParent === null) return;
     const p = this.store.params;
     const u = this.store.ui.unit;
-    const sf = this.slice();
-    const plane = this.store.ui.slice === 'plane';
-    // world extents
-    const gnd = gndPositions(p);
-    const sig = sigCentres(p);
-    const ext = topExtent(p);
+    let g: ViaGeom;
+    try {
+      g = buildViaGeom(this.store.stack, p);
+    } catch (e) {
+      tag(ctx, '⚠ ' + (e as Error).message, W / 2, H / 2, { align: 'center', color: '#f87171' });
+      return;
+    }
+    const slot = currentSlot(this.store);
+    const conn = connection(p);
+    const half = conn.half;
     const pad = 30;
-    const s = Math.min((W - 2 * pad) / (2 * ext), (H - 2 * pad - 20) / (2 * ext));
-    if (!(s > 0) || this.root.offsetParent === null) return;
-    const cx = W / 2, cy = H / 2 + 6;
+    const s = Math.min((W - 2 * pad) / (2 * half), (H - 2 * pad - 24) / (2 * half));
+    if (!(s > 0)) return;
+    const cx = W / 2, cy = H / 2 + 8;
+    this.view = { cx, cy, s };
     const X = (x: number) => cx + x * s, Y = (y: number) => cy - y * s;
+    const band = g.bands.find((b) => b.kind === slot.kind && b.idx === slot.idx)!;
+    const sig = sigCentres(p);
     const rAp = p.antipad / 2;
-    const holePath = (begin = true) => {
-      if (begin) ctx.beginPath();
-      if (p.diff && p.antipadShape === 'oval') {
+    const fieldOn = this.store.ui.field !== 'geometry';
+    // board area
+    ctx.fillStyle = 'rgba(70,140,90,0.10)';
+    ctx.fillRect(X(-half), Y(half), 2 * half * s, 2 * half * s);
+
+    const holeR = band.plane && band.drilled ? holeRadius(g, band, rAp) : 0;
+    // outline of the antipad(s) with radius r: one shared oval or a circle per via
+    const antipad = (r: number, oval: boolean) => {
+      if (oval) {
         const hl = p.pitch / 2;
-        ctx.moveTo(X(hl), Y(rAp));
-        ctx.arc(X(hl), Y(0), rAp * s, -Math.PI / 2, Math.PI / 2, false);
-        ctx.lineTo(X(-hl), Y(-rAp));
-        ctx.arc(X(-hl), Y(0), rAp * s, Math.PI / 2, (3 * Math.PI) / 2, false);
+        ctx.moveTo(X(hl), Y(r));
+        ctx.arc(X(hl), Y(0), r * s, -Math.PI / 2, Math.PI / 2, false);
+        ctx.lineTo(X(-hl), Y(-r));
+        ctx.arc(X(-hl), Y(0), r * s, Math.PI / 2, (3 * Math.PI) / 2, false);
         ctx.closePath();
-      } else for (const [x, y] of sig) {
-        ctx.moveTo(X(x) + rAp * s, Y(y));
-        ctx.arc(X(x), Y(y), rAp * s, 0, 2 * Math.PI);
-      }
+      } else
+        for (const [x, y] of sig) {
+          ctx.moveTo(X(x) + r * s, Y(y));
+          ctx.arc(X(x), Y(y), r * s, 0, 2 * Math.PI);
+        }
     };
-    // plane metal around the antipad
-    if (plane) {
+    const ovalAp = p.diff && p.antipadShape === 'oval';
+    // field
+    const sl = fieldOn ? this.cut(slot.z) : null;
+    if (sl) {
+      const ui = this.store.ui;
+      const key = [ui.field, ui.colormap, ui.logScale, W, H, slot.z, this.field?.ms, this.field?.nodes].join('|');
+      if (!this.img || this.img.key !== key) {
+        const x0 = X(-half), y0 = Y(half), w = 2 * half * s;
+        const canvas = paintSlice(sl, ui.field === 'potential' ? 'potential' : 'emag', ui.colormap, ui.logScale, w, w, (px, py) => [(x0 + px - cx) / s, (cy - (y0 + py)) / s]);
+        this.img = { key, canvas };
+      }
+      ctx.save();
+      if (!this.fresh) ctx.globalAlpha = 0.3;
+      ctx.drawImage(this.img.canvas, X(-half), Y(half), 2 * half * s, 2 * half * s);
+      ctx.restore();
+    }
+    // a plane: copper all around the antipad
+    if (band.plane) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0, 0, W, H);
-      holePath(false);
-      ctx.fillStyle = 'rgba(212,146,79,0.42)';
+      ctx.rect(X(-half), Y(half), 2 * half * s, 2 * half * s);
+      if (holeR > 0) antipad(holeR, ovalAp && holeR === rAp);
+      ctx.fillStyle = '#6e5033';
       ctx.fill('evenodd');
       ctx.restore();
     }
-    // field
-    const fieldOn = this.store.ui.field !== 'geometry' && sf && (plane ? this.res?.field?.top?.length === 2 : true);
-    if (fieldOn && sf) this.drawField(sf, X, Y, s);
-    // antipad outline
-    ctx.strokeStyle = plane ? COPPER : 'rgba(212,146,79,0.55)';
-    ctx.setLineDash(plane ? [] : [5, 4]);
-    ctx.lineWidth = 1.2;
-    holePath();
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // vias
+    // antipad outline: solid in a plane, dashed elsewhere (as a reference)
+    if (holeR > 0 || !band.plane) {
+      const r0 = holeR || rAp;
+      ctx.save();
+      ctx.strokeStyle = band.plane ? COPPER : 'rgba(212,146,79,0.45)';
+      ctx.setLineDash(band.plane ? [] : [5, 4]);
+      ctx.lineWidth = 1.2;
+      // in a plane the hole itself, elsewhere the antipad of the planes for orientation
+      ctx.beginPath();
+      antipad(r0, ovalAp && r0 === rAp);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // traces on this layer
+    const onLayer = slot.kind === 'cu' ? conn.lanes.filter((l) => l.layer === slot.idx) : [];
+    ctx.fillStyle = 'rgba(255,190,120,0.95)';
+    for (const l of onLayer) ctx.fillRect(X(l.x0), Y(l.y1), (l.x1 - l.x0) * s, (l.y1 - l.y0) * s);
+    // barrel, pad, back-drill
+    const inBarrel = slot.z >= g.z0 && slot.z <= g.z1;
+    const hasPad = slot.kind === 'cu' && inBarrel && g.pads.some((pd) => pd.layer === slot.idx);
+    const hole = g.holes.find((h) => slot.z >= h.z0 && slot.z <= h.z1);
     const disc = (x: number, y: number, r: number, fill: string) => {
       ctx.beginPath();
       ctx.arc(X(x), Y(y), Math.max(1.5, r * s), 0, 2 * Math.PI);
       ctx.fillStyle = fill;
       ctx.fill();
     };
-    for (const [x, y] of gnd) disc(x, y, p.gndDrill / 2, COPPER);
     sig.forEach(([x, y], i) => {
-      disc(x, y, p.drill / 2, COPPER);
-      ctx.strokeStyle = 'rgba(255,220,180,0.5)';
-      ctx.setLineDash([2, 3]);
-      ctx.beginPath();
-      ctx.arc(X(x), Y(y), (p.pad / 2) * s, 0, 2 * Math.PI);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (p.diff) {
+      if (hasPad) disc(x, y, g.rPad, COPPER);
+      if (inBarrel) disc(x, y, g.a, hasPad ? '#e7a868' : COPPER);
+      if (hole) {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(160,200,255,0.7)';
+        ctx.beginPath();
+        ctx.arc(X(x), Y(y), hole.r * s, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (p.diff && (inBarrel || hasPad)) {
         ctx.fillStyle = '#0b0f15';
         ctx.font = '700 13px var(--font-ui, system-ui)';
         ctx.textAlign = 'center';
         ctx.fillText(i === 0 ? '+' : '−', X(x), Y(y) + 4.5);
       }
     });
+    // return vias (through the whole board); the ones on a trace are left out of the field
+    const blocked = blockedGnd(p, conn.lanes);
+    gndPositions(p).forEach(([x, y], i) => {
+      if (fieldOn && blocked[i]) {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(248,113,113,0.9)';
+        ctx.beginPath();
+        ctx.arc(X(x), Y(y), (p.gndDrill / 2) * s, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.restore();
+      } else disc(x, y, p.gndDrill / 2, COPPER);
+    });
+
+    // labels
     ctx.textAlign = 'left';
-    tag(ctx, plane ? 'Schnitt durch eine Ebene' : 'Schnitt zwischen zwei Ebenen', 12, 18, { color: 'rgba(210,222,235,0.9)' });
-    if (p.diff && fieldOn) tag(ctx, 'Gegentakt (odd)', 12, 40, { color: 'rgba(210,222,235,0.7)' });
-    if (plane && !this.res?.field?.top?.[1] && fieldOn) tag(ctx, 'Feld nicht verfügbar', 12, 40);
-    // dashed pad = annular ring on signal layers
-    tag(ctx, 'gestrichelt: Pad', W - 12, H - 14, { align: 'right', color: 'rgba(210,222,235,0.6)', bg: 'transparent' });
+    tag(ctx, `Schnitt: ${slot.label}`, 12, 18, { color: 'rgba(210,222,235,0.92)' });
+    const sub = [fieldOn ? '3D-Feld' + (p.diff ? ', Gegentakt' : '') : '', slot.kind === 'cu' && !onLayer.length && !band.plane ? 'keine Anbindung auf dieser Lage' : ''].filter(Boolean).join(' · ');
+    if (sub) tag(ctx, sub, 12, 40, { color: 'rgba(210,222,235,0.65)' });
+    if (fieldOn && this.status) tag(ctx, this.status, W - 12, 18, { align: 'right', color: this.status.startsWith('⚠') ? '#f87171' : '#e8b27a' });
+    for (const l of onLayer) {
+      if (l.via !== 0) continue;
+      const lbl = l.port === 'entry' ? 'Signal ein' : 'Signal aus';
+      if (conn.axis === 'x') tag(ctx, lbl, l.port === 'entry' ? X(-half) + 4 : X(half) - 4, Y(l.y1) - 12, { color: '#ffd2a0', align: l.port === 'entry' ? 'left' : 'right' });
+      else tag(ctx, lbl, X(l.x0) - 6, l.port === 'entry' ? Y(-half) - 10 : Y(half) + 12, { color: '#ffd2a0', align: 'right' });
+    }
     // scale bar
-    const step = niceStep(ext, 2);
+    const step = niceStep(half, 2);
     const bx = 16, by = H - 16;
     ctx.strokeStyle = 'rgba(210,222,235,0.7)';
     ctx.lineWidth = 2;
@@ -129,60 +246,19 @@ export class TopView {
     ctx.fillStyle = 'rgba(210,222,235,0.75)';
     ctx.font = '10.5px var(--font-ui, system-ui)';
     ctx.fillText(`${fmtLen(step, u, 3)} ${UNIT_LABEL[u]}`, bx + step * s + 6, by + 4);
-    if (this.res && this.store.ui.level === 'expert') {
-      const r = this.res.slices2d;
-      if (r) {
-        const lbl = plane ? `Ersatz-Antipad r = ${r.planeR.map((v) => fmtLen(v, u, 3)).join(' / ')}` : `Ersatz-Rückstromradius R = ${r.gapR.map((v) => (isFinite(v) ? fmtLen(v, u, 3) : '∞')).join(' / ')}`;
-        tag(ctx, `${lbl} ${UNIT_LABEL[u]}${p.diff ? ' (odd/even)' : ''}`, W - 12, 18, { align: 'right', color: '#e8b27a' });
-      }
-    }
   }
 
-  private drawField(sf: SliceField, X: (x: number) => number, Y: (y: number) => number, s: number): void {
-    const ui = this.store.ui;
-    const key = [ui.field, ui.colormap, ui.logScale, sf.label, this.res?.ms].join('|');
-    if (!this.img || this.img.key !== key) {
-      const cv = document.createElement('canvas');
-      cv.width = sf.nx;
-      cv.height = sf.ny;
-      const cx = cv.getContext('2d')!;
-      const im = cx.createImageData(sf.nx, sf.ny);
-      const L = lut(ui.colormap);
-      const pot = ui.field === 'potential';
-      const vals = pot ? sf.phi : sf.e;
-      let lo = Infinity, hi = -Infinity;
-      const finite: number[] = [];
-      for (const v of vals) if (isFinite(v)) {
-        finite.push(v);
-        lo = Math.min(lo, v);
-        hi = Math.max(hi, v);
-      }
-      finite.sort((a, b) => a - b);
-      const eref = finite[Math.floor(finite.length * 0.995)] ?? hi;
-      for (let j = 0; j < sf.ny; j++) {
-        for (let i = 0; i < sf.nx; i++) {
-          const v = vals[j * sf.nx + i];
-          if (!isFinite(v)) continue;
-          let t: number;
-          if (pot) t = (v - lo) / (hi - lo || 1);
-          else t = ui.logScale ? 1 + Math.log10(Math.max(v / eref, 1e-6)) / 2.5 : v / eref;
-          const c = Math.round(Math.min(1, Math.max(0, t)) * 255) * 3;
-          // image rows run top-down, the slice grid bottom-up
-          const o = ((sf.ny - 1 - j) * sf.nx + i) * 4;
-          im.data[o] = L[c];
-          im.data[o + 1] = L[c + 1];
-          im.data[o + 2] = L[c + 2];
-          im.data[o + 3] = 255;
-        }
-      }
-      cx.putImageData(im, 0, 0);
-      this.img = { key, canvas: cv };
-    }
-    const ctx = this.c.ctx;
-    ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    const x0 = X(sf.x0 - sf.dx / 2), y1 = Y(sf.y0 + (sf.ny - 0.5) * sf.dx);
-    ctx.drawImage(this.img.canvas, x0, y1, sf.nx * sf.dx * s, sf.ny * sf.dx * s);
-    ctx.restore();
+  private updateTip(): void {
+    const v = this.view, h = this.hover;
+    const sl = this.store.ui.field !== 'geometry' && this.fresh && this.slice ? this.slice.s : null;
+    if (!v || !h || !sl) return this.tip.classList.add('hidden');
+    const pr = probe(sl, (h.x - v.cx) / v.s, (v.cy - h.y) / v.s);
+    if (!pr) return this.tip.classList.add('hidden');
+    const p = this.store.params;
+    this.tip.innerHTML = `<div>|E| <b>${fmt(pr.e, 3)} V/mm</b> · φ ${fmt(pr.phi, 3)} V <span class="muted">(bei ${p.diff ? '±1' : '1'} V)</span></div>`;
+    this.tip.classList.remove('hidden');
+    const tw = this.tip.offsetWidth;
+    this.tip.style.left = Math.min(h.x + 14, this.c.w - tw - 8) + 'px';
+    this.tip.style.top = h.y + 14 + 'px';
   }
 }

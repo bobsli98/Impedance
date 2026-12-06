@@ -7,6 +7,7 @@ export const DEFAULT_VIA: ViaParams = {
   to: 7,
   entry: 0,
   exit: 2,
+  traceW: 0.15,
   drill: 0.25,
   pad: 0.5,
   antipad: 0.8,

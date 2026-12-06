@@ -15,14 +15,14 @@ export type ViaView = 'side' | 'top';
 export type ViaField = 'geometry' | 'emag' | 'potential';
 export type ViaPrecision = 'standard' | 'high' | 'max';
 export type ViaBottomTab = 'sparam' | 'tdr' | 'method';
-export type SliceKind = 'gap' | 'plane';
 
 export interface ViaUI {
   level: 'simple' | 'expert';
   unit: LengthUnit;
   view: ViaView;
   field: ViaField;
-  slice: SliceKind;
+  /** height of the top view: 2·i = copper layer i, 2·i+1 = dielectric below it; −1 = the entry layer */
+  cut: number;
   colormap: 'inferno' | 'viridis' | 'turbo' | 'magma' | 'plasma';
   logScale: boolean;
   precision: ViaPrecision;
@@ -38,7 +38,7 @@ export const DEFAULT_VIA_UI: ViaUI = {
   unit: 'mm',
   view: 'side',
   field: 'emag',
-  slice: 'gap',
+  cut: -1,
   colormap: 'inferno',
   logScale: true,
   precision: 'standard',
@@ -60,7 +60,6 @@ const UI_ENUMS: Partial<Record<keyof ViaUI, readonly unknown[]>> = {
   unit: ['mm', 'um', 'mil'],
   view: ['side', 'top'],
   field: ['geometry', 'emag', 'potential'],
-  slice: ['gap', 'plane'],
   colormap: ['inferno', 'viridis', 'turbo', 'magma', 'plasma'],
   precision: ['standard', 'high', 'max'],
   targetKey: ['antipad', 'pad', 'gndDist', 'drill', 'pitch'],
@@ -75,11 +74,13 @@ export function sanitizeViaUI(raw: Partial<ViaUI>): ViaUI {
     const ok = allowed ? allowed.includes(v) : typeof v === typeof DEFAULT_VIA_UI[k] && (typeof v !== 'number' || isFinite(v));
     if (ok) (ui as Record<string, unknown>)[k] = v;
   }
+  ui.cut = Math.max(-1, Math.round(ui.cut));
   return ui;
 }
 
 const LIMITS: Partial<Record<keyof ViaParams, [number, number]>> = {
   drill: [0.02, 3],
+  traceW: [0.02, 3],
   pad: [0.03, 5],
   antipad: [0.04, 8],
   pitch: [0.1, 10],

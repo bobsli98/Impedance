@@ -1,10 +1,10 @@
 import '../styles.css';
 import './via.css';
-import { ViaStore, VIA_LEVELS, type ViaState, type ViaView, type ViaField, type SliceKind, type ViaPrecision, type ViaUI } from './store';
-import { ViaLiveSolver, ViaBatch, type ViaStage } from './client';
+import { ViaStore, VIA_LEVELS, type ViaState, type ViaView, type ViaField, type ViaPrecision, type ViaUI } from './store';
+import { ViaLiveSolver, ViaBatch, ViaFieldSolver, type ViaStage } from './client';
 import { ViaControls } from './ui/controls';
 import { SideView } from './ui/sideview';
-import { TopView } from './ui/topview';
+import { TopView, cutSlots, currentSlot } from './ui/topview';
 import { ViaResults } from './ui/results';
 import { ViaBottom } from './ui/bottom';
 import { openStackupEditor } from '../suite/stackupEditor';
@@ -21,6 +21,7 @@ import { sParams, dB } from './line';
 import { el, icon, segmented, toggle, toast, download } from '../ui/dom';
 import { fmt, type LengthUnit } from '../app/units';
 import type { ViaResult } from './types';
+import type { Field3D } from './field3d';
 
 const store = new ViaStore();
 
@@ -88,7 +89,6 @@ const solver = new ViaLiveSolver(
     if (u.error) {
       results.setError(u.error);
       side.setResult(null);
-      top.setResult(null);
       bottom.setResult(null);
       lastResult = null;
       return;
@@ -102,8 +102,9 @@ const solver = new ViaLiveSolver(
     tabs.render();
     results.setResult(u.result, u.key, u.stage);
     side.setResult(u.result);
-    top.setResult(u.result);
     bottom.setResult(u.result);
+    // the field picture follows once the numbers are final
+    if (u.stage === 'final') requestField();
   },
   () => ({ drag: [1, 2], live: [1, 2], final: VIA_LEVELS[store.ui.precision] }),
   () => store.interacting,
@@ -202,22 +203,49 @@ const fieldSeg = segmented<ViaField>(
   () => store.ui.field,
   (v) => store.setUI({ field: v }),
 );
-const sliceSeg = segmented<SliceKind>(
-  [
-    { value: 'gap', label: 'Dielektrikum', title: 'Schnitt im Dielektrikum zwischen zwei Ebenen: Signal- und Masse-Vias' },
-    { value: 'plane', label: 'Ebene', title: 'Schnitt durch eine Ebene: Via im Antipad' },
-  ],
-  () => store.ui.slice,
-  (v) => store.setUI({ slice: v }),
-  'small',
-);
+// height of the top view: a copper layer or the middle of a dielectric
+const cutSel = el('select', { title: 'Höhe des Schnitts der Draufsicht', class: 'cut-select' }) as HTMLSelectElement;
+cutSel.addEventListener('change', () => store.setUI({ cut: Number(cutSel.value) }));
+function syncCutSelect(): void {
+  const slots = cutSlots(store.stack, store.params.entry, store.params.exit);
+  const cur = currentSlot(store).slot;
+  const sig = JSON.stringify(slots.map((x) => x.label));
+  if (cutSel.dataset.sig !== sig) {
+    cutSel.replaceChildren(...slots.map((x) => el('option', { value: String(x.slot) }, [x.label])));
+    cutSel.dataset.sig = sig;
+  }
+  cutSel.value = String(cur);
+}
+
+// ------------------------------------------------------------------ 3D field for the pictures
+const fieldKey = () => JSON.stringify([store.stack, store.params, store.ui.precision]);
+let field: { key: string; field: Field3D | null; error?: string } | null = null;
+const fieldSolver = new ViaFieldSolver((key, f, error) => {
+  field = { key, field: f, error };
+  pushField();
+});
+function requestField(): void {
+  if (store.ui.field === 'geometry' || !lastResult) return;
+  const k = fieldKey();
+  if (field?.key === k) return;
+  fieldSolver.request(k, store.stack, store.params, store.ui.precision);
+}
+/** Hand the field to the views: current, or the previous one faded while the next is computed. */
+function pushField(): void {
+  const fresh = !!field && field.key === fieldKey();
+  const status = fresh ? (field!.error ? `⚠ Feld: ${field!.error}` : null) : lastResult ? 'Feld wird berechnet …' : null;
+  // without valid numbers (geometry error) there is no field either
+  const f = fresh || lastResult ? (field?.field ?? null) : null;
+  side.setField(f, fresh && !!f, status);
+  top.setField(f, fresh && !!f, status);
+}
 const cmapSel = el('select', { title: 'Farbskala', class: 'adv' }) as HTMLSelectElement;
 for (const c of ['inferno', 'magma', 'plasma', 'viridis', 'turbo']) cmapSel.append(el('option', { value: c }, [c]));
 cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value as ViaUI['colormap'] }));
 const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), 'Logarithmische Farbskala');
 tLog.root.classList.add('adv');
 const viewHost = el('div', { class: 'via-views' }, [side.root, top.root]);
-const viewToolbar = el('div', { class: 'view-toolbar' }, [viewSeg.root, fieldSeg.root, sliceSeg.root, el('div', { class: 'tb-spacer' }), cmapSel, tLog.root]);
+const viewToolbar = el('div', { class: 'view-toolbar' }, [viewSeg.root, fieldSeg.root, cutSel, el('div', { class: 'tb-spacer' }), cmapSel, tLog.root]);
 
 // ------------------------------------------------------------------ layout
 const splitter = el('div', { class: 'splitter', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
@@ -356,10 +384,10 @@ function syncToolbar(): void {
   precSeg.sync();
   viewSeg.sync();
   fieldSeg.sync();
-  sliceSeg.sync();
+  syncCutSelect();
   tLog.sync();
   cmapSel.value = store.ui.colormap;
-  sliceSeg.root.style.display = store.ui.view === 'top' ? '' : 'none';
+  cutSel.style.display = store.ui.view === 'top' ? '' : 'none';
   const fieldShown = store.ui.field !== 'geometry';
   cmapSel.style.display = fieldShown ? '' : 'none';
   tLog.root.style.display = fieldShown && store.ui.field === 'emag' ? '' : 'none';
@@ -380,6 +408,7 @@ store.subscribe(({ params, ui }) => {
     top.update();
     results.sync();
     syncToolbar();
+    pushField();
     solver.request(store.stack, store.params);
   }
   if (ui) {
@@ -387,8 +416,8 @@ store.subscribe(({ params, ui }) => {
     results.sync();
     bottom.sync();
     syncToolbar();
-    side.draw();
-    top.draw();
+    pushField();
+    requestField();
   }
 });
 
@@ -450,7 +479,7 @@ function exportJSON(): void {
     params: store.params,
     board: { mode: store.stackMode, quick: store.stackMode === 'quick' ? store.quick : undefined },
     stackup: store.stack,
-    result: r ? { ...r, field: undefined } : null,
+    result: r,
   };
   download('via.json', JSON.stringify(out, null, 2), 'application/json');
 }

@@ -225,21 +225,3 @@ export function solveBem(bodies: Body[], volts: number[][]): BemSolution {
   });
   return { panels: P, sigma, phiInf: xs.map((x) => x[N]), Q };
 }
-
-/** Potential and |E| at a point (midpoint rule; fine away from the boundary). */
-export function evalField(sol: BemSolution, e: number, x: number, y: number): { phi: number; ex: number; ey: number } {
-  const s = sol.sigma[e];
-  let phi = 0, ex = 0, ey = 0;
-  const P = sol.panels;
-  for (let j = 0; j < P.length; j++) {
-    const p = P[j];
-    const dx = x - p.mx, dy = y - p.my;
-    const r2 = dx * dx + dy * dy + 1e-30;
-    const q = s[j] * p.len;
-    phi += q * Math.log(r2);
-    ex += (q * dx) / r2;
-    ey += (q * dy) / r2;
-  }
-  const k = 1 / (2 * Math.PI);
-  return { phi: -0.5 * k * phi + sol.phiInf[e], ex: k * ex, ey: k * ey };
-}

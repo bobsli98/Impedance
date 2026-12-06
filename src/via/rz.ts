@@ -13,7 +13,6 @@ import { assemble, dirichletMatrix, factorIC, solvePotential, energyProduct, mat
 import { subdivide, mergeClose, levelScale, type Mesh, type Feat } from '../core/mesh';
 import { EPS0 } from '../core/solve';
 import { holeRadius, type ViaGeom } from './geometry';
-import type { RZField } from './types';
 
 export interface ModeRadii {
   /** radius of the coaxial return shell (equivalent of the return vias) */
@@ -30,7 +29,6 @@ export interface RZSolution {
   C: number;
   nodes: number;
   iterations: number;
-  field?: RZField;
 }
 
 const CELL_DIEL = 0, CELL_SIG = 1, CELL_GND = 2;
@@ -182,7 +180,7 @@ export function buildRZMesh(g: ViaGeom, m: ModeRadii, level: number, zExtra: num
   return mesh;
 }
 
-export function solveRZ(g: ViaGeom, m: ModeRadii, level: number, wantField = false, zExtra: number[] = [], tol = 1e-9): RZSolution {
+export function solveRZ(g: ViaGeom, m: ModeRadii, level: number, zExtra: number[] = [], tol = 1e-9): RZSolution {
   const mesh = buildRZMesh(g, m, level, zExtra);
   const K = assemble(mesh, false);
   const A = dirichletMatrix(K, mesh);
@@ -206,6 +204,5 @@ export function solveRZ(g: ViaGeom, m: ModeRadii, level: number, wantField = fal
   }
   const C = energyProduct(K, mesh, u, u) * scale;
   const out: RZSolution = { zRows: mesh.z, qRows, C, nodes: N, iterations: sol.iterations };
-  if (wantField) out.field = { r: mesh.r, z: mesh.z, u: Float32Array.from(u), cell: mesh.cell, er: mesh.erCell };
   return out;
 }

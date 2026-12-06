@@ -140,7 +140,11 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
   differenzielles Paar mit gemeinsamem ovalem oder getrennten runden Antipads.
 - **Signalführung:** Ein- und Ausstiegslage sind frei wählbare Signallagen. Was
   vom Via darüber oder darunter übrig bleibt, ist ein offener Stub. Stubs lassen
-  sich von oben oder unten rückbohren (Reststub, Bohrdurchmesser).
+  sich von oben oder unten rückbohren (Reststub, Bohrdurchmesser). Die
+  Leiterbahnen der Anbindung (Breite W) laufen auf der Eingangslage in die eine
+  und auf der Ausgangslage in die andere Richtung, beim Paar parallel quer zur
+  Paarachse. Die Masse-Vias werden so verteilt, dass sie dazwischen Platz lassen;
+  liegt trotzdem eines auf einer Leiterbahn, gibt es eine Warnung.
 - **Geometrie:** Bohrung, Pad, Antipad auf allen Ebenen, Pitch des Paars,
   nicht-funktionale Pads (Experte), Masse-Vias (1–8 Stück, beim Paar auch keine) mit Abstand und
   Bohrung. Unzulässige Geometrien (Pad kleiner als Bohrung, Masse-Via im Antipad,
@@ -153,10 +157,12 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
 - **Zielimpedanz:** Antipad (im Expertenmodus auch Pad, Masse-Via-Abstand,
   Bohrung oder Pitch) wird automatisch angepasst, bis Z_via bzw. Z_diff
   stimmt.
-- **Ansichten:** Seitenansicht mit Lagenaufbau, Feldbild |E| oder Potential aus
-  dem r–z-Feldlöser und Z-Profil daneben. Draufsicht als Schnitt zwischen den
-  Ebenen (Signal- und Masse-Vias) oder durch eine Ebene (Antipad), jeweils mit
-  dem 2D-Feld.
+- **Ansichten:** Seitenansicht als Schnitt längs der Leiterbahnen mit
+  Lagenaufbau, Feldbild |E| oder Potential und Z-Profil daneben. Draufsicht als
+  Schnitt auf einer wählbaren Lage (Kupferlage oder Mitte eines Dielektrikums)
+  mit Leiterbahnen, Pads, Masse-Vias und Antipads. Beide Feldbilder kommen aus
+  einer 3D-Lösung mit der Anbindung (siehe Methode); ein Tooltip zeigt |E| und
+  Potential.
 - **Einfach und Experte** wie im Leiterbahn-Tool; Undo/Redo, Teilen-Link mit
   Parametern und Lagenaufbau, JSON-Export und -Import.
 - **Profile** wie im Leiterbahn-Tool, je mit eigener Leiterplatte (Schnell oder
@@ -216,15 +222,27 @@ je Scheibe in z eine Kapazität C und eine Induktivität L.
 - **Frequenzgang:** Jede Scheibe ist ein verlustbehaftetes Leitungsstück mit dem
   tan δ ihrer Lage; die Stubs sind offene Leitungen an den Ports. Das TDR
   entsteht aus S11 per FFT mit Gauß-Flanke.
+- **Feldbild:** Das rotationssymmetrische Modell kennt weder einzelne Masse-Vias
+  noch die Leiterbahnen, sein Feld sähe aus wie ein Pad, das nach allen Seiten
+  gleich absteht. Die Bilder kommen deshalb aus einer eigenen quasistatischen
+  3D-Lösung: finite Integration auf einem gestuften, an alle Kanten angepassten
+  Gitter (Leitwert jeder Gitterkante aus εr und Fläche der vier angrenzenden
+  Zellen), runde Leiter als Treppe, natürliche Ränder an der Box, sodass eine
+  Leiterbahn über den Rand hinaus als gleichförmige Leitung weiterläuft, gelöst
+  mit MIC(0)-PCG in einem eigenen Worker (typisch 0,1–0,7 s). Die Kennwerte
+  bleiben beim Leitungsmodell von Pad zu Pad.
 
 Geprüft wird gegen exakte Lösungen (Koax im r–z-Löser, Koax, exzentrischer
 Koax und Zweidraht-Leitung im Randelementlöser, angepasste Leitung und
-λ/4-Stub im Leitungsmodell), siehe `tests/via.test.ts`.
+λ/4-Stub im Leitungsmodell), siehe `tests/via.test.ts`. Der 3D-Löser trifft
+den Plattenkondensator exakt und eine Stripline auf unter 1 % gegenüber dem
+2D-Feldlöser; dazu kommen Prüfungen der Anbindung (Feld nur unter der
+Leiterbahn, Gegentakt antisymmetrisch), siehe `tests/field3d.test.ts`.
 
 **Grenzen:** Das Modell ist quasistatisch und gilt, solange die
 Ebenenabstände klein gegen die Wellenlänge sind. Resonanzen zwischen
-Ebenenpaaren, Abstrahlung und die genaue Lage der Leiterbahnanschlüsse bildet es
-nicht ab. Bei nur einem oder zwei Masse-Vias und bei Paaren ist die
+Ebenenpaaren und Abstrahlung bildet es nicht ab; die Leiterbahnanschlüsse
+gehen nur ins Feldbild ein, nicht in die Kennwerte. Bei nur einem oder zwei Masse-Vias und bei Paaren ist die
 Rotationssymmetrie ein Ersatzmodell; gestapelte Microvias werden als eine Hülse
 mit Pads auf jeder Lage gerechnet.
 
@@ -237,6 +255,6 @@ src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Zie
 src/worker/   Web-Worker-Protokoll und Solver-Worker (Leiterbahn)
 src/app/      Zustand (Undo, URL, Persistenz), Parameterdefinitionen, Einheiten
 src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Diagramm
-src/via/      Via-Tool: r–z-FEM, Randelemente, Leitungsmodell, Worker, Zustand, UI
+src/via/      Via-Tool: r–z-FEM, Randelemente, Leitungsmodell, 3D-Feld, Worker, Zustand, UI
 tests/        Genauigkeit gegen analytische Lösungen, Funktions- und Topologietests
 ```

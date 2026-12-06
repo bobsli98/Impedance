@@ -1,15 +1,18 @@
-// Side view of the via (cut through the axis): stackup, copper, field of the
-// axisymmetric solution and the local impedance profile along z.
+// Side view of the via: a vertical cut along the connecting traces through
+// the (+) via, with stackup, copper, the 3D field and the local impedance
+// profile along z.
 
 import type { ViaStore } from '../store';
-import type { ViaResult, RZField } from '../types';
+import type { ViaResult } from '../types';
+import type { Field3D } from '../field3d';
 import { buildViaGeom, holeRadius, type ViaGeom } from '../geometry';
-import { gndPositions } from '../slices';
+import { gndPositions, sigCentres, connection } from '../slices';
 import { profile } from '../line';
 import { layerZ } from '../../suite/stackup';
 import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el } from '../../ui/dom';
-import { HiDPICanvas, lut, findCell, weightedPercentile, niceStep, tag, COPPER } from './draw';
+import { HiDPICanvas, niceStep, tag, COPPER } from './draw';
+import { sideSlice, paintSlice, probe, type Slice2D } from './fieldSlice';
 
 interface Frame {
   /** main area in px */
@@ -33,7 +36,11 @@ export class SideView {
   private geomErr: string | null = null;
   private res: ViaResult | null = null;
   private img: { key: string; canvas: HTMLCanvasElement } | null = null;
-  private nodeE: { field: RZField; e: Float32Array; eref: number } | null = null;
+  /** the 3D field, whether it belongs to the current parameters, and a status line */
+  private field: Field3D | null = null;
+  private fresh = false;
+  private status: string | null = null;
+  private slice: { field: Field3D; s: Slice2D } | null = null;
   private frame: Frame | null = null;
   private hover: { x: number; y: number } | null = null;
   private tip: HTMLElement;
@@ -70,21 +77,28 @@ export class SideView {
     this.draw();
   }
 
-  private fieldMode(): boolean {
-    return this.store.ui.field !== 'geometry' && !!this.res?.field && !!this.geom;
+  /** fresh: the field belongs to the current parameters (otherwise it is shown faded) */
+  setField(f: Field3D | null, fresh: boolean, status: string | null): void {
+    this.field = f;
+    this.fresh = fresh;
+    this.status = status;
+    this.draw();
   }
 
-  /** half-width of the shown world */
-  private halfWidth(g: ViaGeom): number {
-    const p = this.store.params;
-    const gnd = p.gnd > 0 ? p.gndDist + p.gndDrill / 2 : 0;
-    if (this.fieldMode()) {
-      const R = this.res!.odd.Rshell;
-      const cap = Math.max(gnd, p.antipad / 2, g.rPad) * 1.7;
-      return Math.max(Math.min(R, cap), p.antipad / 2, g.rPad) * 1.1;
-    }
-    if (p.diff) return (p.pitch / 2 + Math.max(gnd, p.antipad / 2, g.rPad)) * 1.1;
-    return Math.max(gnd, p.antipad / 2, g.rPad) * 1.15;
+  private fieldMode(): boolean {
+    return this.store.ui.field !== 'geometry' && !!this.geom;
+  }
+
+  private cutSlice(): Slice2D | null {
+    const f = this.field;
+    if (!f) return null;
+    if (this.slice?.field !== f) this.slice = { field: f, s: sideSlice(f) };
+    return this.slice.s;
+  }
+
+  /** half-width of the shown world: the box of the field model */
+  private halfWidth(): number {
+    return connection(this.store.params).half;
   }
 
   private layout(g: ViaGeom): Frame {
@@ -94,7 +108,7 @@ export class SideView {
     const w = W - left - right, h = H - top - bot;
     const air = g.H * 0.1;
     const zTop = -air, zBot = g.H + air;
-    const hw = this.halfWidth(g);
+    const hw = this.halfWidth();
     const s = Math.min(w / (2 * hw), h / (zBot - zTop));
     const used = (zBot - zTop) * s;
     return { x0: left, y0: top + (h - used) / 2, w, h: used, s, cx: left + w / 2, zTop, px0: W - pw - 10, pw };
@@ -119,9 +133,9 @@ export class SideView {
     }
     const f = (this.frame = this.layout(g));
     const field = this.fieldMode();
-    this.drawBands(f, g, field);
-    if (field) this.drawField(f);
-    this.drawCopper(f, g, field);
+    this.drawBands(f, g, field && !!this.field);
+    if (field && this.field) this.drawField(f);
+    this.drawCopper(f, g);
     this.drawLabels(f, g, field);
     this.drawProfile(f, g);
   }
@@ -168,171 +182,82 @@ export class SideView {
   }
 
   private holeRects(f: Frame, z0: number, z1: number, r: number): [number, number, number, number][] {
-    const p = this.store.params;
-    const cs = p.diff && !this.fieldMode() ? [-p.pitch / 2, p.pitch / 2] : [0];
-    return cs.map((c) => [this.X(f, c - r), this.Y(f, z0), 2 * r * f.s, (z1 - z0) * f.s]);
+    return [[this.X(f, -r), this.Y(f, z0), 2 * r * f.s, (z1 - z0) * f.s]];
   }
 
   private fieldKey(): string {
     const ui = this.store.ui;
     const f = this.frame!;
-    return [ui.field, ui.colormap, ui.logScale, this.c.w, this.c.h, f.s, f.cx, f.y0, this.res?.ms, this.res?.levels.join()].join('|');
-  }
-
-  private nodeField(field: RZField): { e: Float32Array; eref: number } {
-    if (this.nodeE?.field === field) return this.nodeE;
-    const { r, z, u, cell } = field;
-    const nr = r.length, nz = z.length;
-    const e = new Float32Array(nr * nz), wsum = new Float32Array(nr * nz);
-    const cellE: number[] = [], cellW: number[] = [];
-    for (let k = 0; k < nz - 1; k++) {
-      for (let i = 0; i < nr - 1; i++) {
-        const q = k * (nr - 1) + i;
-        if (cell[q] !== 0) continue;
-        const n = k * nr + i;
-        const dr = r[i + 1] - r[i], dz = z[k + 1] - z[k];
-        const gr = (u[n + 1] - u[n] + u[n + nr + 1] - u[n + nr]) / (2 * dr);
-        const gz = (u[n + nr] - u[n] + u[n + nr + 1] - u[n + 1]) / (2 * dz);
-        const m = Math.hypot(gr, gz);
-        cellE.push(m);
-        cellW.push(dr * dz);
-        for (const nn of [n, n + 1, n + nr, n + nr + 1]) {
-          e[nn] += m;
-          wsum[nn] += 1;
-        }
-      }
-    }
-    for (let n = 0; n < e.length; n++) e[n] = wsum[n] > 0 ? e[n] / wsum[n] : 0;
-    const eref = weightedPercentile(cellE, cellW, 0.99);
-    this.nodeE = { field, e, eref };
-    return this.nodeE;
+    return [ui.field, ui.colormap, ui.logScale, this.c.w, this.c.h, f.s, f.cx, f.y0, this.field?.ms, this.field?.nodes].join('|');
   }
 
   private drawField(f: Frame): void {
-    const res = this.res!;
-    const fld = res.field!.rz;
+    const sl = this.cutSlice();
+    if (!sl) return;
     const key = this.fieldKey();
     if (!this.img || this.img.key !== key) {
-      const W = Math.round(f.w), Hh = Math.round(f.h);
-      const cv = document.createElement('canvas');
-      cv.width = Math.max(1, W);
-      cv.height = Math.max(1, Hh);
-      const cx = cv.getContext('2d')!;
-      const im = cx.createImageData(cv.width, cv.height);
-      const { r, z, u, cell } = fld;
-      const nr = r.length;
       const ui = this.store.ui;
-      const L = lut(ui.colormap);
-      const pot = ui.field === 'potential';
-      const ne = pot ? null : this.nodeField(fld);
-      const R = r[nr - 1];
-      const logS = ui.logScale;
-      for (let py = 0; py < cv.height; py++) {
-        const zz = f.zTop + (py + 0.5) / f.s;
-        const k = findCell(z, zz);
-        const tz = Math.min(1, Math.max(0, (zz - z[k]) / (z[k + 1] - z[k])));
-        for (let px = 0; px < cv.width; px++) {
-          const xx = (f.x0 + px + 0.5 - f.cx) / f.s;
-          const rr = Math.abs(xx);
-          if (rr >= R) continue;
-          const i = findCell(r, rr);
-          if (cell[k * (nr - 1) + i] !== 0) continue;
-          const tr = (rr - r[i]) / (r[i + 1] - r[i]);
-          const n = k * nr + i;
-          const a = pot ? u : ne!.e;
-          const v = (1 - tz) * ((1 - tr) * a[n] + tr * a[n + 1]) + tz * ((1 - tr) * a[n + nr] + tr * a[n + nr + 1]);
-          let t: number;
-          if (pot) t = v;
-          else {
-            const x = v / ne!.eref;
-            t = logS ? 1 + Math.log10(Math.max(x, 1e-6)) / 2 : x;
-          }
-          const c = Math.round(Math.min(1, Math.max(0, t)) * 255) * 3;
-          const o = (py * cv.width + px) * 4;
-          im.data[o] = L[c];
-          im.data[o + 1] = L[c + 1];
-          im.data[o + 2] = L[c + 2];
-          im.data[o + 3] = 255;
-        }
-      }
-      cx.putImageData(im, 0, 0);
-      this.img = { key, canvas: cv };
+      const canvas = paintSlice(sl, ui.field === 'potential' ? 'potential' : 'emag', ui.colormap, ui.logScale, f.w, f.h, (px, py) => [
+        (f.x0 + px - f.cx) / f.s,
+        f.zTop + py / f.s,
+      ]);
+      this.img = { key, canvas };
     }
-    this.c.ctx.drawImage(this.img.canvas, f.x0, f.y0, f.w, f.h);
+    const ctx = this.c.ctx;
+    ctx.save();
+    // a field of earlier parameters stays visible, faded, until the new one is there
+    if (!this.fresh) ctx.globalAlpha = 0.3;
+    ctx.drawImage(this.img.canvas, f.x0, f.y0, f.w, f.h);
+    ctx.restore();
   }
 
-  private drawCopper(f: Frame, g: ViaGeom, field: boolean): void {
+  private drawCopper(f: Frame, g: ViaGeom): void {
     const ctx = this.c.ctx;
     const p = this.store.params;
-    const pair = p.diff && !field;
-    const cs = pair ? [-p.pitch / 2, p.pitch / 2] : [0];
+    const conn = connection(p);
     const xl = f.x0, xr = f.x0 + f.w;
     const rect = (x0: number, z0: number, x1: number, z1: number) => {
       const a = this.X(f, x0), b = this.X(f, x1);
       ctx.fillRect(Math.min(a, b), this.Y(f, z0), Math.max(1, Math.abs(b - a)), Math.max(1.2, (z1 - z0) * f.s));
     };
-    const rAp = field ? this.res!.odd.rAp : p.antipad / 2;
+    const rAp = p.antipad / 2;
+    const wl = (xl - f.cx) / f.s, wr = (xr - f.cx) / f.s;
     ctx.fillStyle = COPPER;
-    // planes with their antipad holes
+    // planes with their antipad hole (round, or the end of the oval: same width along the cut)
     for (const b of g.bands) {
       if (!b.plane) continue;
-      const wl = (xl - f.cx) / f.s, wr = (xr - f.cx) / f.s;
       if (!b.drilled) {
         rect(wl, b.z0, wr, b.z1);
         continue;
       }
       const rh = holeRadius(g, b, rAp);
-      if (pair && p.antipadShape === 'oval') {
-        rect(wl, b.z0, -p.pitch / 2 - rh, b.z1);
-        rect(p.pitch / 2 + rh, b.z0, wr, b.z1);
-      } else if (pair) {
-        rect(wl, b.z0, -p.pitch / 2 - rh, b.z1);
-        if (p.pitch / 2 - rh > -p.pitch / 2 + rh) rect(-p.pitch / 2 + rh, b.z0, p.pitch / 2 - rh, b.z1);
-        rect(p.pitch / 2 + rh, b.z0, wr, b.z1);
-      } else {
-        rect(wl, b.z0, -rh, b.z1);
-        rect(rh, b.z0, wr, b.z1);
-      }
+      rect(wl, b.z0, -rh, b.z1);
+      rect(rh, b.z0, wr, b.z1);
     }
-    // return vias in the cut plane (through the whole board)
-    if (!field && p.gnd > 0) {
-      const gr = p.gndDrill / 2;
-      ctx.fillStyle = 'rgba(212,146,79,0.7)';
-      for (const [x, y] of gndPositions(p)) if (Math.abs(y) < 1e-6) rect(x - gr, 0, x + gr, g.H);
-    }
-    // equivalent return shell of the axisymmetric model
-    if (field) {
-      const R = this.res!.odd.Rshell;
-      if (this.X(f, R) < xr) {
-        ctx.save();
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = 'rgba(212,146,79,0.8)';
-        ctx.lineWidth = 1.5;
-        for (const sx of [-1, 1]) {
-          ctx.beginPath();
-          ctx.moveTo(this.X(f, sx * R), this.Y(f, 0));
-          ctx.lineTo(this.X(f, sx * R), this.Y(f, g.H));
-          ctx.stroke();
-        }
-        ctx.restore();
+    // return vias the cut passes through (the others lie beside it, see the top view)
+    const rg = p.gndDrill / 2;
+    const [sx, sy] = sigCentres(p)[0];
+    for (const [gx, gy] of gndPositions(p)) {
+      const along = conn.axis === 'x' ? gx - sx : gy - sy;
+      const across = conn.axis === 'x' ? gy - sy : gx - sx;
+      if (Math.abs(across) < rg) {
+        const c = Math.sqrt(rg * rg - across * across);
+        ctx.fillStyle = 'rgba(212,146,79,0.85)';
+        rect(along - c, 0, along + c, g.H);
       }
     }
     // barrel, pads, connecting traces
     ctx.fillStyle = COPPER;
-    for (const c of cs) {
-      rect(c - g.a, g.z0, c + g.a, g.z1);
-      for (const pd of g.pads) rect(c - g.rPad, pd.z0, c + g.rPad, pd.z1);
-    }
+    rect(-g.a, g.z0, g.a, g.z1);
+    for (const pd of g.pads) rect(-g.rPad, pd.z0, g.rPad, pd.z1);
     const st = this.store.stack;
     const zz = layerZ(st);
-    const trace = (layer: number, dir: -1 | 1) => {
-      const c = pair ? (dir < 0 ? cs[0] : cs[1]) : 0;
-      const edge = dir < 0 ? (xl - f.cx) / f.s : (xr - f.cx) / f.s;
-      ctx.fillStyle = 'rgba(255,190,120,0.95)';
-      rect(Math.min(c, edge), zz.cuTop[layer], Math.max(c, edge), zz.cuBot[layer]);
-    };
-    trace(p.entry, -1);
-    trace(p.exit, 1);
+    ctx.fillStyle = 'rgba(255,190,120,0.95)';
+    for (const l of conn.lanes) {
+      if (l.via !== 0) continue;
+      const lo = conn.axis === 'x' ? l.x0 : l.y0, hi = conn.axis === 'x' ? l.x1 : l.y1;
+      rect(Math.max(lo, wl), zz.cuTop[l.layer], Math.min(hi, wr), zz.cuBot[l.layer]);
+    }
     // back-drill outline
     if (g.holes.length) {
       ctx.save();
@@ -363,8 +288,9 @@ export class SideView {
     // signal direction
     const yIn = this.Y(f, (zz.cuTop[p.entry] + zz.cuBot[p.entry]) / 2);
     const yOut = this.Y(f, (zz.cuTop[p.exit] + zz.cuBot[p.exit]) / 2);
+    const yTagOut = yOut + (p.exit > p.entry ? 13 : -13);
     tag(ctx, 'Signal ein', f.x0 + 6, yIn + (p.entry < p.exit ? -13 : 13), { color: '#ffd2a0' });
-    tag(ctx, 'Signal aus', f.x0 + f.w - 6, yOut + (p.exit > p.entry ? 13 : -13), { color: '#ffd2a0', align: 'right' });
+    tag(ctx, 'Signal aus', f.x0 + f.w - 6, yTagOut, { color: '#ffd2a0', align: 'right' });
     // dielectric annotations (geometry view)
     if (!field) {
       ctx.fillStyle = 'rgba(150,200,160,0.75)';
@@ -374,6 +300,8 @@ export class SideView {
         if (b.kind !== 'diel') continue;
         const hpx = (b.z1 - b.z0) * f.s;
         if (hpx < 13) continue;
+        // the right edge belongs to the exit tag there
+        if (Math.abs((this.Y(f, b.z0) + this.Y(f, b.z1)) / 2 - yTagOut) < 12) continue;
         const d = st.diel[b.idx];
         ctx.fillText(`${d.type === 'core' ? 'Core' : 'Prepreg'} · ${fmtLen(d.h, u, 3)} ${UNIT_LABEL[u]} · εr ${fmt(d.er, 3)}`, f.x0 + f.w - 6, (this.Y(f, b.z0) + this.Y(f, b.z1)) / 2 + 4);
       }
@@ -383,7 +311,7 @@ export class SideView {
     const stubs: [number, number][] = [];
     if (g.stubTop > 0.02) stubs.push([g.z0, g.upper.z]);
     if (g.stubBot > 0.02) stubs.push([g.lower.z, g.z1]);
-    const xs = this.X(f, (p.diff && !field ? p.pitch / 2 : 0) + g.rPad) + 8;
+    const xs = this.X(f, g.rPad) + 8;
     for (const [a, b] of stubs) {
       const ya = this.Y(f, a), yb = this.Y(f, b);
       ctx.strokeStyle = 'rgba(251,146,60,0.9)';
@@ -396,12 +324,17 @@ export class SideView {
       ctx.stroke();
       if (yb - ya > 18) tag(ctx, `Stub ${fmtLen(b - a, u, 3)} ${UNIT_LABEL[u]}`, xs + 9, (ya + yb) / 2, { color: '#fdba74' });
     }
+    const rg = p.gndDrill / 2;
+    const [sx, sy] = sigCentres(p)[0];
+    const conn = connection(p);
+    const gndCut = gndPositions(p).some(([gx, gy]) => Math.abs(conn.axis === 'x' ? gy - sy : gx - sx) < rg);
+    const cutTxt = (p.diff ? 'Schnitt durch Via + längs der Leiterbahnen' : 'Schnitt längs der Leiterbahnen') + (p.gnd > 0 && !gndCut ? ' · Masse-Vias liegen daneben' : '');
     if (field) {
-      const R = this.res!.odd.Rshell;
-      const txt = p.diff ? 'Feld: Ersatzmodell je Via, Gegentakt (rotationssymmetrisch)' : 'Feld: rotationssymmetrische Lösung';
+      const txt = `3D-Feld${p.diff ? ', Gegentakt' : ''} · ${cutTxt}`;
       tag(ctx, txt, f.x0 + 6, f.y0 - 14, { color: 'rgba(210,222,235,0.85)' });
-      if (this.X(f, R) < f.x0 + f.w) tag(ctx, `Rückstrom-Ersatzradius ${fmtLen(R, u, 3)} ${UNIT_LABEL[u]}`, this.X(f, R) - 4, this.Y(f, g.H) + 14, { align: 'right', color: '#e8b27a' });
-    }
+      const st = this.status ?? (this.field && this.field.omitted ? `${this.field.omitted} Masse-Via${this.field.omitted > 1 ? 's' : ''} auf der Leiterbahn – im Feld weggelassen` : null);
+      if (st) tag(ctx, st, f.x0 + f.w - 6, f.y0 - 14, { align: 'right', color: st.startsWith('⚠') ? '#f87171' : '#e8b27a' });
+    } else tag(ctx, cutTxt, f.x0 + 6, f.y0 - 14, { color: 'rgba(210,222,235,0.7)' });
   }
 
   private drawProfile(f: Frame, g: ViaGeom): void {
@@ -496,6 +429,9 @@ export class SideView {
         lines.push(`C ${fmt((s.C / ((s.z1 - s.z0) * 1e-3)) * 1e12 * 1e-3, 3)} pF/mm · L ${fmt((s.L / ((s.z1 - s.z0) * 1e-3)) * 1e9 * 1e-3, 3)} nH/mm`);
       }
     }
+    const sl = this.store.ui.field !== 'geometry' && this.fresh ? this.cutSlice() : null;
+    const pr = sl ? probe(sl, (h.x - f.cx) / f.s, z) : null;
+    if (pr) lines.push(`|E| ${fmt(pr.e, 3)} V/mm · φ ${fmt(pr.phi, 3)} V <span class="muted">(bei ${p.diff ? '±1' : '1'} V)</span>`);
     this.tip.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
     this.tip.classList.remove('hidden');
     const tw = this.tip.offsetWidth;

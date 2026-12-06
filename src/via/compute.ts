@@ -4,9 +4,8 @@
 import type { Stackup } from '../suite/stackup';
 import { buildViaGeom, holeRadius, padAt, type ViaGeom, type Band } from './geometry';
 import { solveRZ, type ModeRadii, type RZSolution } from './rz';
-import { solveBem } from './bem';
-import { equivalentRadii, checkLayout, sampleSlice, sliceBodies, topExtent } from './slices';
-import type { ViaParams, ViaResult, ModeLine, Slice, SliceField } from './types';
+import { equivalentRadii, checkLayout } from './slices';
+import type { ViaParams, ViaResult, ModeLine, Slice } from './types';
 
 const MU0 = 4e-7 * Math.PI;
 
@@ -94,25 +93,18 @@ function modeLine(g: ViaGeom, defs: SliceDef[], Cs: number[], m: ModeRadii, Ctot
   return { slices, Lpath, Cpath, Lstub, Cstub, tpath, tstubTop: tTop, tstubBot: tBot, zpath: Math.sqrt(Lpath / Cpath), Ctotal, Rshell: m.R, rAp: m.rAp };
 }
 
-export interface ViaComputeOptions {
-  wantField?: boolean;
-}
-
-export function computeVia(stack: Stackup, p: ViaParams, levels: number[], opts: ViaComputeOptions = {}): ViaResult {
+export function computeVia(stack: Stackup, p: ViaParams, levels: number[]): ViaResult {
   const t0 = performance.now();
   const g = buildViaGeom(stack, p);
   const warnings = [...g.warnings, ...checkLayout(p, g)];
-  const eq = equivalentRadii(p, g, !!opts.wantField);
+  const eq = equivalentRadii(p, g);
   const defs = sliceDefs(g);
   const cuts = [...new Set(defs.flatMap((d) => [d.z0, d.z1]))];
-  const finest = Math.max(...levels);
   const modes: ModeRadii[] = eq.even ? [eq.odd, eq.even] : [eq.odd];
-  let field: ViaResult['field'] | undefined;
   const lines: ModeLine[] = [];
   const zCoarseFine: number[][] = [];
-  for (let mi = 0; mi < modes.length; mi++) {
-    const m = modes[mi];
-    const sols = levels.map((lev) => solveRZ(g, m, lev, !!opts.wantField && mi === 0 && lev === finest, cuts));
+  for (const m of modes) {
+    const sols = levels.map((lev) => solveRZ(g, m, lev, cuts));
     const perLevel = sols.map((s) => sliceCharges(defs, s));
     let Cs: number[], Ct: number;
     if (levels.length === 2) {
@@ -127,20 +119,6 @@ export function computeVia(stack: Stackup, p: ViaParams, levels: number[], opts:
       Ct = sols[0].C;
     }
     lines.push(modeLine(g, defs, Cs, m, Ct));
-    const fs = sols.find((s) => s.field);
-    if (fs?.field) field = { rz: fs.field };
-  }
-  if (field && opts.wantField) {
-    const bodies = sliceBodies(p, g);
-    const top: SliceField[] = [];
-    if (eq.gapSol) top.push(sampleSlice(eq.gapSol, 0, bodies.gap, false, 'Zwischen den Ebenen', topExtent(p)));
-    if (eq.planeSol) top.push(sampleSlice(eq.planeSol, 0, bodies.plane, true, 'In einer Ebene (Antipad)', topExtent(p)));
-    else {
-      // single round via: the plane slice is a coax; sample it for the picture
-      const ps = solveBem(bodies.plane, [[1]]);
-      top.push(sampleSlice(ps, 0, bodies.plane, true, 'In einer Ebene (Antipad)', topExtent(p)));
-    }
-    field.top = top;
   }
 
   const odd = lines[0], even = lines[1];
@@ -167,7 +145,6 @@ export function computeVia(stack: Stackup, p: ViaParams, levels: number[], opts:
     relErr,
     levels,
     slices2d: { gapR: modes.map((m) => m.R), planeR: modes.map((m) => m.rAp) },
-    field,
     warnings,
     ms: performance.now() - t0,
   };

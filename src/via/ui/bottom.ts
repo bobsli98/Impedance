@@ -25,6 +25,13 @@ const METHOD_HTML = `
       Ersatzradien des koaxialen Rückleiters und des Antipads, die im r–z-Modell dieselbe
       Kapazität je Länge ergeben. Bei einem Via mit rundem Antipad ist das exakt; bei Paaren
       und diskreten Masse-Vias ist es ein Ersatzmodell.</li>
+      <li><b>Feldbild:</b> eigene 3D-Lösung (quasistatisch, finite Integration auf einem
+      gestuften Gitter, MIC-PCG) mit allem, was das Ersatzmodell nicht hat: den
+      Leiterbahnen an Eingang und Ausgang (Breite W, sie laufen in entgegengesetzte
+      Richtungen zwischen den Masse-Vias hindurch), jedem Masse-Via einzeln, runden oder
+      ovalen Antipads und der Rückbohrung. Die Seitenansicht ist der Schnitt längs der
+      Leiterbahnen, die Draufsicht ein Schnitt auf der gewählten Lage. Das Bild dient dem
+      Verständnis; die Kennwerte kommen aus dem Leitungsmodell von Pad zu Pad.</li>
     </ul>
   </div>
   <div>
@@ -43,8 +50,8 @@ const METHOD_HTML = `
     </ul>
     <h4>Grenzen</h4>
     <p>Das Modell ist quasistatisch. Es gilt, solange die Ebenenabstände klein gegen die
-    Wellenlänge sind. Resonanzen der Ebenenpaare, Abstrahlung und die genaue Lage der
-    Leiterbahnanschlüsse bildet es nicht ab. Bei nur einem oder zwei Masse-Vias und bei
+    Wellenlänge sind. Resonanzen der Ebenenpaare und Abstrahlung bildet es nicht ab; die
+    Leiterbahnanschlüsse gehen nur ins Feldbild ein, nicht in die Kennwerte. Bei nur einem oder zwei Masse-Vias und bei
     gestaffelten Microvias ist es eine Näherung. Gestapelte Microvias werden als eine Hülse
     mit Pads auf jeder Lage gerechnet.</p>
   </div>

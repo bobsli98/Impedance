@@ -189,8 +189,12 @@ export class ViaControls {
       if (bot > 0.06) parts.push(`unten ${L(bot)}${P().bdBot && bd.bot ? ' (rückgebohrt)' : ''}`);
       stubInfo.innerHTML = parts.length ? `<span>Stub</span> <b>${parts.join(' · ')}</b>` : '<span>Kein nennenswerter Stub</span>';
     });
+    // the traces leading to the pads: only for the field picture (the numbers start at the pads)
+    const traceRow = this.len('traceW', 'W', 'Leiterbreite Anbindung', 0.05, 0.6, {
+      title: 'Breite der Leiterbahnen an Eingang und Ausgang. Sie gehen ins Feldbild ein; die Kennwerte gelten von Pad zu Pad.',
+    });
     this.root.append(
-      this.section('Signalführung', [pathRow, stubInfo, bdTop.root, bdBot.root, restRow, bdRow], undefined, '', {
+      this.section('Signalführung', [pathRow, traceRow, stubInfo, bdTop.root, bdBot.root, restRow, bdRow], undefined, '', {
         id: 'path',
         summary: () => `${st().cu[P().entry]?.name} → ${st().cu[P().exit]?.name}`,
       }),

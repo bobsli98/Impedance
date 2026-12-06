@@ -12,6 +12,8 @@ export interface ViaParams {
   /** layers where the signal trace enters and leaves */
   entry: number;
   exit: number;
+  /** width of the traces that connect to the pads (field picture) */
+  traceW: number;
   /** drill (barrel outer) diameter */
   drill: number;
   pad: number;
@@ -79,29 +81,6 @@ export interface ModeLine {
   rAp: number;
 }
 
-export interface RZField {
-  r: Float64Array;
-  z: Float64Array;
-  /** potential per node (nr*nz, row-major by z) */
-  u: Float32Array;
-  /** cell material: 0 dielectric, 1 signal, 2 ground */
-  cell: Uint8Array;
-  er: Float32Array;
-}
-
-export interface SliceField {
-  /** sampling grid */
-  x0: number;
-  y0: number;
-  dx: number;
-  nx: number;
-  ny: number;
-  /** |E| and potential per sample, NaN inside conductors */
-  e: Float32Array;
-  phi: Float32Array;
-  label: string;
-}
-
 export interface ViaResult {
   diff: boolean;
   /** single-ended or odd mode (per via) */
@@ -124,7 +103,6 @@ export interface ViaResult {
   levels: number[];
   /** gap/plane equivalent radii from the 2D slices */
   slices2d?: { gapR: number[]; planeR: number[] };
-  field?: { rz: RZField; top?: SliceField[] };
   warnings: string[];
   ms: number;
 }
