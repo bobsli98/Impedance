@@ -10,13 +10,22 @@
 
 import type { ModeLine } from '../via/types';
 import { viaABCD, mulM, I2, add, sub, mul, div, csqrt, cosh, sinh, abs, fft, type Cx, type ABCD } from '../via/line';
+import { condZ } from './loss';
+
+/** the conductors of a line: ∂L/∂n (H/m per m) and cross-section (mm²) from the field solver, conductivity (S/m), RMS roughness (µm) */
+export interface Cond {
+  dLdn: number;
+  area: number;
+  sigma: number;
+  rq: number;
+}
 
 /** speed of light in mm/ps */
 export const C0 = 0.299792458;
 
 export type Seg =
-  /** a line: impedance per line (Ω), εeff, length (mm), tan δ */
-  | { kind: 'line'; z: number; eeff: number; len: number; tand: number }
+  /** a line: impedance per line (Ω), εeff, length (mm), tan δ, its conductors */
+  | { kind: 'line'; z: number; eeff: number; len: number; tand: number; cond?: Cond }
   /** a via (its odd/single-ended mode) */
   | { kind: 'via'; line: ModeLine }
   /** series R (Ω) and L (H), shunt C (F) */
@@ -36,15 +45,45 @@ export function segZ(s: Seg): number | null {
   return null;
 }
 
-function lineABCD(z: number, eeff: number, lenMm: number, tand: number, w: number): ABCD {
+/** characteristic impedance and γ·ℓ of a line at ω > 0 */
+function lineProp(z: number, eeff: number, lenMm: number, tand: number, w: number, cond?: Cond): { Z: Cx; gl: Cx } {
+  // series Z' = jωL·a with a = 1 + (R + jX)/(jωL), shunt Y' = jωC·(1 − j tanδ)
+  const k: Cx = [1, -tand];
+  let a: Cx = [1, 0];
+  if (cond) {
+    const [r, x] = condZ(w / (2 * Math.PI), cond.dLdn, cond.area, cond.sigma, cond.rq);
+    const wl = (w * z * Math.sqrt(eeff)) / (C0 * 1e9); // ωL per metre, L = z√εeff/c (c = C0·1e9 m/s)
+    a = [1 + x / wl, -r / wl];
+  }
+  return {
+    Z: mul([z, 0], csqrt(div(a, k))),
+    gl: mul([0, (w * lenMm * 1e-12 * Math.sqrt(eeff)) / C0], csqrt(mul(a, k))),
+  };
+}
+
+function lineABCD(z: number, eeff: number, lenMm: number, tand: number, w: number, cond?: Cond): ABCD {
   if (!(lenMm > 0)) return I2;
-  // C → C(1 − j tanδ): Z = z/√(1 − j tanδ), γ = jω√εeff/c · √(1 − j tanδ)
-  const k = csqrt([1, -tand]);
-  const Z = div([z, 0], k);
-  const gl = mul([0, (w * lenMm * 1e-12 * Math.sqrt(eeff)) / C0], k);
+  if (!(w > 0)) {
+    // DC: the resistance of the conductors only
+    const r = cond ? condZ(0, cond.dLdn, cond.area, cond.sigma, cond.rq)[0] : 0;
+    return [[1, 0], [r * lenMm * 1e-3, 0], [0, 0], [1, 0]];
+  }
+  const { Z, gl } = lineProp(z, eeff, lenMm, tand, w, cond);
   const ch = cosh(gl), sh = sinh(gl);
   return [ch, mul(Z, sh), div(sh, Z), ch];
 }
+
+/** attenuation of a matched line at f (GHz), dB: all of it and the part of the conductors */
+export function lineLoss(s: Extract<Seg, { kind: 'line' }>, fGHz: number): { total: number; cond: number } {
+  const w = 2 * Math.PI * Math.max(fGHz, 1e-3) * 1e9;
+  const nep = 20 / Math.LN10;
+  const total = lineProp(s.z, s.eeff, s.len, s.tand, w, s.cond).gl[0] * nep;
+  const diel = s.cond ? lineProp(s.z, s.eeff, s.len, s.tand, w).gl[0] * nep : total;
+  return { total, cond: total - diel };
+}
+
+/** the chain without conductor losses */
+export const withoutCond = (segs: Seg[]): Seg[] => segs.map((x) => (x.kind === 'line' && x.cond ? { ...x, cond: undefined } : x));
 
 function partABCD(s: Extract<Seg, { kind: 'part' }>, w: number): ABCD {
   // T: half the series impedance on each side of the shunt capacitance
@@ -56,7 +95,7 @@ function partABCD(s: Extract<Seg, { kind: 'part' }>, w: number): ABCD {
 }
 
 export function segABCD(s: Seg, w: number): ABCD {
-  if (s.kind === 'line') return lineABCD(s.z, s.eeff, s.len, s.tand, w);
+  if (s.kind === 'line') return lineABCD(s.z, s.eeff, s.len, s.tand, w, s.cond);
   if (s.kind === 'via') return viaABCD(s.line, w);
   return partABCD(s, w);
 }

@@ -10,7 +10,7 @@ import type { Stackup } from '../../suite/stackup';
 import { traceName, traceIsDiff, viaAutoName, updateProject } from '../../suite/project';
 import { traceEffective, viaEffective } from '../../suite/effective';
 import { fmt } from '../../app/units';
-import { el, segmented } from '../../ui/dom';
+import { el, segmented, toggle } from '../../ui/dom';
 import { NumRow, type NumSpec } from '../../via/ui/numrow';
 
 export interface Catalog {
@@ -40,10 +40,19 @@ const PART_PRESETS: { name: string; c: number; l: number; r: number; title: stri
   { name: 'Bonddraht', c: 0, l: 1, r: 0, title: 'Bonddraht, ~1 nH je mm' },
 ];
 
-const LINE_PRESETS: { name: string; z: number; zd: number; eeff: number; len: number; title: string }[] = [
-  { name: 'Steckverbinder', z: 50, zd: 100, eeff: 3, len: 8, title: 'Board-to-Board- oder Kantensteckverbinder' },
-  { name: 'Koaxkabel', z: 50, zd: 100, eeff: 2.1, len: 300, title: 'Koaxial- bzw. Twinax-Kabel (PE-Dielektrikum)' },
-  { name: 'Gehäuse', z: 50, zd: 100, eeff: 3.8, len: 3, title: 'Leitung im Gehäuse/Substrat eines Bausteins' },
+const LINE_PRESETS: { name: string; z: number; zd: number; eeff: number; len: number; tand: number; ac: number; title: string }[] = [
+  { name: 'Steckverbinder', z: 50, zd: 100, eeff: 3, len: 8, tand: 0.01, ac: 0, title: 'Board-to-Board- oder Kantensteckverbinder' },
+  { name: 'Koaxkabel', z: 50, zd: 100, eeff: 2.1, len: 300, tand: 0.0003, ac: 0.4, title: 'Koaxial- bzw. Twinax-Kabel (PE-Dielektrikum), Leiterdämpfung ~0,4 dB/m bei 1 GHz' },
+  { name: 'Gehäuse', z: 50, zd: 100, eeff: 3.8, len: 3, tand: 0.01, ac: 20, title: 'Leitung im Gehäuse/Substrat eines Bausteins: schmale Leiter, ~20 dB/m bei 1 GHz' },
+];
+
+/** copper foils and their RMS roughness (µm) */
+const FOILS: { name: string; rq: number; title: string }[] = [
+  { name: 'glatt (ideal)', rq: 0, title: 'Ohne Rauheit: nur der Skin-Effekt' },
+  { name: 'HVLP', rq: 0.35, title: 'Hyper Very Low Profile, R_z ≈ 1,5–2 µm' },
+  { name: 'VLP', rq: 0.6, title: 'Very Low Profile, R_z ≈ 3 µm' },
+  { name: 'RTF', rq: 1, title: 'Reverse Treated Foil, R_z ≈ 5 µm' },
+  { name: 'Standard (ED)', rq: 2, title: 'Elektrolytisch abgeschiedene Standardfolie, R_z ≈ 8–10 µm' },
 ];
 
 interface Card {
@@ -60,6 +69,9 @@ export class ChControls {
   private sig: string | null = null;
   private addNote = el('div', { class: 'hint-line ch-add-note' });
   private diffSeg: { root: HTMLElement; sync: () => void };
+  private condSw: { root: HTMLElement; sync: () => void };
+  private foil = el('select', { class: 'ch-foil-sel', title: 'Kupferfolie: setzt die Rauheit' }) as HTMLSelectElement;
+  private foilRow: HTMLElement;
   private ev: ChEval | null = null;
   private cat: Catalog = { traces: [], vias: [] };
   private hi: string | null = null;
@@ -79,6 +91,13 @@ export class ChControls {
       (v) => s.setParams({ diff: v === 'diff' }, true),
       'full',
     );
+    this.condSw = toggle('Leiterverluste', () => s.params.cond, (v) => s.setParams({ cond: v }, true), 'Skin-Effekt und Rauheit der Leiter (aus dem Feld der Leiterbahn-Profile)');
+    this.foil.append(el('option', { value: '' }, ['eigene']), ...FOILS.map((f, i) => el('option', { value: String(i), title: f.title }, [`${f.name} · ${fmt(f.rq, 2)} µm`])));
+    this.foil.addEventListener('change', () => {
+      const f = FOILS[Number(this.foil.value)];
+      if (this.foil.value !== '' && f) s.setParams({ rq: f.rq }, true);
+    });
+    this.foilRow = el('div', { class: 'ch-foil' }, [el('span', { class: 'lbl' }, ['Kupferfolie']), this.foil]);
     const add = (label: string, title: string, f: () => void) => el('button', { type: 'button', class: 'btn ghost ch-add', title, onclick: f }, ['+ ', label]);
     const chainCard = el('section', { class: 'card ch-chain-card' }, [
       el('header', { class: 'card-head' }, [el('h3', {}, ['Kette']), el('span', { class: 'hint ch-chain-hint' }, ['Port 1 → Port 2'])]),
@@ -108,6 +127,23 @@ export class ChControls {
         this.row({ sym: 'R', label: 'Datenrate (NRZ)', kind: 'gbps', min: 1, max: 64, log: true, hardMin: 0.1, hardMax: 224, title: 'Datenrate; die Nyquist-Frequenz ist die Hälfte', get: () => s.params.rate, set: (v) => s.setParams({ rate: v }) }),
         this.row({ sym: 't_r', label: 'Anstiegszeit 10–90 %', kind: 'ps', min: 10, max: 200, log: true, hardMin: 5, hardMax: 2000, title: 'Flanke der Quelle für TDR, Sprungantwort und Auge', get: () => s.params.rise, set: (v) => s.setParams({ rise: v }) }),
         this.row({ sym: 'f_max', label: 'Frequenzbereich bis', kind: 'freq', min: 1, max: 80, log: true, hardMin: 0.1, hardMax: 200, advanced: true, get: () => s.params.fMax, set: (v) => s.setParams({ fMax: v }) }),
+      ]),
+      el('section', { class: 'card' }, [
+        el('header', { class: 'card-head' }, [el('h3', {}, ['Verluste'])]),
+        this.condSw.root,
+        this.foilRow,
+        this.row({
+          sym: 'R_q', label: 'Rauheit (RMS)', kind: 'um', min: 0, max: 3, hardMin: 0, hardMax: 10,
+          title: 'RMS-Rauheit der Kupferoberflächen; erhöht den Leiterwiderstand, sobald die Skintiefe in ihre Größenordnung kommt (Groiss, höchstens ×2)',
+          visible: () => s.params.cond,
+          get: () => s.params.rq, set: (v) => s.setParams({ rq: Math.round(v * 100) / 100 }),
+        }),
+        this.row({
+          sym: 'σ', label: 'Leitfähigkeit', kind: 'msm', min: 10, max: 60, hardMin: 1, hardMax: 100, advanced: true,
+          title: 'Leitfähigkeit des Kupfers (rein: 58 MS/m; galvanisch oft 45–50 MS/m)',
+          visible: () => s.params.cond,
+          get: () => s.params.sigma, set: (v) => s.setParams({ sigma: Math.round(v * 10) / 10 }),
+        }),
         this.row({
           sym: 'tan δ', label: 'Verlustfaktor ohne Lagenaufbau', kind: 'num', min: 0, max: 0.03, hardMin: 0, hardMax: 0.2, advanced: true,
           title: 'Für Leiterbahnen, deren Profil nicht mit dem Lagenaufbau verknüpft ist; verknüpfte nehmen tan δ der Lagen zwischen ihren Bezugsebenen',
@@ -152,6 +188,11 @@ export class ChControls {
 
   sync(): void {
     this.diffSeg.sync();
+    this.condSw.sync();
+    const p = this.store.params;
+    const fi = FOILS.findIndex((f) => Math.abs(f.rq - p.rq) < 1e-9);
+    this.foil.value = fi >= 0 ? String(fi) : '';
+    this.foilRow.style.display = p.cond ? '' : 'none';
     for (const r of this.rows) r.sync();
     const els = this.store.params.elements;
     const sig = els.map((e) => `${e.id}:${e.kind}`).join(',');
@@ -221,7 +262,7 @@ export class ChControls {
 
   private addLine(): void {
     const p = this.store.params;
-    this.add({ kind: 'line', name: '', z: p.diff ? p.zRefDiff : p.zRef, eeff: 3, len: 10, tand: 0.01 });
+    this.add({ kind: 'line', name: '', z: p.diff ? p.zRefDiff : p.zRef, eeff: 3, len: 10, tand: 0.01, ac: 0 });
   }
 
   private addPart(): void {
@@ -316,7 +357,7 @@ export class ChControls {
           if (p) upd({ name: p.name, c: p.c, l: p.l, r: p.r });
         } else {
           const p = LINE_PRESETS[i];
-          if (p) upd({ name: p.name, z: s.params.diff ? p.zd : p.z, eeff: p.eeff, len: p.len });
+          if (p) upd({ name: p.name, z: s.params.diff ? p.zd : p.z, eeff: p.eeff, len: p.len, tand: p.tand, ac: p.ac });
         }
       });
       body.push(el('div', { class: 'ch-ref-row' }, [name, preset]));
@@ -331,6 +372,11 @@ export class ChControls {
           num({ sym: 'ℓ', label: 'Länge', kind: 'len', min: 0.5, max: 1000, log: true, hardMin: 0, hardMax: 2000, get: () => g()?.len ?? 0, set: (v) => upd({ len: v }) }),
           num({ sym: 'εeff', label: 'Effektive Permittivität', kind: 'num', min: 1, max: 6, hardMin: 1, hardMax: 20, title: 'Bestimmt die Laufzeit: τ = ℓ·√εeff / c', get: () => g()?.eeff ?? 3, set: (v) => upd({ eeff: Math.round(v * 1000) / 1000 }) }),
           num({ sym: 'tan δ', label: 'Verlustfaktor', kind: 'num', min: 0, max: 0.03, hardMin: 0, hardMax: 0.2, advanced: true, get: () => g()?.tand ?? 0, set: (v) => upd({ tand: Math.round(v * 10000) / 10000 }) }),
+          num({
+            sym: 'α_c', label: 'Leiterdämpfung bei 1 GHz', kind: 'dbm', min: 0, max: 5, hardMin: 0, hardMax: 1000, advanced: true,
+            title: 'Dämpfung der Leiter bei 1 GHz; wächst mit √f (Skin-Effekt). Wirkt nur mit eingeschalteten Leiterverlusten.',
+            get: () => g()?.ac ?? 0, set: (v) => upd({ ac: Math.round(v * 1000) / 1000 }),
+          }),
         );
       } else {
         const g = () => cur() as PartEl | undefined;
@@ -377,6 +423,7 @@ export class ChControls {
     if (it.seg?.kind === 'line' && e.kind === 'trace') parts.push(`εeff ${fmt(it.seg.eeff, 3)}`);
     if (it.delay !== null) parts.push(`τ ${fmt(it.delay, 3)} ps`);
     if (e.kind === 'trace' && it.tand !== undefined) parts.push(`tan δ ${fmt(it.tand, 2)}${it.tandFrom === 'Kanal' ? ' (Kanal)' : ''}`);
+    if (it.loss) parts.push(`IL ${fmt(it.loss.total, 2)} dB bei f_N`);
     if (e.kind === 'part' && it.seg?.kind === 'part' && it.seg.l > 0 && it.seg.c > 0) {
       // L and C together act like a short line of this impedance
       parts.push(`wirkt wie ${fmt(Math.sqrt(it.seg.l / it.seg.c) * (this.store.params.diff ? 2 : 1), 3)} Ω`);

@@ -4,7 +4,7 @@
 import type { Project } from '../suite/project';
 import type { Stackup } from '../suite/stackup';
 import { analyseChannel, channelZ0, type ChannelAnalysis } from '../suite/summaries';
-import { chainSweep, segDelay, segZ, segWindows, type ChSweep, type Seg } from './model';
+import { chainSweep, lineLoss, segDelay, segZ, segWindows, withoutCond, type ChSweep, type Seg } from './model';
 import { channelKey, resolveChannel, segOf, type ElInfo, type ElModels } from './resolve';
 import type { ChannelParams } from './types';
 
@@ -18,6 +18,8 @@ export interface ElState extends ElInfo {
   delay: number | null;
   /** reflection where it starts, against what is before it */
   gamma: number | null;
+  /** attenuation at the Nyquist frequency (dB), lines only: all of it and that of the conductors */
+  loss: { total: number; cond: number } | null;
 }
 
 export interface ChEval {
@@ -34,6 +36,8 @@ export interface ChEval {
   key: string;
   an?: ChannelAnalysis;
   sweep?: ChSweep;
+  /** the same without conductor losses, when there are any */
+  sweep0?: ChSweep;
   /** one-way time windows of the elements (ps), when complete */
   windows?: { t0: number; t1: number }[];
 }
@@ -45,7 +49,7 @@ export function evaluate(p: ChannelParams, prj: Pick<Project, 'traces' | 'vias'>
   let prevZ: number | null = z0;
   const items: ElState[] = r.items.map((info) => {
     const inp = info.input;
-    const seg = inp && !info.error ? segOf(inp, models, p.diff) : null;
+    const seg = inp && !info.error ? segOf(inp, models, p) : null;
     const key = inp && (inp.kind === 'trace' || inp.kind === 'via') ? inp.key : '';
     const failed = key ? models.error(key) : undefined;
     const error = info.error ?? (failed ? `Konnte nicht berechnet werden: ${failed}` : undefined);
@@ -62,6 +66,7 @@ export function evaluate(p: ChannelParams, prj: Pick<Project, 'traces' | 'vias'>
       // a part without L and C has no delay to speak of
       delay: seg && !(seg.kind === 'part' && segDelay(seg) === 0) ? segDelay(seg) : null,
       gamma,
+      loss: seg?.kind === 'line' ? lineLoss(seg, p.rate / 2) : null,
     };
   });
   const bad = items.find((i) => i.error);
@@ -73,6 +78,7 @@ export function evaluate(p: ChannelParams, prj: Pick<Project, 'traces' | 'vias'>
   ev.key = channelKey(p, items.map((i) => i.input!));
   ev.an = analyseChannel(segs, p, ev.key, true);
   ev.sweep = chainSweep(segs, p.fMax, z0);
+  if (segs.some((x) => x.kind === 'line' && x.cond)) ev.sweep0 = chainSweep(withoutCond(segs), p.fMax, z0);
   ev.windows = segWindows(segs);
   return ev;
 }

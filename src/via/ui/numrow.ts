@@ -7,7 +7,7 @@ import { el } from '../../ui/dom';
 export interface NumSpec {
   sym: string | (() => string);
   label: string | (() => string);
-  kind: 'len' | 'num' | 'int' | 'freq' | 'ohm' | 'ps' | 'mv' | 'pf' | 'nh' | 'gbps';
+  kind: 'len' | 'num' | 'int' | 'freq' | 'ohm' | 'ps' | 'mv' | 'pf' | 'nh' | 'gbps' | 'msm' | 'um' | 'dbm';
   min: number;
   max: number;
   log?: boolean;
@@ -26,7 +26,7 @@ export interface NumSpec {
   onMark?: () => void;
 }
 
-const UNIT_OF: Record<NumSpec['kind'], string> = { len: '', num: '', int: '', freq: 'GHz', ohm: 'Ω', ps: 'ps', mv: 'mV', pf: 'pF', nh: 'nH', gbps: 'Gbit/s' };
+const UNIT_OF: Record<NumSpec['kind'], string> = { len: '', num: '', int: '', freq: 'GHz', ohm: 'Ω', ps: 'ps', mv: 'mV', pf: 'pF', nh: 'nH', gbps: 'Gbit/s', msm: 'MS/m', um: 'µm', dbm: 'dB/m' };
 
 export class NumRow {
   readonly root: HTMLElement;

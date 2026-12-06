@@ -358,12 +358,16 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
     Wert des Kanals).
   - **Via:** ein Via-Profil des Projekts mit Pads, Antipads, Stub und
     Rückbohrung.
-  - **Leitung:** eigene Werte Z, εeff, Länge, tan δ, mit Vorlagen für
-    Steckverbinder, Koaxkabel und Gehäuse.
+  - **Leitung:** eigene Werte Z, εeff, Länge, tan δ und Leiterdämpfung α_c bei
+    1 GHz (wächst mit √f), mit Vorlagen für Steckverbinder, Koaxkabel und
+    Gehäuse.
   - **Bauteil:** Querkapazität nach Masse, Serien-L und -R, mit Vorlagen für
     Koppelkondensator, ESD-Schutz, Pad, Serienwiderstand und Bonddraht.
   „öffnen ↗“ zeigt das Profil im Leiterbahn- bzw. Via-Tool; Änderungen dort
   (auch in einem anderen Tab) übernimmt der Kanal sofort.
+- **Verluste:** Leiterverluste ein/aus, Kupferfolie (glatt, HVLP, VLP, RTF,
+  Standard) bzw. Rauheit R_q, im Expertenmodus Leitfähigkeit σ und tan δ für
+  Leiterbahnen ohne Lagenaufbau.
 - **Prüfungen:** Der Pfad muss auf der Lage weiterlaufen, auf der das Element
   davor endet (sonst ein Hinweis), Single-ended- und differenzielle Profile
   passen nicht in denselben Kanal, gelöschte Profile werden gemeldet.
@@ -374,8 +378,10 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   sich gemeinsam hervor.
 - **Ergebnisse:** Augenhöhe und -breite, |S21| und |S11| bei der
   Nyquist-Frequenz, kleinste und größte Impedanz im TDR, Laufzeit, Länge; im
-  Expertenmodus Anstiegszeit am Ausgang und größte Reflexion. Eine Tabelle zeigt
-  je Element Z, Laufzeit und die Reflexion an seinem Anfang.
+  Expertenmodus Anstiegszeit am Ausgang, größte Reflexion und die Dämpfung bei
+  f_N getrennt nach Leitern und Dielektrikum. Eine Tabelle zeigt je Element Z,
+  Laufzeit, Dämpfung bei f_N und die Reflexion an seinem Anfang. Die
+  S-Parameter zeigen |S21| auch ohne Leiterverluste (gestrichelt).
 - **Unten:** TDR (Z entlang des Pfads mit den Bereichen der Elemente und den
   eingegebenen Impedanzen ohne Flanke), S-Parameter (Sdd bei Paaren),
   Sprungantwort an beiden Ports, Augendiagramm, Methode; jeweils als CSV.
@@ -388,11 +394,20 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
 
 - **Kette:** jedes Element als ABCD-Matrix, ihr Produkt ergibt S11 und S21
   zwischen den Ports. Leitungen mit dielektrischem Verlust
-  (C → C·(1 − j·tan δ)); Vias mit dem Scheibenmodell des Via-Tools; Bauteile
+  (C → C·(1 − j·tan δ)) und Leiterverlust (Serien-R′ + jX′); Vias mit dem Scheibenmodell des Via-Tools; Bauteile
   als T-Glied (R/2 + L/2, C nach Masse, R/2 + L/2).
 - **Paare:** im Gegentakt gerechnet: jedes Element mit Zdiff/2 und der
   Odd-Mode-Laufzeit, die Ports mit Zdiff/2. Für symmetrische Paare ist das
   Sdd21 bzw. Sdd11.
+- **Leiterverluste:** Wheelers Regel der inkrementellen Induktivität,
+  R′ = R_s/μ0 · ∂L′/∂n mit R_s = √(π·f·μ0/σ). ∂L′/∂n rechnet der 2D-Feldlöser
+  als zentrale Differenz: alle Leiteroberflächen (Leiterbahn und
+  Bezugsebenen) weichen um ±dn ins Metall bzw. heraus, der Querschnitt im
+  Vakuum. So stecken Stromverdrängung an die Kanten, die Verteilung auf die
+  Ebenen und bei Paaren der Odd-Mode darin. Innerer Blindwiderstand
+  X′ = R′_ac; Rauheit nach Groiss, K = 1 + exp(−(δ/(2·R_q))^1,6) (höchstens
+  ×2); zu tiefen Frequenzen hin R′ = √(R′_dc² + R′_ac²) mit dem Querschnitt der
+  Leiterbahn. Die Leitung: γ = jω√(L′C′)·√((1 + (R′ + jX′)/(jωL′))·(1 − j·tan δ)).
 - **Zeitbereich:** S11 und S21 mit dem Spektrum einer Gauß-Flanke (eingestellte
   10–90-%-Zeit) multipliziert und per FFT zurück; das Zeitfenster reicht für
   den Hin- und Rücklauf und die Reflexionen danach. Z(t) = Z_P·(1 + ρ)/(1 − ρ).
@@ -400,18 +415,21 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   Sprungantwort. Höhe: kleinste „1“ minus größte „0“ im besten Abtastpunkt,
   bezogen auf den einfallenden Sprung; Breite: wie lange das Auge um diesen
   Punkt offen bleibt.
-- **Rechnen:** Die Modelle der Leiterbahnen und Vias rechnet ein Worker in
-  Standardpräzision (wie der Bericht) und hält sie im Browser vor; präzise
-  Ergebnisse der Leiterbahn-Profile werden direkt übernommen.
+- **Rechnen:** Die Modelle der Leiterbahnen (mit ∂L′/∂n) und Vias rechnet ein
+  Worker in Standardpräzision (wie der Bericht) und hält sie im Browser vor.
 
 Geprüft wird in `tests/channel.test.ts`: eine angepasste Leitung lässt alles
 durch, ein 60-Ω-Stück zeigt im TDR 60 Ω über seinen Rundlauf, die Dämpfung
 folgt α = π·f·√εeff·tan δ/c, ein Via in der Kette ist genau das Zweitor des
 Via-Tools, Querkapazität und Serienwiderstand wie analytisch, und ein
-Kanal mit Stoßstellen öffnet das Auge weniger.
+Kanal mit Stoßstellen öffnet das Auge weniger. Für die Leiterverluste: eine
+breite Leiterbahn hat den Widerstand der Parallelplattenleitung (2·R_s/w_eff,
+w_eff aus der Impedanz des Feldlösers), eine 50-Ω-Microstrip liegt bei der
+Faustregel R′ ≈ R_s/w, α ∝ √f, Groiss-Faktor 1 + 1/e bei δ = 2·R_q, der
+Gleichstromwiderstand bei tiefen Frequenzen.
 
-**Grenzen:** keine Leiterverluste (Skin-Effekt, Rauheit), tan δ
-frequenzunabhängig; keine Kopplung zwischen den Elementen und kein Übersprechen
+**Grenzen:** tan δ frequenzunabhängig; die Rauheit gleich auf allen
+Oberflächen, der Gleichstromanteil nur aus der Leiterbahn (nicht den Ebenen); keine Kopplung zwischen den Elementen und kein Übersprechen
 (dafür das Crosstalk-Tool); Paare ohne Modenkonversion; das Auge ohne Rauschen,
 Jitter und Entzerrung.
 

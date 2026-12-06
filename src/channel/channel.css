@@ -216,7 +216,7 @@
   text-align: left;
 }
 .ch-table td {
-  padding: 4px;
+  padding: 4px 3px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   text-align: right;
   font-family: var(--font-num);
@@ -233,7 +233,7 @@
   text-align: left;
   font-family: var(--font-ui);
   white-space: normal;
-  max-width: 130px;
+  max-width: 110px;
   overflow: hidden;
 }
 .ch-table td.name div {
@@ -279,4 +279,22 @@
 .ch-eye canvas {
   position: absolute;
   inset: 0;
+}
+
+/* losses */
+.ch-foil {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 2px;
+}
+.ch-foil .lbl {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ch-foil select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 64%;
 }

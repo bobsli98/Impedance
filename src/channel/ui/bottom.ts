@@ -17,10 +17,12 @@ const METHOD_HTML = `
     <ul>
       <li><b>Leiterbahn:</b> Z und εeff aus dem 2D-Feldlöser des Leiterbahn-Profils (mit
       Verknüpfung zum Lagenaufbau), als Leitung der gewählten Länge. Die dielektrischen
-      Verluste folgen aus tan δ der Lagen zwischen den Bezugsebenen: C → C·(1 − j·tan δ).</li>
+      Verluste folgen aus tan δ der Lagen zwischen den Bezugsebenen: C → C·(1 − j·tan δ),
+      die Leiterverluste aus dem Feld (siehe rechts).</li>
       <li><b>Via:</b> das Scheibenmodell des Via-Tools (axialsymmetrisch bzw. 3D-Feld) mit Pads,
       Antipads und Stubs, also auch die Resonanz eines Stubs.</li>
-      <li><b>Leitung:</b> eine Leitung mit eigenen Werten, z. B. Kabel oder Steckverbinder.</li>
+      <li><b>Leitung:</b> eine Leitung mit eigenen Werten, z. B. Kabel oder Steckverbinder;
+      ihre Leiterdämpfung α<sub>c</sub> bei 1 GHz wächst mit √f.</li>
       <li><b>Bauteil:</b> konzentriert als T-Glied: Serien-R und -L je zur Hälfte, Querkapazität
       C nach Masse (Pads, Koppelkondensator, ESD-Schutz).</li>
     </ul>
@@ -41,9 +43,20 @@ const METHOD_HTML = `
       Augenbreite: wie lange das Auge um diesen Punkt offen bleibt. Ohne Rauschen und Jitter
       der Quelle, ohne Entzerrung.</li>
     </ul>
+    <h4>Leiterverluste</h4>
+    <p>Skin-Effekt nach Wheelers Regel der inkrementellen Induktivität:
+    R′ = R<sub>s</sub>/μ0 · ∂L′/∂n mit R<sub>s</sub> = √(π·f·μ0/σ). ∂L′/∂n ist die Änderung
+    der Induktivität, wenn alle Leiteroberflächen – Leiterbahn und Bezugsebenen – um dn
+    ins Metall zurückweichen; der 2D-Feldlöser rechnet sie als Differenz zweier so
+    veränderter Querschnitte. So ist die Stromverdrängung an die Kanten und die Verteilung
+    auf die Ebenen enthalten. Der innere Blindwiderstand ist so groß wie R′<sub>ac</sub>.</p>
+    <p>Rauheit nach Groiss: R′<sub>ac</sub> wächst um
+    K = 1 + exp(−(δ/(2·R<sub>q</sub>))<sup>1,6</sup>), δ = Skintiefe, R<sub>q</sub> =
+    RMS-Rauheit; höchstens ×2. Bei tiefen Frequenzen geht R′ in den Gleichstromwiderstand
+    des Leiterquerschnitts über: R′ = √(R′<sub>dc</sub>² + R′<sub>ac</sub>²).</p>
     <h4>Grenzen</h4>
-    <p>Leiterverluste (Skin-Effekt, Rauheit) fehlen; bei langen Leitungen und hohen Datenraten
-    dämpfen sie zusätzlich. tan δ ist frequenzunabhängig. Kopplung zwischen Elementen und
+    <p>tan δ ist frequenzunabhängig. Die Rauheit wirkt auf alle Oberflächen gleich; die
+    Ebenen bekommen den Gleichstromanteil nicht. Kopplung zwischen Elementen und
     Übersprechen anderer Leitungen sind nicht enthalten (dafür das Crosstalk-Tool).</p>
   </div>
 </div>`;
@@ -205,10 +218,12 @@ export class ChBottom {
     const sw = ev.sweep;
     const dd = ev.params.diff ? 'dd' : '';
     const pts = (a: number[]) => sw.f.map((f, i) => ({ x: f, y: a[i] }));
+    const s0 = ev.sweep0;
     this.sp.set(
       [
+        ...(s0 ? [{ name: 'ohne Leiterverluste', color: 'rgba(95,212,255,0.45)', dashed: true, points: pts(s0.s21) }] : []),
         { name: `|S${dd}21| Einfügung`, color: S21C, points: pts(sw.s21) },
-        { name: `|S${dd}11| Reflexion`, color: S11C, axis: 'right', points: pts(sw.s11) },
+        { name: `|S${dd}11| Reflexion`, color: S11C, axis: 'right' as const, points: pts(sw.s11) },
       ],
       {
         xLabel: 'f (GHz)',
@@ -220,8 +235,13 @@ export class ChBottom {
       },
     );
     const s = ev.an.summary;
-    this.spNote.textContent = `Nyquist f_N = ${fmt(s.fN, 3)} GHz: |S${dd}21| ${fmt(s.il, 3)} dB, |S${dd}11| ${fmt(s.rl, 3)} dB · nur dielektrische Verluste`;
-    this.spNote.title = 'Gestrichelte Linie: Nyquist-Frequenz (halbe Datenrate). Leiterverluste (Skin-Effekt) sind nicht enthalten.';
+    const p = ev.params;
+    const lc = ev.items.reduce((a, it) => a + (it.loss?.cond ?? 0), 0);
+    const condText = !p.cond ? 'ohne Leiterverluste' : s0 ? `davon Leiter ${fmt(lc, 3)} dB` : 'keine Leiterverluste angegeben';
+    this.spNote.textContent = `Nyquist f_N = ${fmt(s.fN, 3)} GHz: |S${dd}21| ${fmt(s.il, 3)} dB, |S${dd}11| ${fmt(s.rl, 3)} dB · ${condText}`;
+    this.spNote.title = p.cond
+      ? `Gestrichelte senkrechte Linie: Nyquist-Frequenz (halbe Datenrate). Blass gestrichelt: |S${dd}21| nur mit dielektrischen Verlusten. „davon Leiter“: Leiterdämpfung der Leiterbahnen und Leitungen bei f_N (angepasst gerechnet).`
+      : 'Gestrichelte Linie: Nyquist-Frequenz (halbe Datenrate). Leiterverluste sind ausgeschaltet (links unter „Verluste“).';
   }
 
   // ---------------------------------------------------------------- step
@@ -251,7 +271,7 @@ export class ChBottom {
     );
     const r = riseOf(time.t, time.v2, eye.level);
     this.stepNote.textContent = `Ankunft (50 %) nach ${fmt(eye.t50, 4)} ps · Anstiegszeit am Ausgang ${r !== null ? fmt(r, 3) + ' ps' : '–'} (Eingang ${fmt(ev.params.rise, 3)} ps) · Pegel am Ende ${fmt(eye.level * 100, 3)} %`;
-    this.stepNote.title = 'Bezogen auf den einfallenden Sprung. Ohne Serienwiderstand läuft der Pegel auf 100 %; dielektrische Verluste lassen ihn langsam ansteigen.';
+    this.stepNote.title = 'Bezogen auf den einfallenden Sprung. Ohne Widerstand in Serie läuft der Pegel auf 100 %; Verluste lassen ihn langsam ansteigen, der Gleichstromwiderstand der Leiter hält ihn etwas darunter.';
   }
 
   // ---------------------------------------------------------------- eye
@@ -395,8 +415,9 @@ export class ChBottom {
     const sw = this.ev?.sweep;
     if (!sw) return;
     const dd = this.ev!.params.diff ? 'dd' : '';
-    const lines = [`f_GHz;S${dd}21_dB;S${dd}11_dB`];
-    sw.f.forEach((f, i) => lines.push(`${f.toFixed(5)};${sw.s21[i].toFixed(5)};${sw.s11[i].toFixed(5)}`));
+    const s0 = this.ev!.sweep0;
+    const lines = [`f_GHz;S${dd}21_dB;S${dd}11_dB${s0 ? `;S${dd}21_ohne_Leiterverluste_dB` : ''}`];
+    sw.f.forEach((f, i) => lines.push(`${f.toFixed(5)};${sw.s21[i].toFixed(5)};${sw.s11[i].toFixed(5)}${s0 ? `;${s0.s21[i].toFixed(5)}` : ''}`));
     download('kanal-s-parameter.csv', lines.join('\n'), 'text/csv');
   }
 

@@ -2,18 +2,18 @@
 // and (a few dozen) in the browser storage, so that opening the page again or
 // switching profiles does not compute them again.
 
-import type { TraceSummary } from '../suite/project';
 import type { ModeLine } from '../via/types';
 import { PRECISION_LEVELS } from '../app/store';
 import { VIA_LEVELS } from '../via/store';
-import type { ElInput, ElModels } from './resolve';
+import type { ElInput, ElModels, TraceModel } from './resolve';
 import type { ModelJob } from './channel.worker';
 
-type Model = TraceSummary | ModeLine;
+type Model = TraceModel | ModeLine;
 type Job = ModelJob extends infer J ? (J extends ModelJob ? Omit<J, 'id'> : never) : never;
 type Reply = { id: number; ok: true; model: Model } | { id: number; ok: false; error: string };
 
-const CACHE_KEY = 'channel-models';
+// v2: the trace models carry their conductors
+const CACHE_KEY = 'channel-models2';
 const CACHE_MAX = 40;
 
 export class ModelCache implements ElModels {
@@ -24,13 +24,12 @@ export class ModelCache implements ElModels {
   private pending = new Set<string>();
   private queue: Job[] = [];
   private running = false;
-  /** stored results of the trace profiles (precise, by key) */
-  stored: (key: string) => TraceSummary | undefined = () => undefined;
   /** a model arrived (or failed) */
   onChange: () => void = () => {};
 
   constructor() {
     try {
+      localStorage.removeItem('channel-models');
       const o = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '[]');
       if (Array.isArray(o)) for (const [k, v] of o) if (typeof k === 'string' && v && typeof v === 'object') this.mem.set(k, v);
     } catch {
@@ -38,7 +37,7 @@ export class ModelCache implements ElModels {
     }
   }
 
-  trace = (key: string): TraceSummary | undefined => (this.mem.get(key) as TraceSummary | undefined) ?? this.stored(key);
+  trace = (key: string): TraceModel | undefined => this.mem.get(key) as TraceModel | undefined;
   via = (key: string): ModeLine | undefined => this.mem.get(key) as ModeLine | undefined;
 
   error(key: string): string | undefined {
@@ -109,7 +108,7 @@ export class ModelCache implements ElModels {
   private save(): void {
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
-      // the newest last; trace results of the profiles are stored with them already
+      // the newest last
       const list = [...this.mem.entries()].slice(-CACHE_MAX);
       try {
         localStorage.setItem(CACHE_KEY, JSON.stringify(list));

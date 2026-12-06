@@ -28,6 +28,8 @@ export interface LineEl {
   eeff: number;
   len: number;
   tand: number;
+  /** conductor attenuation at 1 GHz (dB/m), growing with √f */
+  ac: number;
 }
 
 /** a lumped part: series R and L, shunt C to ground (per line of a pair) */
@@ -58,6 +60,12 @@ export interface ChannelParams {
   fMax: number;
   /** loss tangent of traces whose dielectrics are not known from the stackup */
   tand: number;
+  /** conductor losses of the traces (skin effect, roughness) */
+  cond: boolean;
+  /** conductivity of the copper (MS/m) */
+  sigma: number;
+  /** RMS roughness of the copper surfaces (µm) */
+  rq: number;
   elements: ChElement[];
 }
 
@@ -69,5 +77,8 @@ export const DEFAULT_CHANNEL: ChannelParams = {
   rate: 10,
   fMax: 20,
   tand: 0.02,
+  cond: true,
+  sigma: 58,
+  rq: 1,
   elements: [],
 };

@@ -125,6 +125,9 @@ export class ChResults {
       items.push(['Laufzeit', `${fmt(sm.delay, 4)} ps`, 'Summe der Laufzeiten aller Elemente']);
       const len = p.elements.reduce((a, e) => a + (e.kind === 'trace' || e.kind === 'line' ? e.len : 0), 0);
       items.push(['Länge', `${fmtLen(len, u, 4)} ${UNIT_LABEL[u]}`, 'Leiterbahnen und Leitungen (ohne Vias)']);
+      const lt = ev.items.reduce((a, it) => a + (it.loss?.total ?? 0), 0), lc = ev.items.reduce((a, it) => a + (it.loss?.cond ?? 0), 0);
+      items.push(['Leiter bei f_N', p.cond ? `${fmt(lc, 3)} dB` : 'aus', 'Dämpfung der Leiter (Skin-Effekt, Rauheit) aller Leiterbahnen und Leitungen bei f_N, angepasst gerechnet']);
+      items.push(['Dielektrikum bei f_N', `${fmt(lt - lc, 3)} dB`, 'Dämpfung durch tan δ aller Leiterbahnen und Leitungen bei f_N, angepasst gerechnet']);
       items.push(['f_N', `${fmt(sm.fN, 3)} GHz`, 'Nyquist-Frequenz: halbe Datenrate']);
       items.push(['UI', `${fmt(sm.ui, 4)} ps`, 'Bitintervall 1/Datenrate']);
       const r = riseOf(an.time.t, an.time.v2, an.eye.level);
@@ -138,7 +141,7 @@ export class ChResults {
     this.grid.style.display = shown.length ? '' : 'none';
 
     // elements
-    const head = el('tr', {}, [el('th', {}, ['#']), el('th', {}, ['Element']), el('th', { title: p.diff ? 'Differenzielle Impedanz' : 'Impedanz' }, [p.diff ? 'Zdiff' : 'Z']), el('th', { title: 'Laufzeit' }, ['τ']), el('th', { title: 'Reflexion am Anfang des Elements gegen das Element davor' }, ['Γ'])]);
+    const head = el('tr', {}, [el('th', {}, ['#']), el('th', {}, ['Element']), el('th', { title: p.diff ? 'Differenzielle Impedanz' : 'Impedanz' }, [p.diff ? 'Zdiff' : 'Z']), el('th', { title: 'Laufzeit' }, ['τ']), el('th', { title: `Dämpfung bei f_N = ${fmt(p.rate / 2, 3)} GHz (dB), angepasst gerechnet: Leiter und Dielektrikum` }, ['IL']), el('th', { title: 'Reflexion am Anfang des Elements gegen das Element davor' }, ['Γ'])]);
     const rows = ev.items.map((it, i) => {
       const state = it.error ? 'err' : it.warn ? 'warn' : it.pending ? 'busy' : '';
       const g = it.gamma;
@@ -149,11 +152,12 @@ export class ChResults {
         name,
         el('td', {}, [it.pending ? '…' : it.z !== null ? fmt(it.z, 4) : '–']),
         el('td', {}, [it.pending ? '…' : it.delay !== null ? fmt(it.delay, 3) : '–']),
-        el('td', { class: gCls }, [g !== null ? `${g > 0 ? '+' : g < 0 ? '−' : ''}${fmt(Math.abs(g) * 100, 2)} %` : '–']),
+        el('td', { title: it.loss ? `Leiter ${fmt(it.loss.cond, 3)} dB · Dielektrikum ${fmt(it.loss.total - it.loss.cond, 3)} dB` : '' }, [it.pending ? '…' : it.loss ? fmt(it.loss.total, 2) : '–']),
+        el('td', { class: gCls, title: g !== null ? `${fmt(g * 100, 3)} %` : '' }, [g === null ? '–' : Math.abs(g) < 0.001 ? '0 %' : `${g > 0 ? '+' : '−'}${fmt(Math.abs(g) * 100, 2)} %`]),
       ]);
     });
     this.table.replaceChildren(head, ...rows);
-    if (!rows.length) this.table.append(el('tr', {}, [el('td', { colspan: '5', class: 'muted' }, ['Noch keine Elemente'])]));
+    if (!rows.length) this.table.append(el('tr', {}, [el('td', { colspan: '6', class: 'muted' }, ['Noch keine Elemente'])]));
 
     // notes
     const notes: [string, string][] = [];
@@ -169,7 +173,7 @@ export class ChResults {
       notes.push(['warn', `Die größte Stoßstelle liegt am Anfang von Element ${worst.i + 1} (${ev.items[worst.i].label}): ${fmt(Math.abs(worst.g) * 100, 3)} % Reflexion.`]);
     if (an && an.eye.height < 0.2) notes.push(['warn', an.eye.height > 0 ? 'Das Auge ist fast geschlossen: Stoßstellen verringern, Leitungen kürzen, Datenrate senken oder Entzerrung vorsehen.' : 'Das Auge ist geschlossen: Stoßstellen verringern, Leitungen kürzen, Datenrate senken oder Entzerrung vorsehen.']);
     if (p.diff && ev.items.length) notes.push(['info', 'Differenziell im Gegentakt gerechnet (je Leitung Zdiff/2); Modenkonversion durch Unsymmetrie ist nicht enthalten.']);
-    if (ev.items.length) notes.push(['info', 'Nur dielektrische Verluste (tan δ); Leiterverluste durch Skin-Effekt und Rauheit fehlen.']);
+    if (ev.items.length && !p.cond) notes.push(['info', 'Leiterverluste sind ausgeschaltet: |S21| und das Auge sind zu günstig, besonders bei langen Leitungen und hohen Datenraten.']);
     this.notes.replaceChildren(...notes.map(([c, t]) => el('div', { class: 'warn-item ' + c }, [c === 'info' ? 'ℹ ' : '⚠ ', t])));
   }
 }

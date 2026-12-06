@@ -210,7 +210,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       return `<tr>
         <td class="num">K${i + 1}</td>
         <td><b>${esc(r.profile.name || channelAutoName(p, r.items))}</b>${warn.map((w) => `<div class="note warn">${esc(w)}</div>`).join('')}</td>
-        <td class="chain">${esc(chainText(r.items, p.diff, (mm) => `${L(mm)} ${U}`))}</td>
+        <td class="chain">${esc(chainText(r.items, p.diff, (mm) => `${L(mm)} ${U}`))}<div class="note">${p.cond ? `Leiterverluste: σ ${fmt(p.sigma, 3)} MS/m, R<sub>q</sub> ${fmt(p.rq, 2)} µm` : 'ohne Leiterverluste'}</div></td>
         <td class="num">${fmt(zref, 4)} Ω<div class="note">${p.diff ? 'differenziell' : 'single-ended'}</div></td>
         <td class="num">${L(channelLength(p))}<div class="note">${fmt(p.rate, 4)} Gbit/s, t<sub>r</sub> ${fmt(p.rise, 3)} ps</div></td>
         ${resCells}
@@ -226,7 +226,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
         </tr></thead>
         <tbody>${chRows}</tbody>
       </table>
-      <p class="foot">Kaskade der Leiterbahn- und Via-Profile; Leiterbahnen mit dielektrischen Verlusten (tan δ aus dem Lagenaufbau), ohne Leiterverluste. Z (TDR): kleinste und größte Impedanz entlang des Kanals bei der eingestellten Anstiegszeit. S-Parameter bei der Nyquist-Frequenz (halbe Datenrate), Paare als Sdd. Augenöffnung: vertikal bezogen auf den Signalhub (PRBS7, NRZ), darunter die horizontale Öffnung.</p>`
+      <p class="foot">Kaskade der Leiterbahn- und Via-Profile; Leiterbahnen mit dielektrischen Verlusten (tan δ aus dem Lagenaufbau) und Leiterverlusten (Skin-Effekt aus dem Feldlöser, Rauheit nach Groiss), soweit eingeschaltet. Z (TDR): kleinste und größte Impedanz entlang des Kanals bei der eingestellten Anstiegszeit. S-Parameter bei der Nyquist-Frequenz (halbe Datenrate), Paare als Sdd. Augenöffnung: vertikal bezogen auf den Signalhub (PRBS7, NRZ), darunter die horizontale Öffnung.</p>`
     : '';
 
   // ------------------------------------------------------------ stackup

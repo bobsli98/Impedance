@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
-import { chainS, chainSweep, chainTime, segDelay, segWindows, zOfRho, eyeOf, prbs7, dB, C0, type Seg } from '../src/channel/model';
+import { chainS, chainSweep, chainTime, segDelay, segWindows, zOfRho, eyeOf, prbs7, dB, C0, lineLoss, withoutCond, type Seg } from '../src/channel/model';
+import { condModel, condZ, roughness, skinDepth, MU0, SIGMA_CU } from '../src/channel/loss';
 import { sParams } from '../src/via/line';
 import { computeVia } from '../src/via/compute';
 import { DEFAULT_VIA } from '../src/via/defaults';
@@ -147,7 +148,7 @@ describe('channels in the project', () => {
       traces.set(traceKey(eff.params), traceSummary(compute(eff.params, [2, 3]), traceKey(eff.params), true));
     }
     const v = computeVia(st8, via.params, [2, 3]);
-    const segs = r.items.map((i) => segOf(i.input!, { trace: (k) => traces.get(k), via: () => v.odd }, false)!);
+    const segs = r.items.map((i) => segOf(i.input!, { trace: (k) => traces.get(k), via: () => v.odd }, p)!);
     expect(segs.every(Boolean)).toBe(true);
     const key = channelKey(p, r.items.map((i) => i.input!));
     expect(key).toMatch(/^ch:/);
@@ -180,6 +181,7 @@ describe('channels in the project', () => {
     expect(html).toContain('<h2>Kanäle</h2>');
     expect(html).toContain('L1 → Via → L6 · SE');
     expect(html).toContain('84 %');
+    expect(html).toContain('Leiterverluste: σ 58 MS/m, R<sub>q</sub> 1 µm');
     const csv = profilesCSV({
       stack: st8, traces: [], vias: [],
       channels: [{ name: 'K', params: row.params, chain: 'L1 30 mm → Via', len: 50, result: m.channels[0].result }],
@@ -280,5 +282,110 @@ describe('channel page', () => {
     expect(out[3]).toBe(texts[3]); // room enough
     expect(out[1]).toMatch(/^2/); // the number stays
     expect(fitRow([50], ['kurz'], 6, 0, 100)).toEqual(['kurz']);
+  });
+});
+
+describe('conductor losses', () => {
+  const rs1 = Math.sqrt((Math.PI * 1e9 * MU0) / SIGMA_CU);
+
+  test('skin depth and roughness', () => {
+    expect(skinDepth(1e9, SIGMA_CU) * 1e6).toBeCloseTo(2.09, 2);
+    expect(roughness(1e9, SIGMA_CU, 0)).toBe(1);
+    // where the skin depth is twice the roughness: 1 + 1/e
+    const f = 1 / (Math.PI * MU0 * SIGMA_CU * (2e-6) ** 2);
+    expect(roughness(f, SIGMA_CU, 1)).toBeCloseTo(1 + Math.exp(-1), 9);
+    let last = 1;
+    for (const g of [0.1, 1, 5, 20, 100]) {
+      const k = roughness(g * 1e9, SIGMA_CU, 1);
+      expect(k).toBeGreaterThanOrEqual(last);
+      expect(k).toBeLessThan(2);
+      last = k;
+    }
+    expect(last).toBeGreaterThan(1.9);
+  });
+
+  test('resistance: √f when smooth, the DC value at low frequencies', () => {
+    const [r1, x1] = condZ(1e9, 1e-3, 0, SIGMA_CU, 0);
+    expect(r1).toBeCloseTo((rs1 / MU0) * 1e-3, 9);
+    expect(x1).toBeCloseTo(r1, 9);
+    expect(condZ(4e9, 1e-3, 0, SIGMA_CU, 0)[0] / r1).toBeCloseTo(2, 9);
+    // 0.1 × 0.035 mm²
+    const rdc = 1 / (SIGMA_CU * 0.0035e-6);
+    expect(condZ(0, 1e-3, 0.0035, SIGMA_CU, 0)[0]).toBeCloseTo(rdc, 6);
+    expect(condZ(1e3, 1e-3, 0.0035, SIGMA_CU, 0)[0] / rdc).toBeCloseTo(1, 3);
+  });
+
+  test('Wheeler from the field: a wide strip is a parallel-plate line', () => {
+    // the plate width from the solver's own impedance in vacuum: Z = η0·h/w_eff, R = 2·Rs/w_eff
+    const p = { ...DEFAULT_PARAMS, w: 4, h1: 0.1, t: 0.01, mask: false, etchDelta: 0, er1: 1 };
+    const z = compute(p, [2, 3]).best.z0;
+    const weff = (376.73 * 0.1) / z;
+    const r = condZ(1e9, condModel(p, [2, 3]).dLdn, 0, SIGMA_CU, 0)[0];
+    expect(r / ((2 * rs1) / (weff * 1e-3))).toBeGreaterThan(0.93);
+    expect(r / ((2 * rs1) / (weff * 1e-3))).toBeLessThan(1.03);
+    // a 50 Ω microstrip: near the rule of thumb R ≈ Rs/w (α ≈ 36/(w[mil]·Z0) dB/in at 1 GHz)
+    const m = { ...DEFAULT_PARAMS, w: 0.33 };
+    const cm = condModel(m, [2, 3]);
+    const rm = condZ(1e9, cm.dLdn, 0, SIGMA_CU, 0)[0];
+    expect(rm / (rs1 / 0.33e-3)).toBeGreaterThan(0.8);
+    expect(rm / (rs1 / 0.33e-3)).toBeLessThan(1.25);
+    expect(cm.area).toBeCloseTo((0.035 * (0.33 + 0.33 - 2 * 0.0125)) / 2, 6);
+    // a pair has the odd mode, too
+    expect(condModel({ ...DEFAULT_PARAMS, diff: true, w: 0.2, s: 0.18 }, [2, 3]).dLdnOdd).toBeGreaterThan(0);
+  });
+
+  test('in the chain: attenuation α = R/(2Z), the DC level, the line with its own α_c', () => {
+    const cond = { dLdn: 4e-3, area: 0.0035, sigma: SIGMA_CU, rq: 0 };
+    const seg: Seg = { kind: 'line', z: 50, eeff: 3.5, len: 500, tand: 0, cond };
+    const r10 = condZ(10e9, cond.dLdn, cond.area, SIGMA_CU, 0)[0];
+    const l = lineLoss(seg, 10);
+    expect(l.total).toBeCloseTo(l.cond, 9);
+    expect(l.cond).toBeCloseTo((20 / Math.LN10) * (r10 / 100) * 0.5, 1);
+    expect(dB(chainS([seg], 10, 50).s21)).toBeCloseTo(-l.total, 1);
+    expect(dB(chainS(withoutCond([seg]), 10, 50).s21)).toBeCloseTo(0, 6);
+    // at the lowest frequencies the DC resistance in series (the step's skin-effect tail takes far longer than its window)
+    const rdc = (1 / (SIGMA_CU * 0.0035e-6)) * 0.5;
+    expect(mag(chainS([seg], 0, 50).s21)).toBeCloseTo(100 / (100 + rdc), 3);
+    const t = chainTime([seg], 50, 30);
+    expect(t.v2[t.v2.length - 1]).toBeLessThan(1);
+    // a line with its attenuation given at 1 GHz grows with √f
+    const st = presetStackup('8l');
+    const seg2 = segOf({ kind: 'line', z: 50, eeff: 3, len: 500, tand: 0, ac: 2 }, { trace: () => undefined, via: () => undefined }, { ...DEFAULT_CHANNEL, diff: false })!;
+    expect(seg2.kind === 'line' && seg2.cond).toBeTruthy();
+    // (α = R/(2Z) to first order; the exact γ is a little lower)
+    expect(lineLoss(seg2 as Extract<Seg, { kind: 'line' }>, 1).cond).toBeCloseTo(1, 1);
+    expect(lineLoss(seg2 as Extract<Seg, { kind: 'line' }>, 4).cond).toBeCloseTo(2, 1);
+    const off = segOf({ kind: 'line', z: 50, eeff: 3, len: 500, tand: 0, ac: 2 }, { trace: () => undefined, via: () => undefined }, { ...DEFAULT_CHANNEL, cond: false })!;
+    expect(off.kind === 'line' && off.cond).toBeFalsy();
+    expect(st.cu.length).toBe(8);
+  });
+
+  test('evaluated: the conductors lower |S21|, the curve without them stays', () => {
+    const st8 = presetStackup('8l');
+    const t1: TraceProfile = { id: 't1', name: '', params: { ...DEFAULT_PARAMS }, target: 50, targetDiff: 100, link: { id: st8.cu[0].id, layer: 0, name: 'L1' }, overrides: [] };
+    const summary = { key: '', precise: true, diff: false, z0: 50, eeff: 3.5, zodd: 50, eeffOdd: 3.5, relErr: 0, cond: { dLdn: 4e-3, area: 0.01 } };
+    const models = { trace: () => summary, via: () => undefined, isPending: () => false, error: () => undefined };
+    const p = sanitizeChannel({ ...DEFAULT_CHANNEL, rate: 20, elements: [{ kind: 'trace', ref: 't1', len: 200 }] });
+    const ev = evaluate(p, { traces: [t1], vias: [] }, st8, models);
+    expect(ev.sweep0).toBeDefined();
+    const n = ev.sweep!.f.length - 1;
+    expect(ev.sweep!.s21[n]).toBeLessThan(ev.sweep0!.s21[n] - 1);
+    expect(ev.items[0].loss!.cond).toBeGreaterThan(0.5);
+    // rough copper (1 µm) loses more than smooth
+    const smooth = evaluate({ ...p, rq: 0 }, { traces: [t1], vias: [] }, st8, models);
+    expect(ev.items[0].loss!.cond).toBeGreaterThan(smooth.items[0].loss!.cond * 1.5);
+    expect(smooth.key).not.toBe(ev.key);
+    const off = evaluate({ ...p, cond: false }, { traces: [t1], vias: [] }, st8, models);
+    expect(off.sweep0).toBeUndefined();
+    expect(off.items[0].loss!.cond).toBe(0);
+    expect(off.an!.summary.il).toBeGreaterThan(ev.an!.summary.il);
+  });
+
+  test('settings repaired', () => {
+    const d = sanitizeChannel({});
+    expect([d.cond, d.sigma, d.rq]).toEqual([true, 58, 1]);
+    const r = sanitizeChannel({ cond: false, sigma: 1e6, rq: -1, elements: [{ kind: 'line', ac: 1e9 }] });
+    expect([r.cond, r.sigma, r.rq]).toEqual([false, 100, 0]);
+    expect(r.elements[0]).toMatchObject({ ac: 1000 });
   });
 });

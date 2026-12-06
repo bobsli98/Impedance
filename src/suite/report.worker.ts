@@ -10,8 +10,8 @@ import type { XParams } from '../xtalk/types';
 import { solveX } from '../xtalk/solve';
 import { analyse } from '../xtalk/mtl';
 import type { ChannelParams } from '../channel/types';
-import { segOf, type ElInput } from '../channel/resolve';
-import type { TraceSummary } from './project';
+import { segOf, type ElInput, type TraceModel } from '../channel/resolve';
+import { condModel } from '../channel/loss';
 import type { ModeLine } from '../via/types';
 
 export type ReportJob =
@@ -21,16 +21,16 @@ export type ReportJob =
   | { id: number; kind: 'channel'; key: string; params: ChannelParams; inputs: ElInput[]; traceLevels: [number, number]; viaLevels: number[] };
 
 // models shared by the channels of one report
-const traceModels = new Map<string, TraceSummary>();
+const traceModels = new Map<string, TraceModel>();
 const viaModels = new Map<string, ModeLine>();
 
 function channel(j: Extract<ReportJob, { kind: 'channel' }>) {
   for (const inp of j.inputs) {
-    if (inp.kind === 'trace' && !traceModels.has(inp.key)) traceModels.set(inp.key, traceSummary(compute(inp.params, j.traceLevels), inp.key, true));
+    if (inp.kind === 'trace' && !traceModels.has(inp.key)) traceModels.set(inp.key, { ...traceSummary(compute(inp.params, j.traceLevels), inp.key, true), cond: condModel(inp.params, j.traceLevels) });
     if (inp.kind === 'via' && !viaModels.has(inp.key)) viaModels.set(inp.key, computeVia(inp.stack, inp.params, j.viaLevels).odd);
   }
   const m = { trace: (k: string) => traceModels.get(k), via: (k: string) => viaModels.get(k) };
-  const segs = j.inputs.map((inp) => segOf(inp, m, j.params.diff));
+  const segs = j.inputs.map((inp) => segOf(inp, m, j.params));
   if (segs.some((s) => !s)) throw new Error('Ein Element des Kanals ließ sich nicht berechnen');
   return analyseChannel(segs.map((s) => s!), j.params, j.key, true).summary;
 }

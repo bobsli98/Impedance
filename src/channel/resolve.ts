@@ -9,6 +9,7 @@ import { traceEffective, viaEffective } from '../suite/effective';
 import { traceIsDiff, traceName, viaAutoName, traceKey, viaKey, newId, type Project, type TraceSummary } from '../suite/project';
 import { DEFAULT_CHANNEL, type ChannelParams, type ChElement } from './types';
 import type { Seg } from './model';
+import { MU0, type CondModel } from './loss';
 
 // ---------------------------------------------------------------- repair
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -32,7 +33,7 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
     if (e.kind === 'trace' && typeof e.ref === 'string') elements.push({ id: id(e.id), kind: 'trace', ref: e.ref, len: num(e.len, 0, 2000, 25) });
     else if (e.kind === 'via' && typeof e.ref === 'string') elements.push({ id: id(e.id), kind: 'via', ref: e.ref });
     else if (e.kind === 'line')
-      elements.push({ id: id(e.id), kind: 'line', name: str(e.name, 40), z: num(e.z, 1, 2000, 50), eeff: num(e.eeff, 1, 20, 3), len: num(e.len, 0, 2000, 10), tand: num(e.tand, 0, 0.2, 0) });
+      elements.push({ id: id(e.id), kind: 'line', name: str(e.name, 40), z: num(e.z, 1, 2000, 50), eeff: num(e.eeff, 1, 20, 3), len: num(e.len, 0, 2000, 10), tand: num(e.tand, 0, 0.2, 0), ac: num(e.ac, 0, 1000, 0) });
     else if (e.kind === 'part') elements.push({ id: id(e.id), kind: 'part', name: str(e.name, 40), c: num(e.c, 0, 1000, 0.2), l: num(e.l, 0, 1000, 0), r: num(e.r, 0, 1e6, 0) });
   }
   return {
@@ -43,6 +44,9 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
     rate: num(r.rate, 0.1, 224, d.rate),
     fMax: num(r.fMax, 0.1, 200, d.fMax),
     tand: num(r.tand, 0, 0.2, d.tand),
+    cond: r.cond !== false,
+    sigma: num(r.sigma, 1, 100, d.sigma),
+    rq: num(r.rq, 0, 10, d.rq),
     elements,
   };
 }
@@ -52,7 +56,7 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
 export type ElInput =
   | { kind: 'trace'; key: string; params: Params; tand: number; len: number }
   | { kind: 'via'; key: string; stack: Stackup; params: ViaParams }
-  | { kind: 'line'; z: number; eeff: number; len: number; tand: number }
+  | { kind: 'line'; z: number; eeff: number; len: number; tand: number; ac: number }
   | { kind: 'part'; c: number; l: number; r: number };
 
 export interface ElInfo {
@@ -137,7 +141,7 @@ export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | '
     } else if (el.kind === 'line') {
       info.label = el.name || 'Leitung';
       info.tand = el.tand;
-      info.input = { kind: 'line', z: p.diff ? el.z / 2 : el.z, eeff: el.eeff, len: el.len, tand: el.tand };
+      info.input = { kind: 'line', z: p.diff ? el.z / 2 : el.z, eeff: el.eeff, len: el.len, tand: el.tand, ac: el.ac };
     } else {
       info.label = el.name || 'Bauteil';
       info.input = { kind: 'part', c: el.c, l: el.l, r: el.r };
@@ -153,14 +157,23 @@ export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | '
 }
 
 // ---------------------------------------------------------------- models
+/** a trace's line figures, with its conductors */
+export type TraceModel = TraceSummary & { cond?: CondModel };
+
 export interface ElModels {
-  trace: (key: string) => TraceSummary | undefined;
+  trace: (key: string) => TraceModel | undefined;
   via: (key: string) => ModeLine | undefined;
 }
 
 /** the segment of an element, or null while its model is missing */
-export function segOf(inp: ElInput, m: ElModels, diff: boolean): Seg | null {
-  if (inp.kind === 'line') return { kind: 'line', z: inp.z, eeff: inp.eeff, len: inp.len, tand: inp.tand };
+export function segOf(inp: ElInput, m: ElModels, p: Pick<ChannelParams, 'diff' | 'cond' | 'sigma' | 'rq'>): Seg | null {
+  const sigma = p.sigma * 1e6;
+  if (inp.kind === 'line') {
+    const seg: Seg = { kind: 'line', z: inp.z, eeff: inp.eeff, len: inp.len, tand: inp.tand };
+    // the given attenuation at 1 GHz: R = 2·Z·α, as from a surface with ∂L/∂n = R·μ0/Rs (smooth, so ∝ √f)
+    if (p.cond && inp.ac > 0) seg.cond = { dLdn: (2 * inp.z * (inp.ac / (20 / Math.LN10)) * MU0) / Math.sqrt((Math.PI * 1e9 * MU0) / sigma), area: 0, sigma, rq: 0 };
+    return seg;
+  }
   if (inp.kind === 'part') return { kind: 'part', c: inp.c * 1e-12, l: inp.l * 1e-9, r: inp.r };
   if (inp.kind === 'via') {
     const line = m.via(inp.key);
@@ -168,9 +181,12 @@ export function segOf(inp: ElInput, m: ElModels, diff: boolean): Seg | null {
   }
   const s = m.trace(inp.key);
   if (!s) return null;
-  const z = diff ? s.zodd : s.z0, eeff = diff ? s.eeffOdd : s.eeff;
+  const z = p.diff ? s.zodd : s.z0, eeff = p.diff ? s.eeffOdd : s.eeff;
   if (z === undefined || eeff === undefined) return null;
-  return { kind: 'line', z, eeff, len: inp.len, tand: inp.tand };
+  const seg: Seg = { kind: 'line', z, eeff, len: inp.len, tand: inp.tand };
+  const dLdn = p.diff ? s.cond?.dLdnOdd : s.cond?.dLdn;
+  if (p.cond && s.cond && dLdn !== undefined) seg.cond = { dLdn, area: s.cond.area, sigma, rq: p.rq };
+  return seg;
 }
 
 /** a short key for a channel result: its settings and everything its elements are computed from */

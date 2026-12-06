@@ -29,8 +29,6 @@ const store = new ChStore();
 let prj: Project = loadProject();
 let stack: Stackup = loadStackup();
 const models = new ModelCache();
-// precise results the trace tool stored with its profiles
-models.stored = (key) => prj.traces.find((t) => t.result?.precise && t.result.key === key)?.result;
 
 // ------------------------------------------------------------------ profiles
 const book = new ProfileBook('channels');
