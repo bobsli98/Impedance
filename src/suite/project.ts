@@ -10,6 +10,7 @@
 import type { Params, Topology } from '../core/types';
 import type { ViaParams } from '../via/types';
 import type { XParams } from '../xtalk/types';
+import type { ChannelParams } from '../channel/types';
 import type { StackMode } from '../via/store';
 import { sanitizeQuick, sanitizeStackup, layerZ, type QuickStack, type Stackup } from './stackup';
 import { traceFromLayer, dualFromLayers, dualPairs } from './traceLink';
@@ -147,20 +148,50 @@ export interface XtalkProfile {
   result?: XtalkSummary;
 }
 
+export interface ChannelSummary {
+  key: string;
+  precise: boolean;
+  diff: boolean;
+  /** |S21| and |S11| in dB at the Nyquist frequency fN (GHz) */
+  il: number;
+  rl: number;
+  fN: number;
+  /** TDR impedance range along the channel (differential for pairs) */
+  zmin: number;
+  zmax: number;
+  /** one-way delay (ps) */
+  delay: number;
+  /** eye opening (fraction of the incident step), its width and the unit interval (ps) */
+  eyeH: number;
+  eyeW: number;
+  ui: number;
+}
+
+/** a signal path from the trace and via profiles of the project */
+export interface ChannelProfile {
+  id: string;
+  name: string;
+  params: ChannelParams;
+  report?: boolean;
+  result?: ChannelSummary;
+}
+
 export interface Project {
   name: string;
   traces: TraceProfile[];
   vias: ViaProfile[];
   xtalks: XtalkProfile[];
+  channels: ChannelProfile[];
   activeTrace: string;
   activeVia: string;
   activeXtalk: string;
+  activeChannel: string;
 }
 
-export type ProfileKind = 'traces' | 'vias' | 'xtalks';
-export type ProfileOf<K extends ProfileKind> = K extends 'traces' ? TraceProfile : K extends 'vias' ? ViaProfile : XtalkProfile;
+export type ProfileKind = 'traces' | 'vias' | 'xtalks' | 'channels';
+export type ProfileOf<K extends ProfileKind> = K extends 'traces' ? TraceProfile : K extends 'vias' ? ViaProfile : K extends 'xtalks' ? XtalkProfile : ChannelProfile;
 /** where the project keeps the active profile of each tool */
-export const ACTIVE_KEY = { traces: 'activeTrace', vias: 'activeVia', xtalks: 'activeXtalk' } as const;
+export const ACTIVE_KEY = { traces: 'activeTrace', vias: 'activeVia', xtalks: 'activeXtalk', channels: 'activeChannel' } as const;
 
 // ---------------------------------------------------------------- storage
 export const PROJECT_KEY = 'suite-project';
@@ -189,6 +220,7 @@ export function sanitizeProject(raw: unknown): Project {
   const traces: TraceProfile[] = [];
   const vias: ViaProfile[] = [];
   const xtalks: XtalkProfile[] = [];
+  const channels: ChannelProfile[] = [];
   const ids = new Set<string>();
   const id = (v: unknown) => {
     let s = typeof v === 'string' && v.length > 0 && v.length <= 40 ? v : newId();
@@ -257,15 +289,28 @@ export function sanitizeProject(raw: unknown): Project {
       result: cleanSummary<XtalkSummary>(x.result),
     });
   }
+  for (const c of Array.isArray(r.channels) ? r.channels : []) {
+    if (!isObj(c) || !isObj(c.params)) continue;
+    channels.push({
+      id: id(c.id),
+      name: typeof c.name === 'string' ? c.name.slice(0, 60) : '',
+      // the elements are repaired by the channel tool (it knows the limits)
+      params: c.params as unknown as ChannelParams,
+      report: typeof c.report === 'boolean' ? c.report : undefined,
+      result: cleanSummary<ChannelSummary>(c.result),
+    });
+  }
   const pick = (list: { id: string }[], a: unknown) => (list.some((p) => p.id === a) ? (a as string) : list[0]?.id ?? '');
   return {
     name: typeof r.name === 'string' ? r.name.slice(0, 80) : '',
     traces,
     vias,
     xtalks,
+    channels,
     activeTrace: pick(traces, r.activeTrace),
     activeVia: pick(vias, r.activeVia),
     activeXtalk: pick(xtalks, r.activeXtalk),
+    activeChannel: pick(channels, r.activeChannel),
   };
 }
 
@@ -552,17 +597,29 @@ export interface ProjectFile {
   traces: TraceProfile[];
   vias: ViaProfile[];
   xtalks: XtalkProfile[];
+  channels: ChannelProfile[];
 }
 
 export function projectFile(p: Project, stack: Stackup): ProjectFile {
-  return { app: 'Impedance Studio', kind: 'project', version: 1, units: 'mm, Ω, H, F, s, GHz, ps', name: p.name, stackup: stack, traces: p.traces, vias: p.vias, xtalks: p.xtalks };
+  return {
+    app: 'Impedance Studio',
+    kind: 'project',
+    version: 1,
+    units: 'mm, Ω, H, F, s, GHz, ps, Gbit/s',
+    name: p.name,
+    stackup: stack,
+    traces: p.traces,
+    vias: p.vias,
+    xtalks: p.xtalks,
+    channels: p.channels,
+  };
 }
 
 /** Parse a project file; throws with a message for anything else. */
 export function parseProjectFile(text: string): { project: Project; stackup: Stackup } {
   const o = JSON.parse(text);
   if (!isObj(o) || o.kind !== 'project') throw new Error('Keine Projektdatei von Impedance Studio');
-  const project = sanitizeProject({ ...o, activeTrace: undefined, activeVia: undefined, activeXtalk: undefined });
+  const project = sanitizeProject({ ...o, activeTrace: undefined, activeVia: undefined, activeXtalk: undefined, activeChannel: undefined });
   return { project, stackup: sanitizeStackup(o.stackup) };
 }
 
@@ -580,6 +637,8 @@ export interface CsvRowsInput {
   traces: { profile: TraceProfile; params: Params; layer: string; refs: string; result?: TraceSummary }[];
   vias: { profile: ViaProfile; params: ViaParams; stack: Stackup; result?: ViaSummary }[];
   xtalks?: { profile: XtalkProfile; params: XParams; layer: string; result?: XtalkSummary }[];
+  /** channels with their chain as text (lengths in the table's unit) and name */
+  channels?: { name: string; params: ChannelParams; chain: string; len: number; result?: ChannelSummary; error?: string }[];
   /** length unit factor and label for the table */
   unit: { label: string; toUnit: (mm: number) => number };
 }
@@ -660,6 +719,23 @@ export function profilesCSV(inp: CsvRowsInput): string {
         n(x.profile.limit), METRIC[x.profile.metric], n(r ? r.next * 100 : undefined), n(r ? r.fext * 100 : undefined), n(r ? r.next * p.swing : undefined), n(r ? r.fext * p.swing : undefined),
         n(r?.zA, 5), n(r?.zV, 5), n(r ? Math.abs(r.kb) * 100 : undefined), n(r?.td), m === undefined ? '' : m <= x.profile.limit / 100 ? 'eingehalten' : 'überschritten',
         x.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
+      ]);
+    });
+  }
+  const ch = inp.channels ?? [];
+  if (ch.length) {
+    rows.push([]);
+    rows.push(['Kanäle']);
+    rows.push([
+      'Nr', 'Profil', 'Kette', 'Modus', 'Port-Impedanz [Ω]', `Länge [${u.label}]`, 'Datenrate [Gbit/s]', 'Anstiegszeit [ps]', 'Laufzeit [ps]', 'Z min (TDR) [Ω]', 'Z max (TDR) [Ω]',
+      'Nyquist [GHz]', '|S21| [dB]', '|S11| [dB]', 'Augenhöhe [%]', 'Augenbreite [ps]', 'Augenbreite [% UI]', 'Hinweis',
+    ]);
+    ch.forEach((c, i) => {
+      const p = c.params, r = c.result;
+      rows.push([
+        String(i + 1), c.name, c.chain, p.diff ? 'differenziell' : 'single-ended', n(p.diff ? p.zRefDiff : p.zRef), L(c.len), n(p.rate), n(p.rise),
+        n(r?.delay), n(r?.zmin, 4), n(r?.zmax, 4), n(r?.fN), n(r?.il, 3), n(r?.rl, 3), n(r ? r.eyeH * 100 : undefined, 3), n(r?.eyeW, 3),
+        n(r && r.ui ? (r.eyeW / r.ui) * 100 : undefined, 3), c.error ?? '',
       ]);
     });
   }

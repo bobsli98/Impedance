@@ -1,0 +1,73 @@
+// Channel tool: a signal path from the profiles of the other tools (traces,
+// vias) and simple parts, cascaded. Lengths in mm, time in ps, frequencies in
+// GHz, data rate in Gbit/s.
+
+/** a trace profile of the project, over a length */
+export interface TraceEl {
+  id: string;
+  kind: 'trace';
+  /** id of the trace profile */
+  ref: string;
+  len: number;
+}
+
+/** a via profile of the project */
+export interface ViaEl {
+  id: string;
+  kind: 'via';
+  ref: string;
+}
+
+/** a line with its own values (cable, connector, a trace without a profile) */
+export interface LineEl {
+  id: string;
+  kind: 'line';
+  name: string;
+  /** single-ended, or differential in a differential channel */
+  z: number;
+  eeff: number;
+  len: number;
+  tand: number;
+}
+
+/** a lumped part: series R and L, shunt C to ground (per line of a pair) */
+export interface PartEl {
+  id: string;
+  kind: 'part';
+  name: string;
+  /** pF, nH, Ω */
+  c: number;
+  l: number;
+  r: number;
+}
+
+export type ChElement = TraceEl | ViaEl | LineEl | PartEl;
+export type ElementKind = ChElement['kind'];
+
+export interface ChannelParams {
+  /** differential channel: pairs throughout, Sdd and differential impedance */
+  diff: boolean;
+  /** port impedance (single-ended, differential) */
+  zRef: number;
+  zRefDiff: number;
+  /** 10–90 % rise time of the source (ps) */
+  rise: number;
+  /** NRZ data rate (Gbit/s); the Nyquist frequency is half of it */
+  rate: number;
+  /** upper end of the frequency plot (GHz) */
+  fMax: number;
+  /** loss tangent of traces whose dielectrics are not known from the stackup */
+  tand: number;
+  elements: ChElement[];
+}
+
+export const DEFAULT_CHANNEL: ChannelParams = {
+  diff: false,
+  zRef: 50,
+  zRefDiff: 100,
+  rise: 35,
+  rate: 10,
+  fMax: 20,
+  tand: 0.02,
+  elements: [],
+};

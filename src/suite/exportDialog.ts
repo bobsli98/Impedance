@@ -10,7 +10,8 @@ import { VIA_LEVELS } from '../via/store';
 import { X_LEVELS } from '../xtalk/store';
 import { loadStackup, saveStackup } from './stackup';
 import { loadProject, updateProject, saveProject, projectFile, parseProjectFile, profilesCSV, traceName, viaAutoName, xtalkName } from './project';
-import { reportModel, inReport, isUntouched, viaEffective, type ReportModel } from './reportData';
+import { reportModel, inReport, isUntouched, viaEffective, channelRow, type ReportModel } from './reportData';
+import { chainText, channelAutoName, channelLength } from '../channel/resolve';
 import { reportHTML } from './report';
 import { ReportRunner } from './reportClient';
 import './suite.css';
@@ -59,9 +60,14 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   const html = () => reportHTML(model, { unit: o.unit, date: new Date(), pending: busy });
   function render(): void {
     frame.srcdoc = html();
-    const n = model.traces.length + model.vias.length + model.xtalks.length;
-    const missing = [...model.traces, ...model.vias, ...model.xtalks].filter((r) => !r.result && !r.error).length;
-    const parts = [count(model.traces.length, 'Leiterbahn'), count(model.vias.length, 'Via'), count(model.xtalks.length, 'Crosstalk')].filter(Boolean);
+    const n = model.traces.length + model.vias.length + model.xtalks.length + model.channels.length;
+    const missing = [...model.traces, ...model.vias, ...model.xtalks, ...model.channels].filter((r) => !r.result && !r.error).length;
+    const parts = [
+      count(model.traces.length, 'Leiterbahn'),
+      count(model.vias.length, 'Via'),
+      count(model.xtalks.length, 'Crosstalk'),
+      count(model.channels.length, 'Kanal'),
+    ].filter(Boolean);
     status.textContent = busy
       ? `Berechne fehlende Ergebnisse … noch ${missing}`
       : n
@@ -75,7 +81,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   function renderList(): void {
     const p = loadProject();
     const shared = loadStackup();
-    const row = (kind: 'traces' | 'vias' | 'xtalks', id: string, name: string, on: boolean, untouched: boolean) => {
+    const row = (kind: 'traces' | 'vias' | 'xtalks' | 'channels', id: string, name: string, on: boolean, untouched: boolean) => {
       const box = el('input', { type: 'checkbox' }) as HTMLInputElement;
       box.checked = on;
       box.disabled = busy;
@@ -103,6 +109,13 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       }),
     );
     const xNames = numbered(p.xtalks.map((x) => xtalkName(x, shared)));
+    const cNames = numbered(
+      p.channels.map((c) => {
+        if (c.name) return c.name;
+        const r = channelRow(c, p, shared);
+        return channelAutoName(r.params, r.items);
+      }),
+    );
     const group = (title: string, rows: HTMLElement[]) =>
       rows.length ? [el('div', { class: 'rep-group' }, [title]), ...rows] : [el('div', { class: 'rep-group' }, [title]), el('div', { class: 'rep-empty' }, ['keine'])];
     list.replaceChildren(
@@ -119,9 +132,13 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         'Crosstalk',
         p.xtalks.map((x, i) => row('xtalks', x.id, xNames[i], inReport('xtalks', x), isUntouched('xtalks', x))),
       ),
+      ...group(
+        'Kanäle',
+        p.channels.map((c, i) => row('channels', c.id, cNames[i], inReport('channels', c), isUntouched('channels', c))),
+      ),
     );
   }
-  function select(kind: 'traces' | 'vias' | 'xtalks', id: string, on: boolean): void {
+  function select(kind: 'traces' | 'vias' | 'xtalks' | 'channels', id: string, on: boolean): void {
     updateProject((p) => {
       const x = (p[kind] as { id: string; report?: boolean }[]).find((y) => y.id === id);
       if (x) x.report = on;
@@ -151,6 +168,19 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         if (rep.ok) r.result = rep.summary as typeof r.result;
         else r.error = rep.error;
       }),
+      // channels last: they reuse what the trace and via profiles need anyway
+      ...model.channels.filter((r) => !r.result && !r.error).map((r) => async () => {
+        const rep = await runner.run({
+          kind: 'channel',
+          key: r.key,
+          params: r.params,
+          inputs: r.inputs,
+          traceLevels: PRECISION_LEVELS.standard,
+          viaLevels: VIA_LEVELS.standard,
+        });
+        if (rep.ok) r.result = rep.summary as typeof r.result;
+        else r.error = rep.error;
+      }),
     ];
     if (!jobs.length) return;
     busy = true;
@@ -160,7 +190,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       if (closed) return;
       await j();
       if (closed) return;
-      const missing = [...model.traces, ...model.vias, ...model.xtalks].filter((r) => !r.result && !r.error).length;
+      const missing = [...model.traces, ...model.vias, ...model.xtalks, ...model.channels].filter((r) => !r.result && !r.error).length;
       status.textContent = `Berechne fehlende Ergebnisse … noch ${missing}`;
     }
     busy = false;
@@ -178,6 +208,10 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         const x = p.xtalks.find((y) => y.id === r.profile.id);
         if (x && r.result) x.result = r.result;
       }
+      for (const r of model.channels) {
+        const c = p.channels.find((y) => y.id === r.profile.id);
+        if (c && r.result) c.result = r.result;
+      }
     });
     o.onStored();
     renderList();
@@ -193,6 +227,14 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       traces: model.traces,
       vias: model.vias,
       xtalks: model.xtalks,
+      channels: model.channels.map((r) => ({
+        name: r.profile.name || channelAutoName(r.params, r.items),
+        params: r.params,
+        chain: chainText(r.items, r.params.diff, (mm) => `${String(Number(toUnit(mm, o.unit).toPrecision(4))).replace('.', ',')} ${UNIT_LABEL[o.unit]}`),
+        len: channelLength(r.params),
+        result: r.result,
+        error: r.error,
+      })),
       unit: { label: UNIT_LABEL[o.unit], toUnit: (mm) => toUnit(mm, o.unit) },
     });
     download(fileName(model.name, 'csv'), csv, 'text/csv;charset=utf-8');
@@ -213,7 +255,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       try {
         const { project, stackup } = parseProjectFile(await f.text());
         const cur = loadProject();
-        const n = cur.traces.length + cur.vias.length + cur.xtalks.length;
+        const n = cur.traces.length + cur.vias.length + cur.xtalks.length + cur.channels.length;
         if (n && !confirm(`Das aktuelle Projekt (${n} Profile) und den Lagenaufbau durch „${project.name || f.name}“ ersetzen?`)) return;
         saveStackup(stackup);
         saveProject(project);
@@ -222,7 +264,9 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         model = reportModel(loadProject(), loadStackup());
         renderList();
         render();
-        toast(`Projekt geladen: ${project.traces.length} Leiterbahn-, ${project.vias.length} Via-, ${project.xtalks.length} Crosstalk-Profile`);
+        toast(
+          `Projekt geladen: ${project.traces.length} Leiterbahn-, ${project.vias.length} Via-, ${project.xtalks.length} Crosstalk-Profile, ${project.channels.length} Kan${project.channels.length === 1 ? 'al' : 'äle'}`,
+        );
         void computeMissing();
       } catch (e) {
         toast(String((e as Error).message || 'Datei konnte nicht gelesen werden'), 'err');

@@ -7,7 +7,8 @@ import { fmt, fmtLen, toUnit, UNIT_LABEL } from '../app/units';
 import { layerZ, type Stackup } from './stackup';
 import { etchDelta, effH2 } from '../core/structure';
 import { deviation, traceIsDiff, traceName, viaAutoName, xtalkName, type LinkKey } from './project';
-import type { ReportModel, TraceRow, ViaRow, XtalkRow } from './reportData';
+import type { ReportModel, TraceRow, ViaRow, XtalkRow, ChannelRow } from './reportData';
+import { chainText, channelAutoName, channelLength } from '../channel/resolve';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -192,18 +193,56 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       <p class="foot">NEXT/FEXT: Spitzenwert der Victim-Spannung am nahen bzw. fernen Ende, bezogen auf den Aggressor-Sprung (mV beim eingestellten Signalhub), verlustfreies Mehrleitermodell; D Abstand Kante–Kante, X seitlicher Versatz zwischen den Lagen; Z: Aggressor / Victim (Paare differenziell).</p>`
     : '';
 
+  // ------------------------------------------------------------ channels
+  const chRows = m.channels
+    .map((r: ChannelRow, i) => {
+      const p = r.params, res = r.result;
+      const zref = p.diff ? p.zRefDiff : p.zRef;
+      const warn = r.items.filter((x) => x.warn).map((x) => `${x.kindLabel} ${r.items.indexOf(x) + 1}: ${x.warn}`);
+      const eyeCls = res ? (res.eyeH >= 0.5 ? 'ok' : res.eyeH >= 0.2 ? 'warn' : 'bad') : '';
+      const resCells = r.error
+        ? `<td class="err" colspan="5">${esc(r.error)}</td>`
+        : res
+          ? `<td class="num">${fmt(res.delay, 4)}</td><td class="num">${fmt(res.zmin, 3)} – ${fmt(res.zmax, 3)}</td>
+             <td class="num"><b>${fmt(res.il, 3)}</b> / ${fmt(res.rl, 3)}<div class="note">bei ${fmt(res.fN, 3)} GHz</div></td>
+             <td class="num ${eyeCls}"><b>${fmt(res.eyeH * 100, 3)} %</b><div class="note">${fmt(res.ui ? (res.eyeW / res.ui) * 100 : 0, 3)} % UI</div></td>`
+          : `<td class="num pending">${o.pending ? '…' : '–'}</td><td></td><td></td><td></td>`;
+      return `<tr>
+        <td class="num">K${i + 1}</td>
+        <td><b>${esc(r.profile.name || channelAutoName(p, r.items))}</b>${warn.map((w) => `<div class="note warn">${esc(w)}</div>`).join('')}</td>
+        <td class="chain">${esc(chainText(r.items, p.diff, (mm) => `${L(mm)} ${U}`))}</td>
+        <td class="num">${fmt(zref, 4)} Ω<div class="note">${p.diff ? 'differenziell' : 'single-ended'}</div></td>
+        <td class="num">${L(channelLength(p))}<div class="note">${fmt(p.rate, 4)} Gbit/s, t<sub>r</sub> ${fmt(p.rise, 3)} ps</div></td>
+        ${resCells}
+      </tr>`;
+    })
+    .join('');
+  const chTable = m.channels.length
+    ? `<h2>Kanäle</h2>
+      <table class="grid">
+        <thead><tr>
+          <th>Nr</th><th>Profil</th><th>Kette</th><th class="num">Ports</th><th class="num">Länge [${U}]</th>
+          <th class="num">Laufzeit [ps]</th><th class="num">Z (TDR) [Ω]</th><th class="num">|S21| / |S11| [dB]</th><th class="num">Augenöffnung</th>
+        </tr></thead>
+        <tbody>${chRows}</tbody>
+      </table>
+      <p class="foot">Kaskade der Leiterbahn- und Via-Profile; Leiterbahnen mit dielektrischen Verlusten (tan δ aus dem Lagenaufbau), ohne Leiterverluste. Z (TDR): kleinste und größte Impedanz entlang des Kanals bei der eingestellten Anstiegszeit. S-Parameter bei der Nyquist-Frequenz (halbe Datenrate), Paare als Sdd. Augenöffnung: vertikal bezogen auf den Signalhub (PRBS7, NRZ), darunter die horizontale Öffnung.</p>`
+    : '';
+
   // ------------------------------------------------------------ stackup
   const stackSec = m.sharedUsed ? `<h2>Lagenaufbau</h2><div class="stack">${stackSVG(m.shared, m.traces, m.xtalks)}${stackTable(m.shared, m.traces, m.vias, m.xtalks, u)}</div>` : '';
 
-  const empty = !m.traces.length && !m.vias.length && !m.xtalks.length ? '<p>Noch keine Profile.</p>' : '';
+  const empty = !m.traces.length && !m.vias.length && !m.xtalks.length && !m.channels.length ? '<p>Noch keine Profile.</p>' : '';
   return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>
     <header><div><h1>${esc(title)}</h1><div class="meta">${m.name ? 'Impedanzprofile · ' : ''}${m.traces.length} Leiterbahn${m.traces.length === 1 ? '' : 'en'}, ${m.vias.length} Via${
       m.vias.length === 1 ? '' : 's'
-    }${m.xtalks.length ? `, ${m.xtalks.length} Crosstalk-Profil${m.xtalks.length === 1 ? '' : 'e'}` : ''} · Längen in ${U}</div></div><div class="meta right">Impedance Studio<br>${date}</div></header>
-    ${empty}${stackSec}${traceTable}${viaTable}${xtalkTable}
+    }${m.xtalks.length ? `, ${m.xtalks.length} Crosstalk-Profil${m.xtalks.length === 1 ? '' : 'e'}` : ''}${
+      m.channels.length ? `, ${m.channels.length} Kan${m.channels.length === 1 ? 'al' : 'äle'}` : ''
+    } · Längen in ${U}</div></div><div class="meta right">Impedance Studio<br>${date}</div></header>
+    ${empty}${stackSec}${traceTable}${viaTable}${xtalkTable}${chTable}
     <p class="method">Leiterbahnen: 2D-Feldlöser (quasi-TEM, finite Elemente, Richardson-extrapoliert). Vias: rotationssymmetrischer Feldlöser mit 2D-Randelement-Schnitten, quasistatisch.${
       m.xtalks.length ? ' Crosstalk: derselbe 2D-Feldlöser für alle Leiter, verlustfreies Mehrleitermodell (Modalzerlegung, Zeitbereich nach dem Charakteristikenverfahren).' : ''
-    } Rechenwerte, maßgeblich ist die Freigabe durch den Leiterplattenhersteller.</p>
+    }${m.channels.length ? ' Kanäle: Kettenschaltung der Zweitore, Zeitbereich per FFT einer Gauß-Flanke.' : ''} Rechenwerte, maßgeblich ist die Freigabe durch den Leiterplattenhersteller.</p>
   </body></html>`;
 }
 
@@ -289,5 +328,6 @@ table.stk tr.cu.plane td { background: #f4e2cf; }
 table.stk tfoot td { border-top: 1px solid #b8c4d0; border-bottom: 0; padding-top: 4px; }
 table.stk td { padding: 1.5px 6px; font-size: 10px; }
 td.mode { white-space: nowrap; }
+td.chain { max-width: 340px; }
 @media print { body { margin: 0; } }
 `;

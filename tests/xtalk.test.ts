@@ -301,6 +301,8 @@ describe('crosstalk profiles in the project', () => {
       activeTrace: '',
       activeVia: '',
       activeXtalk: 'x1',
+      channels: [],
+      activeChannel: '',
     };
     const m = reportModel(proj, st8);
     expect(m.xtalks).toHaveLength(1);

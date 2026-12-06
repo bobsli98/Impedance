@@ -1,0 +1,78 @@
+// The shown channel, evaluated: its elements resolved against the project,
+// their models (as far as computed), and with all of them the analysis.
+
+import type { Project } from '../suite/project';
+import type { Stackup } from '../suite/stackup';
+import { analyseChannel, channelZ0, type ChannelAnalysis } from '../suite/summaries';
+import { chainSweep, segDelay, segZ, segWindows, type ChSweep, type Seg } from './model';
+import { channelKey, resolveChannel, segOf, type ElInfo, type ElModels } from './resolve';
+import type { ChannelParams } from './types';
+
+export interface ElState extends ElInfo {
+  seg: Seg | null;
+  /** the model is being computed */
+  pending: boolean;
+  /** impedance as shown (differential for pairs), null for parts */
+  z: number | null;
+  /** one-way delay (ps) */
+  delay: number | null;
+  /** reflection where it starts, against what is before it */
+  gamma: number | null;
+}
+
+export interface ChEval {
+  params: ChannelParams;
+  items: ElState[];
+  /** port impedance per line */
+  z0: number;
+  /** shown impedances are this many times the per-line ones */
+  zk: number;
+  /** the first error, "Via 2: …" */
+  error?: string;
+  /** everything computed */
+  complete: boolean;
+  key: string;
+  an?: ChannelAnalysis;
+  sweep?: ChSweep;
+  /** one-way time windows of the elements (ps), when complete */
+  windows?: { t0: number; t1: number }[];
+}
+
+export function evaluate(p: ChannelParams, prj: Pick<Project, 'traces' | 'vias'>, shared: Stackup, models: ElModels & { isPending: (k: string) => boolean; error: (k: string) => string | undefined }): ChEval {
+  const r = resolveChannel(p, prj, shared);
+  const z0 = channelZ0(p);
+  const zk = p.diff ? 2 : 1;
+  let prevZ: number | null = z0;
+  const items: ElState[] = r.items.map((info) => {
+    const inp = info.input;
+    const seg = inp && !info.error ? segOf(inp, models, p.diff) : null;
+    const key = inp && (inp.kind === 'trace' || inp.kind === 'via') ? inp.key : '';
+    const failed = key ? models.error(key) : undefined;
+    const error = info.error ?? (failed ? `Konnte nicht berechnet werden: ${failed}` : undefined);
+    const zs = seg ? segZ(seg) : null;
+    const gamma = zs !== null && prevZ !== null ? (zs - prevZ) / (zs + prevZ) : null;
+    if (zs !== null) prevZ = zs;
+    else if (!seg || seg.kind !== 'part') prevZ = null;
+    return {
+      ...info,
+      error,
+      seg,
+      pending: !!key && !seg && !error && models.isPending(key),
+      z: zs !== null ? zs * zk : null,
+      // a part without L and C has no delay to speak of
+      delay: seg && !(seg.kind === 'part' && segDelay(seg) === 0) ? segDelay(seg) : null,
+      gamma,
+    };
+  });
+  const bad = items.find((i) => i.error);
+  const error = !p.elements.length ? 'Der Kanal ist leer' : bad ? `${bad.kindLabel} ${items.indexOf(bad) + 1}: ${bad.error}` : undefined;
+  const complete = !error && items.every((i) => i.seg);
+  const ev: ChEval = { params: p, items, z0, zk, error, complete, key: '' };
+  if (!complete) return ev;
+  const segs = items.map((i) => i.seg!);
+  ev.key = channelKey(p, items.map((i) => i.input!));
+  ev.an = analyseChannel(segs, p, ev.key, true);
+  ev.sweep = chainSweep(segs, p.fMax, z0);
+  ev.windows = segWindows(segs);
+  return ev;
+}

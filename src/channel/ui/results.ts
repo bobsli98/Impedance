@@ -1,0 +1,175 @@
+// Right panel of the channel page: the eye opening, the figures at the
+// Nyquist frequency and from the TDR, the elements with their impedance,
+// delay and reflection, and what does not fit together.
+
+import type { ChStore } from '../store';
+import type { ChEval } from '../evaluate';
+import { zOfRho } from '../model';
+import { riseOf } from './bottom';
+import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
+import { el } from '../../ui/dom';
+
+const SIMPLE_ITEMS = new Set(['|S21| bei f_N', '|S11| bei f_N', 'Z min (TDR)', 'Z max (TDR)', 'Laufzeit', 'Länge']);
+
+/** traffic light of the eye: height as part of the step, width as part of the UI */
+export const eyeClass = (h: number): 'good' | 'warn' | 'bad' => (h >= 0.5 ? 'good' : h >= 0.2 ? 'warn' : 'bad');
+const widthClass = (w: number): 'good' | 'warn' | 'bad' => (w >= 0.6 ? 'good' : w >= 0.3 ? 'warn' : 'bad');
+
+export class ChResults {
+  readonly root: HTMLElement;
+  private hero: HTMLElement;
+  private status = el('span', { class: 'chip status' });
+  private hVal = el('div', { class: 'xt-num' });
+  private wVal = el('div', { class: 'xt-num' });
+  private hSub = el('div', { class: 'xt-sub' });
+  private wSub = el('div', { class: 'xt-sub' });
+  private hBar = el('div', { class: 'xt-bar' }, [el('i')]);
+  private wBar = el('div', { class: 'xt-bar' }, [el('i')]);
+  private heroSub = el('div', { class: 'hero-sub' });
+  private grid = el('div', { class: 'kv-grid' });
+  private table = el('table', { class: 'ch-table' });
+  private notes = el('div', { class: 'via-warn' });
+  private ev: ChEval | null = null;
+  private hi: string | null = null;
+  private sel: string | null = null;
+  onHover: (id: string | null) => void = () => {};
+  onSelect: (id: string) => void = () => {};
+
+  constructor(private store: ChStore) {
+    const col = (label: string, title: string, val: HTMLElement, sub: HTMLElement, bar: HTMLElement) =>
+      el('div', { class: 'xt-col', title }, [el('div', { class: 'xt-lbl' }, [label]), val, sub, bar]);
+    this.hero = el('section', { class: 'card hero xt-hero ch-hero' }, [
+      el('div', { class: 'hero-top' }, [el('div', { class: 'hero-label' }, ['Augenöffnung am Port 2']), this.status]),
+      el('div', { class: 'xt-cols' }, [
+        col('HÖHE', 'Vertikale Öffnung im besten Abtastpunkt: kleinste „1“ minus größte „0“, bezogen auf den einfallenden Sprung', this.hVal, this.hSub, this.hBar),
+        col('BREITE', 'Wie lange das Auge um den besten Abtastpunkt offen bleibt, als Anteil des Bitintervalls (UI)', this.wVal, this.wSub, this.wBar),
+      ]),
+      this.heroSub,
+    ]);
+    this.table.addEventListener('pointerover', (e) => {
+      const id = (e.target as Element).closest('tr[data-id]')?.getAttribute('data-id') ?? null;
+      this.onHover(id);
+    });
+    this.table.addEventListener('pointerleave', () => this.onHover(null));
+    this.table.addEventListener('click', (e) => {
+      const id = (e.target as Element).closest('tr[data-id]')?.getAttribute('data-id');
+      if (id) this.onSelect(id);
+    });
+    this.root = el('div', { class: 'results' }, [
+      this.hero,
+      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Kennwerte'])]), this.grid]),
+      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Elemente'])]), this.table]),
+      this.notes,
+    ]);
+  }
+
+  set(ev: ChEval, busy: boolean): void {
+    this.ev = ev;
+    const empty = !ev.params.elements.length;
+    this.status.className = 'chip status ' + (empty ? 'live' : ev.error ? 'error' : busy || !ev.complete ? 'busy' : 'done');
+    this.status.textContent = empty ? 'leer' : ev.error ? 'Fehler' : busy || !ev.complete ? 'rechnet …' : 'fertig';
+    this.sync();
+  }
+
+  setHighlight(id: string | null): void {
+    if (id === this.hi) return;
+    this.hi = id;
+    for (const tr of this.table.querySelectorAll('tr[data-id]')) tr.classList.toggle('hi', tr.getAttribute('data-id') === id);
+  }
+
+  setSelected(id: string | null): void {
+    this.sel = id;
+    for (const tr of this.table.querySelectorAll('tr[data-id]')) tr.classList.toggle('sel', tr.getAttribute('data-id') === id);
+  }
+
+  sync(): void {
+    const ev = this.ev;
+    if (!ev) return;
+    const s = this.store;
+    const u = s.ui.unit;
+    const expert = s.ui.level === 'expert';
+    const p = ev.params;
+    const an = ev.an;
+    const dd = p.diff ? 'dd' : '';
+    // hero
+    if (an) {
+      const e = an.eye;
+      this.hVal.innerHTML = `${fmt(e.height * 100, 3)}<span class="unit">%</span>`;
+      this.wVal.innerHTML = `${fmt((e.width / e.ui) * 100, 3)}<span class="unit">% UI</span>`;
+      this.hSub.textContent = `Pegel ${fmt(e.level * 100, 3)} %`;
+      this.hSub.title = 'Pegel am Ausgang nach dem Einschwingen, bezogen auf den einfallenden Sprung';
+      this.wSub.textContent = `${fmt(e.width, 3)} ps von ${fmt(e.ui, 4)} ps`;
+      const bar = (b: HTMLElement, v: number, cls: string) => {
+        (b.firstElementChild as HTMLElement).style.width = `${Math.max(0, Math.min(100, v * 100))}%`;
+        b.className = 'xt-bar ' + cls;
+      };
+      bar(this.hBar, e.height, eyeClass(e.height));
+      bar(this.wBar, e.width / e.ui, widthClass(e.width / e.ui));
+      this.hero.classList.remove('stale');
+    } else {
+      this.hVal.innerHTML = this.wVal.innerHTML = ev.error && p.elements.length ? '<span class="err">—</span>' : '<span class="muted">…</span>';
+      this.hSub.textContent = this.wSub.textContent = '';
+      for (const b of [this.hBar, this.wBar]) (b.firstElementChild as HTMLElement).style.width = '0';
+    }
+    this.heroSub.textContent = !p.elements.length ? 'Links Leiterbahnen, Vias, Leitungen oder Bauteile anfügen' : ev.error ?? `PRBS7 · ${fmt(p.rate, 4)} Gbit/s · t_r ${fmt(p.rise, 3)} ps · ${p.diff ? `Diff ${fmt(p.zRefDiff, 4)} Ω` : `SE ${fmt(p.zRef, 4)} Ω`}`;
+    this.heroSub.classList.toggle('err', !!ev.error && p.elements.length > 0);
+
+    // figures
+    const items: [string, string, string?][] = [];
+    if (an) {
+      const sm = an.summary;
+      items.push([`|S21| bei f_N`, `${fmt(sm.il, 3)} dB`, `Einfügedämpfung |S${dd}21| bei der Nyquist-Frequenz ${fmt(sm.fN, 3)} GHz (halbe Datenrate)`]);
+      items.push([`|S11| bei f_N`, `${fmt(sm.rl, 3)} dB`, `Reflexion |S${dd}11| bei ${fmt(sm.fN, 3)} GHz; unter −15 dB gilt meist als gut angepasst`]);
+      items.push(['Z min (TDR)', `${fmt(sm.zmin, 4)} Ω`, 'Kleinste Impedanz im TDR über den Hin- und Rücklauf (mit der eingestellten Anstiegszeit)']);
+      items.push(['Z max (TDR)', `${fmt(sm.zmax, 4)} Ω`, 'Größte Impedanz im TDR über den Hin- und Rücklauf']);
+      items.push(['Laufzeit', `${fmt(sm.delay, 4)} ps`, 'Summe der Laufzeiten aller Elemente']);
+      const len = p.elements.reduce((a, e) => a + (e.kind === 'trace' || e.kind === 'line' ? e.len : 0), 0);
+      items.push(['Länge', `${fmtLen(len, u, 4)} ${UNIT_LABEL[u]}`, 'Leiterbahnen und Leitungen (ohne Vias)']);
+      items.push(['f_N', `${fmt(sm.fN, 3)} GHz`, 'Nyquist-Frequenz: halbe Datenrate']);
+      items.push(['UI', `${fmt(sm.ui, 4)} ps`, 'Bitintervall 1/Datenrate']);
+      const r = riseOf(an.time.t, an.time.v2, an.eye.level);
+      items.push(['t_r Ausgang', r !== null ? `${fmt(r, 3)} ps` : '–', '10–90-%-Anstiegszeit am Port 2 (am Eingang: die eingestellte)']);
+      let rmax = 0;
+      an.time.t.forEach((t, i) => t >= 0 && t <= 2 * sm.delay && (rmax = Math.max(rmax, Math.abs(an.time.rho[i]))));
+      items.push(['|ρ| max', `${fmt(rmax * 100, 3)} %`, `Größte Reflexion im TDR (ρ = ±${fmt(rmax * 100, 3)} % entspricht ${fmt(zOfRho(rmax, ev.z0) * ev.zk, 4)} bzw. ${fmt(zOfRho(-rmax, ev.z0) * ev.zk, 4)} Ω)`]);
+    }
+    const shown = expert ? items : items.filter(([k]) => SIMPLE_ITEMS.has(k));
+    this.grid.replaceChildren(...shown.map(([k, v, t]) => el('div', { class: 'kv', title: t ?? '' }, [el('span', {}, [k.replace('S21', `S${dd}21`).replace('S11', `S${dd}11`)]), el('b', {}, [v])])));
+    this.grid.style.display = shown.length ? '' : 'none';
+
+    // elements
+    const head = el('tr', {}, [el('th', {}, ['#']), el('th', {}, ['Element']), el('th', { title: p.diff ? 'Differenzielle Impedanz' : 'Impedanz' }, [p.diff ? 'Zdiff' : 'Z']), el('th', { title: 'Laufzeit' }, ['τ']), el('th', { title: 'Reflexion am Anfang des Elements gegen das Element davor' }, ['Γ'])]);
+    const rows = ev.items.map((it, i) => {
+      const state = it.error ? 'err' : it.warn ? 'warn' : it.pending ? 'busy' : '';
+      const g = it.gamma;
+      const gCls = g === null ? '' : Math.abs(g) >= 0.1 ? 'bad' : Math.abs(g) >= 0.05 ? 'warn' : '';
+      const name = el('td', { class: 'name' }, [el('div', {}, [it.label]), el('div', { class: 'sub' }, [[it.kindLabel, it.layerText].filter(Boolean).join(' · ')])]);
+      return el('tr', { 'data-id': it.el.id, class: [state, it.el.id === this.hi ? 'hi' : '', it.el.id === this.sel ? 'sel' : ''].join(' '), title: it.error ?? it.warn ?? '' }, [
+        el('td', { class: 'idx' }, [String(i + 1)]),
+        name,
+        el('td', {}, [it.pending ? '…' : it.z !== null ? fmt(it.z, 4) : '–']),
+        el('td', {}, [it.pending ? '…' : it.delay !== null ? fmt(it.delay, 3) : '–']),
+        el('td', { class: gCls }, [g !== null ? `${g > 0 ? '+' : g < 0 ? '−' : ''}${fmt(Math.abs(g) * 100, 2)} %` : '–']),
+      ]);
+    });
+    this.table.replaceChildren(head, ...rows);
+    if (!rows.length) this.table.append(el('tr', {}, [el('td', { colspan: '5', class: 'muted' }, ['Noch keine Elemente'])]));
+
+    // notes
+    const notes: [string, string][] = [];
+    ev.items.forEach((it, i) => {
+      if (it.error) notes.push(['err', `${it.kindLabel} ${i + 1}: ${it.error}`]);
+      else if (it.warn) notes.push(['warn', `${it.kindLabel} ${i + 1}: ${it.warn}`]);
+    });
+    ev.items.forEach((it, i) => {
+      if (it.el.kind === 'via' && it.layerIn === null && !it.error) notes.push(['info', `Via ${i + 1} nutzt einen eigenen Lagenaufbau: ob es auf den richtigen Lagen liegt, wird nicht geprüft.`]);
+    });
+    const worst = ev.items.reduce<{ i: number; g: number }>((a, it, i) => (it.gamma !== null && Math.abs(it.gamma) > Math.abs(a.g) ? { i, g: it.gamma } : a), { i: -1, g: 0 });
+    if (Math.abs(worst.g) >= 0.1)
+      notes.push(['warn', `Die größte Stoßstelle liegt am Anfang von Element ${worst.i + 1} (${ev.items[worst.i].label}): ${fmt(Math.abs(worst.g) * 100, 3)} % Reflexion.`]);
+    if (an && an.eye.height < 0.2) notes.push(['warn', an.eye.height > 0 ? 'Das Auge ist fast geschlossen: Stoßstellen verringern, Leitungen kürzen, Datenrate senken oder Entzerrung vorsehen.' : 'Das Auge ist geschlossen: Stoßstellen verringern, Leitungen kürzen, Datenrate senken oder Entzerrung vorsehen.']);
+    if (p.diff && ev.items.length) notes.push(['info', 'Differenziell im Gegentakt gerechnet (je Leitung Zdiff/2); Modenkonversion durch Unsymmetrie ist nicht enthalten.']);
+    if (ev.items.length) notes.push(['info', 'Nur dielektrische Verluste (tan δ); Leiterverluste durch Skin-Effekt und Rauheit fehlen.']);
+    this.notes.replaceChildren(...notes.map(([c, t]) => el('div', { class: 'warn-item ' + c }, [c === 'info' ? 'ℹ ' : '⚠ ', t])));
+  }
+}

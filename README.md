@@ -14,9 +14,14 @@ einen gemeinsamen Lagenaufbau an, den alle nutzen können.
   (NEXT, FEXT) aus demselben 2D-Feldlöser und einer exakten Mehrleiter-Simulation
   im Zeit- und Frequenzbereich, mit Grenzwert und automatischer Suche nach dem
   nötigen Abstand.
+- **Kanal** (`channel.html`): ein ganzer Signalpfad aus den Leiterbahn- und
+  Via-Profilen des Projekts, Leitungen mit eigenen Werten (Steckverbinder,
+  Kabel) und Bauteilen (Pads, Koppelkondensator, ESD-Schutz), hintereinander
+  geschaltet: TDR entlang des Pfads, S-Parameter, Sprungantwort und
+  Augendiagramm.
 
 Alle Werkzeuge führen eine **Profilliste** (z. B. „L3 · 50 Ω SE“, „L6 · 90 Ω
-Diff“, „Via L1→L3“, „L3 · SE→SE · D 0,3 mm“). „Profile & Export“ fasst alle
+Diff“, „Via L1→L3“, „L3 · SE→SE · D 0,3 mm“, „L1 → Via → L6 · SE“). „Profile & Export“ fasst alle
 Profile mit dem Lagenaufbau zu einem Bericht zusammen: drucken oder als PDF
 speichern, als CSV-Tabelle oder als Projektdatei.
 
@@ -339,6 +344,77 @@ laufen auf der Länge ℓ parallel und sind außerhalb ungekoppelt. Guard-Leiter
 gelten als ideal an Masse angebunden (dicht gesetzte Vias); Vias, Stecker und
 Gehäuse sind nicht enthalten.
 
+## Kanal-Tool
+
+Das Kanal-Tool setzt die Profile der anderen Werkzeuge zu einem Signalpfad
+zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
+
+- **Kette:** Elemente in beliebiger Reihenfolge, je mit ↑/↓ verschieben,
+  duplizieren, entfernen (auch mit Entf), Strg+Z macht jeden Schritt rückgängig.
+  Neue Elemente kommen ans Ende oder hinter das ausgewählte.
+  - **Leiterbahn:** ein Leiterbahn-Profil des Projekts mit einer Länge. Z und
+    εeff kommen aus dem 2D-Feldlöser (bei Paaren Odd-Mode), tan δ aus den
+    Lagen zwischen den Bezugsebenen (ohne Verknüpfung mit dem Lagenaufbau der
+    Wert des Kanals).
+  - **Via:** ein Via-Profil des Projekts mit Pads, Antipads, Stub und
+    Rückbohrung.
+  - **Leitung:** eigene Werte Z, εeff, Länge, tan δ, mit Vorlagen für
+    Steckverbinder, Koaxkabel und Gehäuse.
+  - **Bauteil:** Querkapazität nach Masse, Serien-L und -R, mit Vorlagen für
+    Koppelkondensator, ESD-Schutz, Pad, Serienwiderstand und Bonddraht.
+  „öffnen ↗“ zeigt das Profil im Leiterbahn- bzw. Via-Tool; Änderungen dort
+  (auch in einem anderen Tab) übernimmt der Kanal sofort.
+- **Prüfungen:** Der Pfad muss auf der Lage weiterlaufen, auf der das Element
+  davor endet (sonst ein Hinweis), Single-ended- und differenzielle Profile
+  passen nicht in denselben Kanal, gelöschte Profile werden gemeldet.
+- **Seitenansicht:** der Pfad durch den Lagenaufbau, Breite der Elemente nach
+  ihrer Laufzeit, Vias mit ihrem ganzen Bohrloch (der Stub ist zu sehen),
+  Paare als Doppellinie. Mit dem Zeiger über dem TDR läuft eine Marke mit, wo
+  der Sprung gerade ist; Element, Karte, Tabellenzeile und TDR-Bereich heben
+  sich gemeinsam hervor.
+- **Ergebnisse:** Augenhöhe und -breite, |S21| und |S11| bei der
+  Nyquist-Frequenz, kleinste und größte Impedanz im TDR, Laufzeit, Länge; im
+  Expertenmodus Anstiegszeit am Ausgang und größte Reflexion. Eine Tabelle zeigt
+  je Element Z, Laufzeit und die Reflexion an seinem Anfang.
+- **Unten:** TDR (Z entlang des Pfads mit den Bereichen der Elemente und den
+  eingegebenen Impedanzen ohne Flanke), S-Parameter (Sdd bei Paaren),
+  Sprungantwort an beiden Ports, Augendiagramm, Methode; jeweils als CSV.
+- **Profile, Undo, JSON, SVG der Ansicht, Zusammenfassung** wie in den anderen
+  Werkzeugen. Die Profil-Tabs zeigen Augenhöhe und |S21|. Beim ersten Öffnen
+  entsteht ein Kanal aus dem, was das Projekt hat: Leiterbahn → Via →
+  Leiterbahn auf der Lage, auf der das Via endet.
+
+### Methode (Kanal)
+
+- **Kette:** jedes Element als ABCD-Matrix, ihr Produkt ergibt S11 und S21
+  zwischen den Ports. Leitungen mit dielektrischem Verlust
+  (C → C·(1 − j·tan δ)); Vias mit dem Scheibenmodell des Via-Tools; Bauteile
+  als T-Glied (R/2 + L/2, C nach Masse, R/2 + L/2).
+- **Paare:** im Gegentakt gerechnet: jedes Element mit Zdiff/2 und der
+  Odd-Mode-Laufzeit, die Ports mit Zdiff/2. Für symmetrische Paare ist das
+  Sdd21 bzw. Sdd11.
+- **Zeitbereich:** S11 und S21 mit dem Spektrum einer Gauß-Flanke (eingestellte
+  10–90-%-Zeit) multipliziert und per FFT zurück; das Zeitfenster reicht für
+  den Hin- und Rücklauf und die Reflexionen danach. Z(t) = Z_P·(1 + ρ)/(1 − ρ).
+- **Auge:** NRZ-Folge PRBS7 (x⁷ + x⁶ + 1, 127 Bit) als Überlagerung der
+  Sprungantwort. Höhe: kleinste „1“ minus größte „0“ im besten Abtastpunkt,
+  bezogen auf den einfallenden Sprung; Breite: wie lange das Auge um diesen
+  Punkt offen bleibt.
+- **Rechnen:** Die Modelle der Leiterbahnen und Vias rechnet ein Worker in
+  Standardpräzision (wie der Bericht) und hält sie im Browser vor; präzise
+  Ergebnisse der Leiterbahn-Profile werden direkt übernommen.
+
+Geprüft wird in `tests/channel.test.ts`: eine angepasste Leitung lässt alles
+durch, ein 60-Ω-Stück zeigt im TDR 60 Ω über seinen Rundlauf, die Dämpfung
+folgt α = π·f·√εeff·tan δ/c, ein Via in der Kette ist genau das Zweitor des
+Via-Tools, Querkapazität und Serienwiderstand wie analytisch, und ein
+Kanal mit Stoßstellen öffnet das Auge weniger.
+
+**Grenzen:** keine Leiterverluste (Skin-Effekt, Rauheit), tan δ
+frequenzunabhängig; keine Kopplung zwischen den Elementen und kein Übersprechen
+(dafür das Crosstalk-Tool); Paare ohne Modenkonversion; das Auge ohne Rauschen,
+Jitter und Entzerrung.
+
 ## Profile & Export
 
 Alle Werkzeuge speichern ihre Profile im selben Projekt im Browser. In
@@ -352,7 +428,8 @@ markiert und zunächst abgewählt.
 - **Drucken / PDF:** A4 quer, mit dem Lagenaufbau (Zeichnung und Tabelle, mit
   den Profilen je Lage; ein Broadside- oder Nachbarlage-Profil steht bei beiden
   Lagen), wenn ein Profil ihn nutzt, und den Tabellen der
-  Leiterbahnen, Vias und Crosstalk-Profile. Lokal überschriebene Werte sind mit
+  Leiterbahnen, Vias, Crosstalk-Profile und Kanäle (mit Kette, Laufzeit,
+  Z-Bereich aus dem TDR, |S21|/|S11| bei der Nyquist-Frequenz und Augenöffnung). Lokal überschriebene Werte sind mit
   * markiert, Abweichungen vom Ziel bzw. Überschreitungen des Grenzwerts farbig.
 - **CSV:** dieselben Tabellen für die Tabellenkalkulation (Semikolon,
   Dezimalkomma, UTF-8).
@@ -382,5 +459,7 @@ src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Di
 src/via/      Via-Tool: r–z-FEM, Randelemente, Leitungsmodell, 3D-Feld, Worker, Zustand, UI
 src/xtalk/    Crosstalk-Tool: Querschnitt mit allen Leitern, Mehrleitermodell (Moden,
               Abschlüsse, Zeit- und Frequenzbereich), Abstandssuche, Worker, Zustand, UI
+src/channel/  Kanal-Tool: Kette aus ABCD-Zweitoren, TDR/Sprungantwort per FFT, Auge,
+              Auflösung gegen die Profile, Modell-Worker mit Cache, Zustand, UI
 tests/        Genauigkeit gegen analytische Lösungen, Funktions- und Topologietests
 ```

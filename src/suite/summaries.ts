@@ -3,7 +3,9 @@
 import type { ComputeResult } from '../core/compute';
 import type { ViaResult, ViaParams } from '../via/types';
 import { sParams, dB } from '../via/line';
-import type { TraceSummary, ViaSummary, XtalkSummary } from './project';
+import type { TraceSummary, ViaSummary, XtalkSummary, ChannelSummary } from './project';
+import type { ChannelParams } from '../channel/types';
+import { chainS, chainTime, eyeOf, segDelay, zOfRho, dB as dBc, type Seg, type ChTime, type Eye } from '../channel/model';
 import type { XSolve } from '../xtalk/types';
 import type { XFigures } from '../xtalk/mtl';
 
@@ -58,5 +60,39 @@ export function xtalkSummary(sol: Pick<XSolve, 'layout' | 'relErr'>, f: XFigures
     kb: f.coupling.kb,
     td: f.td,
     relErr: sol.relErr,
+  };
+}
+
+/** port impedance per line of a channel (half the differential one for pairs) */
+export const channelZ0 = (p: Pick<ChannelParams, 'diff' | 'zRef' | 'zRefDiff'>): number => (p.diff ? p.zRefDiff / 2 : p.zRef);
+
+export interface ChannelAnalysis {
+  time: ChTime;
+  eye: Eye;
+  summary: ChannelSummary;
+}
+
+/** time responses, eye and the figures of a channel */
+export function analyseChannel(segs: Seg[], p: ChannelParams, key: string, precise: boolean): ChannelAnalysis {
+  const z0 = channelZ0(p);
+  const k = p.diff ? 2 : 1;
+  const fN = p.rate / 2;
+  const s = chainS(segs, fN, z0);
+  const time = chainTime(segs, z0, p.rise);
+  const delay = segs.reduce((a, x) => a + segDelay(x), 0);
+  // the impedance along the channel: the TDR over its round trip
+  let zmin = Infinity, zmax = -Infinity;
+  time.t.forEach((t, i) => {
+    if (t < 0 || t > 2 * delay) return;
+    const z = zOfRho(time.rho[i], z0) * k;
+    zmin = Math.min(zmin, z);
+    zmax = Math.max(zmax, z);
+  });
+  if (!isFinite(zmin)) zmin = zmax = z0 * k;
+  const eye = eyeOf(time, 1000 / p.rate);
+  return {
+    time,
+    eye,
+    summary: { key, precise, diff: p.diff, il: dBc(s.s21), rl: dBc(s.s11), fN, zmin, zmax, delay, eyeH: eye.height, eyeW: eye.width, ui: eye.ui },
   };
 }

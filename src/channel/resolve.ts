@@ -1,0 +1,215 @@
+// The elements of a channel resolved against the project: which trace and via
+// profiles they use, with the parameters those are computed with (links
+// applied), the layers they run on and what does not fit together.
+
+import type { Params } from '../core/types';
+import type { ViaParams, ModeLine } from '../via/types';
+import type { Stackup } from '../suite/stackup';
+import { traceEffective, viaEffective } from '../suite/effective';
+import { traceIsDiff, traceName, viaAutoName, traceKey, viaKey, newId, type Project, type TraceSummary } from '../suite/project';
+import { DEFAULT_CHANNEL, type ChannelParams, type ChElement } from './types';
+import type { Seg } from './model';
+
+// ---------------------------------------------------------------- repair
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
+
+/** stored or imported channel parameters, repaired */
+export function sanitizeChannel(raw: unknown): ChannelParams {
+  const r = isObj(raw) ? raw : {};
+  const d = DEFAULT_CHANNEL;
+  const ids = new Set<string>();
+  const id = (v: unknown) => {
+    let s = typeof v === 'string' && v.length > 0 && v.length <= 40 ? v : newId();
+    while (ids.has(s)) s = newId();
+    ids.add(s);
+    return s;
+  };
+  const elements: ChElement[] = [];
+  for (const e of Array.isArray(r.elements) ? r.elements.slice(0, 40) : []) {
+    if (!isObj(e)) continue;
+    if (e.kind === 'trace' && typeof e.ref === 'string') elements.push({ id: id(e.id), kind: 'trace', ref: e.ref, len: num(e.len, 0, 2000, 25) });
+    else if (e.kind === 'via' && typeof e.ref === 'string') elements.push({ id: id(e.id), kind: 'via', ref: e.ref });
+    else if (e.kind === 'line')
+      elements.push({ id: id(e.id), kind: 'line', name: str(e.name, 40), z: num(e.z, 1, 2000, 50), eeff: num(e.eeff, 1, 20, 3), len: num(e.len, 0, 2000, 10), tand: num(e.tand, 0, 0.2, 0) });
+    else if (e.kind === 'part') elements.push({ id: id(e.id), kind: 'part', name: str(e.name, 40), c: num(e.c, 0, 1000, 0.2), l: num(e.l, 0, 1000, 0), r: num(e.r, 0, 1e6, 0) });
+  }
+  return {
+    diff: r.diff === true,
+    zRef: num(r.zRef, 1, 1000, d.zRef),
+    zRefDiff: num(r.zRefDiff, 2, 2000, d.zRefDiff),
+    rise: num(r.rise, 5, 2000, d.rise),
+    rate: num(r.rate, 0.1, 224, d.rate),
+    fMax: num(r.fMax, 0.1, 200, d.fMax),
+    tand: num(r.tand, 0, 0.2, d.tand),
+    elements,
+  };
+}
+
+// ---------------------------------------------------------------- resolve
+/** what the model of an element needs */
+export type ElInput =
+  | { kind: 'trace'; key: string; params: Params; tand: number; len: number }
+  | { kind: 'via'; key: string; stack: Stackup; params: ViaParams }
+  | { kind: 'line'; z: number; eeff: number; len: number; tand: number }
+  | { kind: 'part'; c: number; l: number; r: number };
+
+export interface ElInfo {
+  el: ChElement;
+  /** the profile's name, or the element's own */
+  label: string;
+  kindLabel: string;
+  /** copper layers of the shared stackup where it starts and ends (null: not known) */
+  layerIn: number | null;
+  layerOut: number | null;
+  /** "L3", "L1 → L6", "L1 → L6 (eigener Aufbau)" */
+  layerText: string;
+  /** the trace's loss tangent and where it comes from */
+  tand?: number;
+  tandFrom?: string;
+  input?: ElInput;
+  error?: string;
+  warn?: string;
+}
+
+export const KIND_LABEL: Record<ChElement['kind'], string> = { trace: 'Leiterbahn', via: 'Via', line: 'Leitung', part: 'Bauteil' };
+
+/** thickness-weighted loss tangent of the dielectrics between a trace's reference planes */
+export function layerTand(s: Stackup, a: number, b = a): number | null {
+  const n = s.cu.length;
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  if (lo < 0 || hi >= n) return null;
+  let up = -1, dn = n;
+  for (let k = lo - 1; k >= 0; k--) if (s.cu[k].role === 'plane') { up = k; break; }
+  for (let k = hi + 1; k < n; k++) if (s.cu[k].role === 'plane') { dn = k; break; }
+  // one plane only: the dielectrics from it to the far surface carry the field
+  const from = Math.max(up, 0), to = Math.min(dn, n - 1);
+  let h = 0, ht = 0;
+  for (let i = from; i < to; i++) {
+    h += s.diel[i].h;
+    ht += s.diel[i].h * s.diel[i].tand;
+  }
+  return h > 0 ? ht / h : null;
+}
+
+export interface Resolved {
+  items: ElInfo[];
+  /** every element can be computed */
+  ok: boolean;
+}
+
+export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | 'vias'>, shared: Stackup): Resolved {
+  const name = (i: number) => shared.cu[i]?.name ?? `L${i + 1}`;
+  const mode = (d: boolean) => (d ? 'differenziell' : 'single-ended');
+  let cur: number | null = null;
+  const items = p.elements.map((el): ElInfo => {
+    const info: ElInfo = { el, label: '', kindLabel: KIND_LABEL[el.kind], layerIn: null, layerOut: null, layerText: '' };
+    if (el.kind === 'trace') {
+      const t = prj.traces.find((x) => x.id === el.ref);
+      if (!t) return { ...info, label: 'Profil fehlt', error: 'Das Leiterbahn-Profil gibt es nicht mehr – ein anderes wählen' };
+      const eff = traceEffective(t, shared);
+      info.label = traceName(t, shared);
+      const diff = traceIsDiff(eff.params);
+      if (diff !== p.diff) info.error = `Das Profil ist ${mode(diff)}, der Kanal ${mode(p.diff)}`;
+      if (eff.error) info.warn = `Verknüpfung: ${eff.error}`;
+      if (eff.idx !== null) {
+        info.layerIn = info.layerOut = eff.idx;
+        info.layerText = eff.idx2 !== undefined ? `${name(Math.min(eff.idx, eff.idx2))}/${name(Math.max(eff.idx, eff.idx2))}` : name(eff.idx);
+      }
+      const lt = eff.idx !== null ? layerTand(shared, eff.idx, eff.idx2 ?? eff.idx) : null;
+      info.tand = lt ?? p.tand;
+      info.tandFrom = lt !== null ? 'Lagenaufbau' : 'Kanal';
+      info.input = { kind: 'trace', key: traceKey(eff.params), params: eff.params, tand: info.tand, len: el.len };
+    } else if (el.kind === 'via') {
+      const v = prj.vias.find((x) => x.id === el.ref);
+      if (!v) return { ...info, label: 'Profil fehlt', error: 'Das Via-Profil gibt es nicht mehr – ein anderes wählen' };
+      const { stack, params } = viaEffective(v, shared);
+      info.label = v.name || viaAutoName({ params }, stack);
+      if (params.diff !== p.diff) info.error = `Das Profil ist ${mode(params.diff)}, der Kanal ${mode(p.diff)}`;
+      const sn = (i: number) => stack.cu[i]?.name ?? `L${i + 1}`;
+      if (v.mode === 'shared') {
+        info.layerIn = params.entry;
+        info.layerOut = params.exit;
+        info.layerText = `${sn(params.entry)} → ${sn(params.exit)}`;
+      } else info.layerText = `${sn(params.entry)} → ${sn(params.exit)} (eigener Aufbau)`;
+      info.input = { kind: 'via', key: viaKey(stack, params), stack, params };
+    } else if (el.kind === 'line') {
+      info.label = el.name || 'Leitung';
+      info.tand = el.tand;
+      info.input = { kind: 'line', z: p.diff ? el.z / 2 : el.z, eeff: el.eeff, len: el.len, tand: el.tand };
+    } else {
+      info.label = el.name || 'Bauteil';
+      info.input = { kind: 'part', c: el.c, l: el.l, r: el.r };
+    }
+    // the path has to continue on the layer where the previous element ended
+    if (info.layerIn !== null && cur !== null && info.layerIn !== cur && !info.error)
+      info.warn = `${el.kind === 'via' ? 'Beginnt' : 'Liegt'} auf ${name(info.layerIn)}, das Element davor endet auf ${name(cur)}`;
+    if (info.layerOut !== null) cur = info.layerOut;
+    else if (el.kind === 'via') cur = null;
+    return info;
+  });
+  return { items, ok: items.every((i) => !i.error && i.input) };
+}
+
+// ---------------------------------------------------------------- models
+export interface ElModels {
+  trace: (key: string) => TraceSummary | undefined;
+  via: (key: string) => ModeLine | undefined;
+}
+
+/** the segment of an element, or null while its model is missing */
+export function segOf(inp: ElInput, m: ElModels, diff: boolean): Seg | null {
+  if (inp.kind === 'line') return { kind: 'line', z: inp.z, eeff: inp.eeff, len: inp.len, tand: inp.tand };
+  if (inp.kind === 'part') return { kind: 'part', c: inp.c * 1e-12, l: inp.l * 1e-9, r: inp.r };
+  if (inp.kind === 'via') {
+    const line = m.via(inp.key);
+    return line ? { kind: 'via', line } : null;
+  }
+  const s = m.trace(inp.key);
+  if (!s) return null;
+  const z = diff ? s.zodd : s.z0, eeff = diff ? s.eeffOdd : s.eeff;
+  if (z === undefined || eeff === undefined) return null;
+  return { kind: 'line', z, eeff, len: inp.len, tand: inp.tand };
+}
+
+/** a short key for a channel result: its settings and everything its elements are computed from */
+export function channelKey(p: ChannelParams, inputs: ElInput[]): string {
+  const text = JSON.stringify([{ ...p, elements: p.elements.length }, inputs]);
+  // FNV-1a, two lanes
+  let h1 = 0x811c9dc5, h2 = 0x01000193 ^ text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  }
+  return `ch:${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}
+
+/** "L1 → Via → L6 · Diff" */
+export function channelAutoName(p: ChannelParams, items: ElInfo[]): string {
+  if (!items.length) return `Leerer Kanal · ${p.diff ? 'Diff' : 'SE'}`;
+  const tok = items.map((i) => (i.el.kind === 'trace' ? i.layerText || 'LB' : i.el.kind === 'via' ? 'Via' : i.label));
+  const short = tok.length > 5 ? [...tok.slice(0, 2), '…', ...tok.slice(-2)] : tok;
+  return `${short.join(' → ')} · ${p.diff ? 'Diff' : 'SE'}`;
+}
+
+const dec = (v: number, d = 3) => String(Number(v.toPrecision(d)));
+
+/** the chain as text: "L1 30 mm → Via L1 → L6 → L6 25 mm" (lengths with the given formatter) */
+export function chainText(items: ElInfo[], diff: boolean, L: (mm: number) => string): string {
+  return items
+    .map((i) => {
+      const e = i.el;
+      if (e.kind === 'trace') return `${i.layerText || i.label} ${L(e.len)}`;
+      if (e.kind === 'via') return `Via ${i.layerText || i.label}`;
+      if (e.kind === 'line') return `${i.label} ${L(e.len)} (${dec(e.z, 4)} Ω${diff ? ' diff' : ''})`;
+      const v = [e.c ? `${dec(e.c)} pF` : '', e.l ? `${dec(e.l)} nH` : '', e.r ? `${dec(e.r)} Ω` : ''].filter(Boolean).join(', ');
+      return `${i.label}${v ? ` (${v})` : ''}`;
+    })
+    .join(' → ');
+}
+
+/** total length of the traces and lines (mm) */
+export const channelLength = (p: ChannelParams): number => p.elements.reduce((a, e) => a + (e.kind === 'trace' || e.kind === 'line' ? e.len : 0), 0);
+

@@ -5,28 +5,28 @@
 
 import type { ModeLine } from './types';
 
-type Cx = [number, number];
-const add = (a: Cx, b: Cx): Cx => [a[0] + b[0], a[1] + b[1]];
-const sub = (a: Cx, b: Cx): Cx => [a[0] - b[0], a[1] - b[1]];
-const mul = (a: Cx, b: Cx): Cx => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
-const div = (a: Cx, b: Cx): Cx => {
+export type Cx = [number, number];
+export const add = (a: Cx, b: Cx): Cx => [a[0] + b[0], a[1] + b[1]];
+export const sub = (a: Cx, b: Cx): Cx => [a[0] - b[0], a[1] - b[1]];
+export const mul = (a: Cx, b: Cx): Cx => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+export const div = (a: Cx, b: Cx): Cx => {
   const d = b[0] * b[0] + b[1] * b[1];
   return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d];
 };
-const csqrt = (a: Cx): Cx => {
+export const csqrt = (a: Cx): Cx => {
   const r = Math.hypot(a[0], a[1]);
   const re = Math.sqrt(Math.max(0, (r + a[0]) / 2));
   const im = Math.sign(a[1] || 1) * Math.sqrt(Math.max(0, (r - a[0]) / 2));
   return [re, im];
 };
-const cosh = (a: Cx): Cx => [Math.cosh(a[0]) * Math.cos(a[1]), Math.sinh(a[0]) * Math.sin(a[1])];
-const sinh = (a: Cx): Cx => [Math.sinh(a[0]) * Math.cos(a[1]), Math.cosh(a[0]) * Math.sin(a[1])];
-const abs = (a: Cx) => Math.hypot(a[0], a[1]);
+export const cosh = (a: Cx): Cx => [Math.cosh(a[0]) * Math.cos(a[1]), Math.sinh(a[0]) * Math.sin(a[1])];
+export const sinh = (a: Cx): Cx => [Math.sinh(a[0]) * Math.cos(a[1]), Math.cosh(a[0]) * Math.sin(a[1])];
+export const abs = (a: Cx) => Math.hypot(a[0], a[1]);
 
 /** ABCD matrix [A, B, C, D] */
-type ABCD = [Cx, Cx, Cx, Cx];
-const I2: ABCD = [[1, 0], [0, 0], [0, 0], [1, 0]];
-function mulM(m: ABCD, n: ABCD): ABCD {
+export type ABCD = [Cx, Cx, Cx, Cx];
+export const I2: ABCD = [[1, 0], [0, 0], [0, 0], [1, 0]];
+export function mulM(m: ABCD, n: ABCD): ABCD {
   return [add(mul(m[0], n[0]), mul(m[1], n[2])), add(mul(m[0], n[1]), mul(m[1], n[3])), add(mul(m[2], n[0]), mul(m[3], n[2])), add(mul(m[2], n[1]), mul(m[3], n[3]))];
 }
 
@@ -98,7 +98,7 @@ export function sweep(line: ModeLine, fMax: number, z0: number, n = 241): Sweep 
 }
 
 // radix-2 complex FFT in place (inverse with sign = +1)
-function fft(re: Float64Array, im: Float64Array, sign: number): void {
+export function fft(re: Float64Array, im: Float64Array, sign: number): void {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;

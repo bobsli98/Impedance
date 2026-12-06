@@ -234,7 +234,7 @@ describe('link to two neighbouring layers (broadside / neighbouring layer)', () 
     expect(row.refs).toBe('L2 / L5');
     expect(row.params.topology).toBe('broadside');
     expect(traceAutoName(proj.traces[0], st6)).toMatch(/^L3\/L4/);
-    const m = reportModel({ name: '', traces: [{ ...proj.traces[0], name: 'DDR', report: true }], vias: [], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '' }, st6);
+    const m = reportModel({ name: '', traces: [{ ...proj.traces[0], name: 'DDR', report: true }], vias: [], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '', channels: [], activeChannel: '' }, st6);
     const html = reportHTML(m, { unit: 'mm', date: new Date(2026, 0, 1), pending: false });
     const marks = html.match(/<td><b>L[34]<\/b><\/td>.*?<\/tr>/g) ?? [];
     expect(marks).toHaveLength(2);
@@ -277,11 +277,11 @@ describe('profiles', () => {
     expect(p.vias[0].mode).toBe('quick');
     expect(p.vias[0].quick.n).toBe(24);
     expect(p.activeTrace).toBe(p.traces[0].id);
-    expect(sanitizeProject(null)).toEqual({ name: '', traces: [], vias: [], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '' });
+    expect(sanitizeProject(null)).toEqual({ name: '', traces: [], vias: [], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '', channels: [], activeChannel: '' });
   });
 
   test('project file round trip; other files are refused', () => {
-    const proj: Project = { name: 'Board A', traces: [trace({ link: { layer: 2, name: 'L3' }, overrides: ['h1'] })], vias: [via()], xtalks: [], activeTrace: 't1', activeVia: 'v1', activeXtalk: '' };
+    const proj: Project = { name: 'Board A', traces: [trace({ link: { layer: 2, name: 'L3' }, overrides: ['h1'] })], vias: [via()], xtalks: [], activeTrace: 't1', activeVia: 'v1', activeXtalk: '', channels: [], activeChannel: '' };
     const text = JSON.stringify(projectFile(proj, st8));
     const back = parseProjectFile(text);
     expect(back.project.name).toBe('Board A');
@@ -306,7 +306,7 @@ describe('profiles', () => {
 
 describe('report and CSV', () => {
   const linked = trace({ id: 'tA', name: '=HYPERLINK("x")', link: { layer: 2, name: 'L3' }, overrides: ['h1'], params: { ...DEFAULT_PARAMS, h1: 0.3 } });
-  const proj: Project = { name: 'Board <A>', traces: [linked, trace({ id: 'tB', params: { ...DEFAULT_PARAMS, diff: true } })], vias: [via({ report: true }), via({ id: 'v2', mode: 'shared' })], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '' };
+  const proj: Project = { name: 'Board <A>', traces: [linked, trace({ id: 'tB', params: { ...DEFAULT_PARAMS, diff: true } })], vias: [via({ report: true }), via({ id: 'v2', mode: 'shared' })], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '', channels: [], activeChannel: '' };
 
   test('the model applies the links and keeps only matching results', () => {
     const m = reportModel(proj, st8);

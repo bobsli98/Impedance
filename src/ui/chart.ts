@@ -21,6 +21,8 @@ export interface ChartOptions {
   crossings?: boolean;
   /** text shown without data (two lines) */
   empty?: [string, string];
+  /** shaded x ranges behind the curves, labelled at the top (e.g. the elements of a channel) */
+  bands?: { x0: number; x1: number; label: string; hi?: boolean; bad?: boolean }[];
 }
 
 function niceTicks(lo: number, hi: number, n = 6): number[] {
@@ -46,6 +48,8 @@ export class LineChart {
   private h = 260;
   private pad = { l: 58, r: 52, t: 26, b: 34 };
   onPick: (x: number) => void = () => {};
+  /** the x value under the pointer, null when it leaves */
+  onHover: (x: number | null) => void = () => {};
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -59,10 +63,12 @@ export class LineChart {
       const r = this.canvas.getBoundingClientRect();
       this.hoverX = e.clientX - r.left;
       this.draw();
+      this.onHover(this.invX(this.hoverX));
     });
     this.canvas.addEventListener('pointerleave', () => {
       this.hoverX = null;
       this.draw();
+      this.onHover(null);
     });
     this.canvas.addEventListener('click', (e) => {
       const r = this.canvas.getBoundingClientRect();
@@ -152,6 +158,24 @@ export class LineChart {
     }
     const X = (x: number) => pad.l + ((x - b.x[0]) / (b.x[1] - b.x[0] || 1)) * (w - pad.l - pad.r);
     const Y = (y: number, r = b.y) => h - pad.b - ((y - r[0]) / (r[1] - r[0])) * (h - pad.t - pad.b);
+    // bands
+    const bands = this.opts.bands ?? [];
+    bands.forEach((bd, i) => {
+      const x0 = Math.max(pad.l, X(bd.x0)), x1 = Math.min(w - pad.r, X(bd.x1));
+      if (x1 <= x0) return;
+      ctx.fillStyle = bd.hi ? 'rgba(95,212,255,0.13)' : bd.bad ? 'rgba(248,113,113,0.08)' : i % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.012)';
+      ctx.fillRect(x0, pad.t, x1 - x0, h - pad.t - pad.b);
+      ctx.font = (bd.hi ? '600 ' : '') + '10px var(--font-ui, system-ui)';
+      // the whole label, else its first word
+      const lbl = [bd.label, bd.label.split(' ')[0]].find((t) => ctx.measureText(t).width + 6 <= x1 - x0);
+      if (lbl) {
+        ctx.fillStyle = bd.hi ? 'rgba(160,230,255,0.95)' : 'rgba(210,222,235,0.45)';
+        ctx.textAlign = 'center';
+        ctx.fillText(lbl, (x0 + x1) / 2, pad.t + 11);
+      }
+    });
+    ctx.font = '11px var(--font-ui, system-ui)';
+    ctx.textAlign = 'left';
     // grid
     ctx.strokeStyle = grid;
     ctx.lineWidth = 1;
