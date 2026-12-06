@@ -145,6 +145,13 @@
 .xt-mat td {
   color: #b7c4d2;
 }
+.xt-mat.dense table {
+  font-size: 9.5px;
+}
+.xt-mat.dense th,
+.xt-mat.dense td {
+  padding: 2px 2px;
+}
 .xt-mat-note {
   font-size: 10.5px;
 }

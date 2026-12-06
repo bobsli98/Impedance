@@ -207,8 +207,7 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', {
     type: 'button',
     onclick: () => {
-      store.unlink();
-      store.setParams({ ...DEFAULT_X });
+      store.reset();
       toast('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
     },
   }, [icon('reset'), 'Profil zurücksetzen']),
@@ -494,12 +493,16 @@ function summaryText(): string {
     const layer = li && !('error' in li) ? `, Lage ${store.stack.cu[li.idx].name} aus dem Lagenaufbau${store.overrides.length ? ` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
     lines.push(`Profil ${xtalkName(a, store.stack)}${layer}`);
   }
+  const arr = p.topology === 'broadside' ? `Hₛ = ${fmt(p.hs, 4)} mm, X = ${fmt(p.offset, 4)} mm` : `D = ${fmt(p.gap, 4)} mm${p.both ? ', Aggressor beidseitig' : ''}${p.guard ? `, Guard W_G = ${fmt(p.wg, 4)} mm` : ''}`;
+  lines.push(`Anordnung: ${arr}`);
+  const term = { matched: 'angepasst', series: 'Serienabschluss (ferne Enden offen)', custom: `eigene (R_Q ${fmt(p.rSrc, 4)} Ω, R_L ${fmt(p.rLoad, 4)} Ω, R_NE ${fmt(p.rNear, 4)} Ω, R_FE ${fmt(p.rFar, 4)} Ω)` }[p.term];
+  lines.push(`ℓ = ${fmt(p.len, 4)} mm, t_r = ${fmt(p.rise, 4)} ps, Abschluss ${term}, Signalhub ${fmt(p.swing, 4)} mV`);
   const f = lastAn?.fig;
-  if (f) {
-    lines.push(`NEXT = ${pct(f.next)} % (${fmt(f.next * p.swing, 4)} mV), FEXT = ${f.fextSigned < 0 ? '−' : ''}${pct(f.fext)} % (${fmt(f.fext * p.swing, 4)} mV)`);
+  if (f && lastSol?.key === geomKey(p)) {
+    lines.push(`NEXT = ${pct(f.nextSigned)} % (${fmt(f.next * p.swing, 4)} mV), FEXT = ${pct(f.fextSigned)} % (${fmt(f.fext * p.swing, 4)} mV)`);
     lines.push(`Z Aggressor = ${fmt(f.zA, 5)} Ω, Z Victim = ${fmt(f.zV, 5)} Ω, t_d = ${fmt(f.td, 4)} ps, Kb = ${pct(f.coupling.kb)} %, Lsat = ${fmt(f.lsat, 4)} mm`);
+    lines.push(`Grenzwert ${METRIC_SHORT[store.ui.metric]} ≤ ${fmt(store.ui.limit, 3)} %: ${metricOf(f, store.ui.metric) <= store.ui.limit / 100 ? 'eingehalten' : 'überschritten'}`);
   }
-  lines.push(`ℓ = ${fmt(p.len, 4)} mm, t_r = ${fmt(p.rise, 4)} ps, Abschluss ${p.term}`);
   lines.push('Parameter (mm): ' + JSON.stringify(p));
   lines.push(store.shareURL());
   return lines.join('\n');
@@ -518,12 +521,14 @@ function exportJSON(): void {
     units: 'mm, ps, mV, Ω; Übersprechen als Anteil des Aggressor-Sprungs',
     params: store.params,
     result:
-      f && lastSol
+      f && lastSol && lastSol.key === geomKey(store.params)
         ? {
-            next: f.next,
+            next: f.nextSigned,
             fext: f.fextSigned,
-            nextMv: f.next * store.params.swing,
-            fextMv: f.fext * store.params.swing,
+            nextMv: f.nextSigned * store.params.swing,
+            fextMv: f.fextSigned * store.params.swing,
+            nextAtPs: f.nextAt,
+            fextAtPs: f.fextAt,
             zA: f.zA,
             zV: f.zV,
             td: f.td,

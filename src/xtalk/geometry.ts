@@ -80,6 +80,12 @@ export function sanitizeX(raw: unknown): XParams {
   return p as unknown as XParams;
 }
 
+/**
+ * Whether the cross-section can follow one signal layer of the stackup: not
+ * with the victim on the neighbouring layer, whose values span two layers.
+ */
+export const xtalkLinkable = (p: Pick<XParams, 'topology'>): boolean => p.topology !== 'broadside';
+
 /** the victim's own values (it may be built like the aggressor) */
 export function victimOf(p: XParams): { diff: boolean; w: number; s: number } {
   return p.vicSame ? { diff: p.diff, w: p.w, s: p.s } : { diff: p.vicDiff, w: p.wv, s: p.sv };
@@ -109,19 +115,27 @@ export function geomOf(p: XParams): Omit<XParams, (typeof SIGNAL_KEYS)[number]> 
 
 export const geomKey = (p: XParams): string => JSON.stringify(geomOf(p));
 
-/** Which conductor is what: aggressor first, then the victim, then the second aggressor. */
+/**
+ * Which conductor is what: aggressor first, then the victim, then the second
+ * aggressor. Pairs are laid out + then − from left to right.
+ *
+ * The second aggressor is a copy of the first, shifted to the other side of
+ * the victim. Its polarity is chosen so that both aggressors couple onto the
+ * victim with the same sign (the worst case): with a pair on one side and a
+ * single line on the other, the shifted copy would cancel, so it is inverted.
+ */
 export function layoutOf(p: XParams): XLayout {
   const stacked = p.topology === 'broadside';
   const v = victimOf(p);
   const conds: CondInfo[] = [];
-  const group = (role: Role, diff: boolean) => {
-    conds.push({ role, sign: 1 });
-    if (diff) conds.push({ role, sign: -1 });
+  const group = (role: Role, diff: boolean, sign: 1 | -1 = 1) => {
+    conds.push({ role, sign });
+    if (diff) conds.push({ role, sign: sign > 0 ? -1 : 1 });
   };
   group('a', p.diff);
   group('v', v.diff);
   const both = p.both && !stacked;
-  if (both) group('a2', p.diff);
+  if (both) group('a2', p.diff, p.diff === v.diff ? 1 : -1);
   const guards = p.guard && !stacked ? (both ? 2 : 1) : 0;
   return { conds, aggDiff: p.diff, vicDiff: v.diff, guards, stacked };
 }

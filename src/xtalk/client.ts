@@ -10,6 +10,8 @@ export type XPoint = Extract<XWorkerResponse, { ok: true }> | Extract<XWorkerRes
 interface Slot {
   w: Worker;
   busy: boolean;
+  /** the request it is working on */
+  id: number;
 }
 
 export class XBatch {
@@ -29,30 +31,37 @@ export class XBatch {
   private pump(): void {
     while (this.queue.length) {
       let slot = this.slots.find((s) => !s.busy);
-      if (!slot && this.slots.length < CORES) {
-        const w = new Worker(new URL('./xtalk.worker.ts', import.meta.url), { type: 'module' });
-        slot = { w, busy: false };
-        const sl = slot;
-        w.onmessage = (ev: MessageEvent<XWorkerResponse>) => {
-          sl.busy = false;
-          const f = this.pending.get(ev.data.id);
-          this.pending.delete(ev.data.id);
-          f?.(ev.data);
-          this.pump();
-        };
-        w.onerror = () => {
-          sl.busy = false;
-          this.pump();
-        };
-        this.slots.push(slot);
-      }
+      if (!slot && this.slots.length < CORES) slot = this.spawn();
       if (!slot) return;
       const job = this.queue.shift()!;
       const id = ++this.seq;
       this.pending.set(id, job.done);
       slot.busy = true;
+      slot.id = id;
       slot.w.postMessage({ ...job.req, id } as XWorkerRequest);
     }
+  }
+
+  private spawn(): Slot {
+    const w = new Worker(new URL('./xtalk.worker.ts', import.meta.url), { type: 'module' });
+    const slot: Slot = { w, busy: false, id: 0 };
+    const finish = (id: number, r: XPoint) => {
+      slot.busy = false;
+      const f = this.pending.get(id);
+      this.pending.delete(id);
+      f?.(r);
+      this.pump();
+    };
+    w.onmessage = (ev: MessageEvent<XWorkerResponse>) => finish(ev.data.id, ev.data);
+    // a crashed worker (e.g. out of memory): its request fails, the worker is replaced
+    w.onerror = (ev) => {
+      ev.preventDefault();
+      w.terminate();
+      this.slots = this.slots.filter((s) => s !== slot);
+      finish(slot.id, { id: slot.id, ok: false, error: ev.message || 'Rechenfehler im Worker' });
+    };
+    this.slots.push(slot);
+    return slot;
   }
 
   get running(): boolean {

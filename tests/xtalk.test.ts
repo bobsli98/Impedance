@@ -169,6 +169,37 @@ describe('coupled lines (MTL)', () => {
     expect(both.next / d2.next).toBeLessThan(2.1);
   }, 60000);
 
+  test('a second aggressor adds up for every combination of single lines and pairs', () => {
+    const at = (p: XParams) => {
+      const r = solveX(p, [2, 3]);
+      return analyse(r.C, r.Cv, r.layout, p).fig.next;
+    };
+    const base = { ...strip, w: 0.12, s: 0.15, gap: 0.3, len: 100 };
+    for (const [diff, vicDiff] of [[false, false], [true, true], [true, false], [false, true]]) {
+      const p = { ...base, diff, vicSame: false, vicDiff, wv: 0.12, sv: 0.15 };
+      const one = at(p), two = at({ ...p, both: true });
+      // a shifted copy of a pair next to a single line would cancel: its polarity is inverted
+      expect(two / one, `${diff ? 'Diff' : 'SE'}→${vicDiff ? 'Diff' : 'SE'}`).toBeGreaterThan(1.8);
+      expect(two / one).toBeLessThan(2.15);
+    }
+    const lay = layoutOf({ ...base, diff: false, vicSame: false, vicDiff: true, both: true });
+    expect(lay.conds.filter((c) => c.role === 'a2').map((c) => c.sign)).toEqual([-1]);
+  }, 120000);
+
+  test('mismatched custom ends: the simulation runs until the ringing has died down', () => {
+    const r = solveX(strip, [2, 3]);
+    const md = modal(r.C, r.Cv, r.n);
+    expect(setupLines(md, r.layout, strip).roundTrips).toBe(2);
+    const ring = { ...strip, term: 'custom' as const, rSrc: 10, rLoad: 1e6, rNear: 1e6, rFar: 1e6 };
+    const s = setupLines(md, r.layout, ring);
+    expect(s.roundTrips).toBeGreaterThan(5);
+    const w = simulate(md, s, ring.len, ring.rise);
+    const tau = (ring.len * 1e-3 / Math.min(...md.v)) * 1e12;
+    expect(w.count * w.dt).toBeGreaterThan(2 * s.roundTrips * tau);
+    // at the end the aggressor has settled at the open-circuit voltage of its source
+    expect(Math.abs(w.aFar[w.count - 1] - w.aNear[w.count - 1])).toBeLessThan(0.03);
+  }, 30000);
+
   test('pairs: victim read differentially, common mode reported', () => {
     const p = X({ topology: 'microstrip', diff: true, vicSame: true, w: 0.15, s: 0.15, gap: 0.3 });
     const r = solveX(p, [2, 3]);
@@ -220,6 +251,11 @@ describe('crosstalk profiles in the project', () => {
     expect(linked.idx).toBe(2);
     expect(linked.params.topology).toBe('stripline');
     expect(xtalkAutoName(xp({ link: { layer: 2, name: 'L3' } }), st8)).toMatch(/^L3 · SE→SE · D/);
+    // a neighbouring-layer arrangement does not follow one layer: the link is ignored
+    const bs = xtalkEffective(xp({ params: { ...DEFAULT_X, topology: 'broadside' }, link: { layer: 2, name: 'L3' } }), st8);
+    expect(bs.idx).toBeNull();
+    expect(bs.params.topology).toBe('broadside');
+    expect(bs.params.diff).toBe(false);
     expect(isUntouched('xtalks', xp())).toBe(true);
     expect(inReport('xtalks', xp())).toBe(false);
     expect(inReport('xtalks', xp({ name: 'Bus' }))).toBe(true);
@@ -251,6 +287,7 @@ describe('crosstalk profiles in the project', () => {
     const head = lines.findIndex((l) => l.startsWith('Nr;Profil;Lage;Leitungsart;Aggressor'));
     expect(head).toBeGreaterThan(0);
     const row = lines[head + 1].split(';');
+    expect(row).toHaveLength(lines[head].split(';').length);
     const col = (name: string) => row[lines[head].split(';').indexOf(name)];
     expect(col('Profil')).toBe('DQ <0>');
     expect(Number(col('NEXT [%]').replace(',', '.'))).toBeCloseTo(sum.next * 100, 2);

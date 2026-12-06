@@ -241,13 +241,17 @@ Leiterbahn-Tool.
   eigene Breite und eigenen Paarabstand (z. B. Takt-Paar neben einer
   Einzelleitung).
 - **Anordnung:** Abstand D von Kante zu Kante. Optional ein zweiter Aggressor
-  auf der anderen Seite des Victims (gleichphasig, der ungünstigste Fall) und
-  eine Guard-Leiterbahn an Masse mitten im Spalt, mit Breite W_G. Passt der
-  Guard nicht in den Spalt, gibt es eine Meldung.
+  auf der anderen Seite des Victims, gleichzeitig geschaltet mit der Polarität,
+  bei der sich beide Beiträge addieren (der ungünstigste Fall; bei einem Paar
+  neben einer Einzelleitung gegenphasig), und eine Guard-Leiterbahn an Masse
+  mitten im Spalt, mit Breite W_G. Passt der Guard nicht in den Spalt, gibt es
+  eine Meldung.
 - **Lagen** wie im Leiterbahn-Tool: H, εr, Kupferdicke, Lötstopplack, Ätzung.
   „Mit Lage verknüpfen …“ übernimmt die Werte aus einer Signallage des
   gemeinsamen Lagenaufbaus und hält sie aktuell, lokale Änderungen bleiben im
-  Profil (Marke ↺ wie im Leiterbahn-Tool).
+  Profil (Marke ↺ wie im Leiterbahn-Tool). Eine Nachbarlage-Anordnung reicht
+  über zwei Lagen und wird mit eigenen Werten beschrieben; der Wechsel dorthin
+  löst eine Verknüpfung.
 - **Signal:** gekoppelte Länge ℓ, Anstiegszeit t_r (10–90 %) und der Abschluss:
   **Angepasst** (alle Enden mit ihrer Wellenimpedanz, Paare in Gegen- und
   Gleichtakt), **Serie** (Quelle mit Z, ferne Enden offen, typisch für
@@ -264,8 +268,9 @@ Leiterbahn-Tool.
   kurzen Leitungen unter K_b bleibt.
 - **Grenzwert:** NEXT, FEXT oder beide ≤ x %. Die Hero-Werte und die
   Profil-Tabs werden grün, gelb (über 80 % des Grenzwerts) oder rot. **Abstand
-  finden** sucht den kleinsten Abstand D (bei Nachbarlage den Versatz X), der den
-  Grenzwert einhält, erst grob, dann mit der gewählten Präzision.
+  finden** sucht den kleinsten Abstand D (bei Nachbarlage den Versatz X), ab dem
+  der Grenzwert eingehalten bleibt, erst grob, dann mit der gewählten Präzision,
+  und rundet auf den nächsten Mikrometer auf.
 - **Zeitbereich:** Victim-Spannung am nahen und fernen Ende über der Zeit, dazu
   der Aggressor am Ein- und Ausgang, wahlweise in % oder mV, im Expertenmodus
   auch der Gleichtakt eines Victim-Paars. **Frequenzgang:** |V_Victim/V_Aggressor|
@@ -296,7 +301,9 @@ Leiterbahn-Tool.
   vor- und rücklaufende Wellen jeder Mode, an den Enden über die Abschlüsse
   gekoppelt, exakt bis auf die Abtastung der Laufzeiten. Angeregt wird mit
   einem Sprung mit Kosinusflanke der eingestellten 10–90-%-Zeit, bei Paaren
-  gegenphasig. 100 % ist der Sprung am Leitungseingang.
+  gegenphasig. 100 % ist der Sprung am Leitungseingang. Bei fehlangepassten
+  eigenen Abschlüssen läuft die Rechnung, bis die Reflexionen unter 2 %
+  abgeklungen sind.
 - **Frequenzgang:** dieselben Leitungen im eingeschwungenen Zustand: je
   Frequenz ein komplexes Gleichungssystem für die vor- und rücklaufenden Moden
   mit den Abschlüssen.
@@ -306,8 +313,9 @@ Leiterbahn-Tool.
 Geprüft wird in `tests/xtalk.test.ts`: Odd- und Even-Mode treffen das
 Leiterbahn-Tool auf 0,2 %, NEXT einer langen Stripline trifft K_b, FEXT
 verschwindet dort, eine Microstrip folgt K_f·ℓ/t_r, ein offenes fernes
-Victim-Ende verdoppelt FEXT, und der Frequenzgang erreicht höchstens 2·K_b. Dazu
-kommen die Trends für Abstand, Guard und zweiten Aggressor sowie die
+Victim-Ende verdoppelt FEXT, und der Frequenzgang erreicht höchstens 2·K_b. Ein
+zweiter Aggressor verdoppelt NEXT in allen vier Kombinationen aus Einzelleitung
+und Paar. Dazu kommen die Trends für Abstand und Guard sowie die
 Abstandssuche.
 
 **Grenzen:** verlustfrei und quasi-TEM. Leiter- und dielektrische Verluste runden

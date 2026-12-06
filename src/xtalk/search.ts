@@ -51,15 +51,15 @@ export async function findSpacing(
   const round = (xs: number[], fine = false) => Promise.all(xs.map((x) => at(x, fine)));
   const u = (x: number) => (lin ? x : Math.log(x));
   const ux = (v: number) => (lin ? v : Math.exp(v));
-  /** last point above and first point within the limit */
+  /**
+   * The last point above the limit and the next one: beyond it the crosstalk
+   * stays within the limit (it need not fall monotonically, e.g. with a guard).
+   */
   const bracket = (fine: boolean) => {
     const pts = known.filter((k) => k.fine === fine && isFinite(k.v)).sort((a, b) => a.x - b.x);
-    let hi: (typeof pts)[number] | null = null;
-    for (const k of pts) {
-      if (k.v > limit) hi = k;
-      else if (hi) return { a: hi, b: k };
-    }
-    return null;
+    let last = -1;
+    pts.forEach((k, i) => k.v > limit && (last = i));
+    return last >= 0 && last < pts.length - 1 ? { a: pts[last], b: pts[last + 1] } : null;
   };
   const cross = (a: { x: number; v: number }, b: { x: number; v: number }) => {
     const la = Math.log(a.v), lb = Math.log(Math.max(b.v, 1e-12));

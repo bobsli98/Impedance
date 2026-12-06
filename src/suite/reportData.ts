@@ -14,7 +14,7 @@ import {
   type XtalkProfile, type XtalkSummary,
 } from './project';
 import type { XParams } from '../xtalk/types';
-import { DEFAULT_X, sanitizeX } from '../xtalk/geometry';
+import { DEFAULT_X, sanitizeX, xtalkLinkable } from '../xtalk/geometry';
 
 export interface TraceRow {
   profile: TraceProfile;
@@ -110,7 +110,7 @@ export function viaRow(v: ViaProfile, shared: Stackup): ViaRow {
 /** Parameters of a crosstalk profile as computed: repaired, its link applied with the current stackup. */
 export function xtalkEffective(x: Pick<XtalkProfile, 'params' | 'link' | 'overrides'>, shared: Stackup): { params: XParams; idx: number | null; error?: string } {
   const p = sanitizeX({ ...DEFAULT_X, ...x.params });
-  if (!x.link) return { params: p, idx: null };
+  if (!x.link || !xtalkLinkable(p)) return { params: p, idx: null };
   const r = applyLink(p as Params, x.link, x.overrides, shared);
   return { ...r, params: sanitizeX(r.params) };
 }

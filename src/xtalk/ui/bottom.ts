@@ -5,7 +5,6 @@ import type { XStore, XSweepKey, XBottomTab } from '../store';
 import type { XParams, XSolve } from '../types';
 import { analyse, spectrum, type XAnalysis } from '../mtl';
 import type { XBatch } from '../client';
-import { victimOf } from '../geometry';
 import { LineChart, type Series } from '../../ui/chart';
 import { fmt, toUnit, fromUnit, UNIT_LABEL } from '../../app/units';
 import { el, segmented, download, icon, toast } from '../../ui/dom';
@@ -18,7 +17,9 @@ const METHOD_HTML = `
     Aggressor, Victim, zweitem Aggressor und Guard-Leiterbahnen (an Masse). Jeder Leiter wird
     einmal auf 1 V gelegt, mit und ohne Dielektrikum. Daraus entstehen die Kapazitätsmatrix
     C und die Matrix C₀ im Vakuum, auf zwei Netzstufen gerechnet und Richardson-extrapoliert.
-    Die Induktivitätsmatrix folgt aus L = C₀⁻¹/c².</p>
+    Die Induktivitätsmatrix folgt aus L = C₀⁻¹/c². Ein zweiter Aggressor schaltet mit der
+    Polarität, bei der sich beide Beiträge addieren (bei einem Paar neben einer Einzelleitung
+    gegenphasig).</p>
     <h4>Mehrleitermodell</h4>
     <p>Die gekoppelten Leitungen werden in ihre Ausbreitungsmoden zerlegt (C·x = εeff·C₀·x). Jede
     Mode läuft mit ihrer eigenen Geschwindigkeit; in inhomogenem Dielektrikum (Microstrip)
@@ -38,7 +39,8 @@ const METHOD_HTML = `
       vorlaufende und rücklaufende Wellen jeder Mode, an beiden Enden mit den Abschlüssen
       verknüpft. Der Aggressor wird mit einem Sprung angeregt (Kosinusflanke mit der
       eingestellten 10–90-%-Anstiegszeit); bei Paaren gegenphasig. Bezugsgröße 100 % ist der
-      Sprung am Leitungseingang.</li>
+      Sprung am Leitungseingang. Bei fehlangepassten eigenen Abschlüssen läuft die Rechnung,
+      bis die Reflexionen abgeklungen sind.</li>
       <li><b>NEXT, FEXT:</b> Spitzenwerte der Victim-Spannung am nahen bzw. fernen Ende; bei
       Victim-Paaren die differenzielle Spannung V₊ − V₋.</li>
       <li><b>Frequenzgang:</b> dieselben Leitungen im eingeschwungenen Zustand, |V_Victim/V_Aggressor|.</li>
@@ -408,14 +410,12 @@ export class XBottom {
     if (!an || !p) return;
     const w = an.waves;
     const pick = Math.max(1, Math.floor(w.count / 4000));
-    const vic = victimOf(p);
     const lines = [`t_ps;victim_near_pct;victim_far_pct;aggressor_near_pct;aggressor_far_pct${w.cmNear ? ';victim_cm_near_pct;victim_cm_far_pct' : ''}`];
     for (let i = 0; i < w.count; i += pick) {
       const row = [w.dt * i, w.vNear[i] * 100, w.vFar[i] * 100, w.aNear[i] * 100, w.aFar[i] * 100];
       if (w.cmNear) row.push(w.cmNear[i] * 100, w.cmFar![i] * 100);
       lines.push(row.map((v, j) => (j ? v.toFixed(5) : v.toFixed(3))).join(';'));
     }
-    void vic;
     download('crosstalk-zeitbereich.csv', lines.join('\n'), 'text/csv');
   }
 

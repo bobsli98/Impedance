@@ -178,6 +178,8 @@ export interface LineSetup {
   /** the lines' own impedances (pairs: differential), Ω */
   zA: number;
   zV: number;
+  /** round trips until reflections between mismatched ends have died down (≥ 2) */
+  roundTrips: number;
 }
 
 function groupIdx(layout: XLayout, role: Role): number[] {
@@ -205,6 +207,9 @@ export function setupLines(m: Modal, layout: XLayout, p: Pick<XParams, 'term' | 
   const G0 = new Float64Array(n * n), Gl = new Float64Array(n * n), Vs = new Float64Array(n);
   const roles: Role[] = ['a', 'v', 'a2'];
   const zOf: Partial<Record<Role, number>> = {};
+  /** largest |Γ_near·Γ_far| of a line: how slowly its reflections decay */
+  let ring = 0;
+  const gamma = (r: number, z: number) => Math.abs((r - z) / (r + z));
   for (const role of roles) {
     const idx = groupIdx(layout, role);
     if (!idx.length) continue;
@@ -233,12 +238,13 @@ export function setupLines(m: Modal, layout: XLayout, p: Pick<XParams, 'term' | 
     } else {
       put(G0, aggr ? p.rSrc : p.rNear);
       put(Gl, aggr ? p.rLoad : p.rFar);
+      ring = Math.max(ring, gamma(aggr ? p.rSrc : p.rNear, z) * gamma(aggr ? p.rLoad : p.rFar, z));
     }
     if (aggr) {
       // the source behind its termination launches a step of 1 V into a line of impedance z
       const rs = p.term === 'custom' ? p.rSrc : z;
       const vsrc = (z + rs) / z;
-      if (k === 1) Vs[idx[0]] = vsrc;
+      if (k === 1) Vs[idx[0]] = layout.conds[idx[0]].sign * vsrc;
       else idx.forEach((i) => (Vs[i] = (layout.conds[i].sign * vsrc) / 2));
     }
   }
@@ -255,6 +261,8 @@ export function setupLines(m: Modal, layout: XLayout, p: Pick<XParams, 'term' | 
     vicCm,
     zA: zOf.a ?? NaN,
     zV: zOf.v ?? NaN,
+    // until the ringing is below 2 % (at most 30 round trips)
+    roundTrips: ring > 0.02 ? Math.min(30, Math.max(2, Math.ceil(Math.log(0.02) / Math.log(Math.min(ring, 0.999))))) : 2,
   };
 }
 
@@ -289,7 +297,7 @@ export function simulate(m: Modal, s: LineSetup, lenMm: number, risePs: number, 
   const tau = Array.from(m.v, (v) => (len / v) * 1e12); // ps
   const tauMin = Math.min(...tau), tauMax = Math.max(...tau);
   const edge = risePs / EDGE_10_90;
-  const tEnd = tEndPs ?? 4 * tauMax + 2 * edge + 20;
+  const tEnd = tEndPs ?? 2 * s.roundTrips * tauMax + 2 * edge + 20;
   let dt = Math.min(risePs / 40, tauMin);
   if (tEnd / dt > 400000) dt = Math.min(tauMin, tEnd / 400000);
   const count = Math.ceil(tEnd / dt) + 1;

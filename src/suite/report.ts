@@ -153,7 +153,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       const wv = p.vicSame ? p.w : p.wv, sv = p.vicSame ? p.s : p.sv;
       const grp = (d: boolean, w: number, sp: number) => (d ? `Paar ${L(w)} / ${L(sp)}` : `Single ${L(w)}`);
       const arr = bs
-        ? `Nachbarlage, H<sub>s</sub> ${L(p.hs)}, X ${L(p.offset)}`
+        ? `Nachbarlage, H<sub>s</sub> ${L(p.hs)} (εr ${fmt(p.ers, 3)}), X ${L(p.offset)}`
         : `D ${L(p.gap)}${p.both ? ', beidseitig' : ''}${p.guard ? `, Guard ${L(p.wg)}` : ''}`;
       const lim = r.profile.limit;
       const val = (v: number | undefined, mv: boolean) => (v === undefined ? '' : `${pctOf(v)} %${mv ? `<div class="note">${fmt(v * p.swing, 3)} mV</div>` : ''}`);

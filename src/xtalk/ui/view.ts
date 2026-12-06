@@ -335,9 +335,9 @@ export class XCrossView {
     }
     const w = this.weights();
     const passive = (end: number) => end > 0 && end < 255 && (w[end - 1] ?? 0) === 0;
-    const own = this.lines.filter((l) => l.sign > 0);
+    // every line once: lines between two driven conductors are traced from the positive one only
     const byRole = new Map<Role, number>();
-    for (const l of own) {
+    for (const l of this.lines) {
       if (!passive(l.end)) continue;
       const r = this.xs.layout.conds[l.end - 1].role;
       byRole.set(r, (byRole.get(r) ?? 0) + 1);
@@ -345,7 +345,7 @@ export class XCrossView {
     const items: HTMLElement[] = [];
     for (const [r, n] of byRole) {
       const name = r === 'v' ? 'Victim' : 'Aggressor';
-      items.push(el('div', { class: 'lk-row' }, [el('i', { style: `background:${ROLE_COLOR[r]}` }), `endet auf ${name}`, el('b', {}, [`${Math.round((100 * n) / Math.max(1, own.length))} %`])]));
+      items.push(el('div', { class: 'lk-row' }, [el('i', { style: `background:${ROLE_COLOR[r]}` }), `endet auf ${name}`, el('b', {}, [`${Math.round((100 * n) / Math.max(1, this.lines.length))} %`])]));
     }
     items.push(el('div', { class: 'lk-row' }, [el('i', { style: 'background:rgba(235,245,255,0.8)' }), 'endet auf Masse']));
     k.replaceChildren(el('div', { class: 'lk-title' }, ['Feldlinien']), ...items);
@@ -600,7 +600,9 @@ export class XCrossView {
       const widthTitle = role === 'g' ? 'Breite der Guard-Leiterbahn ziehen' : 'Leiterbreite ziehen';
       this.handles.push({ id: `edge-${ti}-L`, hit: (x, y) => inY(y) && Math.abs(x - L(y)) < tol, cursor: 'ew-resize', title: widthTitle });
       this.handles.push({ id: `edge-${ti}-R`, hit: (x, y) => inY(y) && Math.abs(x - R(y)) < tol, cursor: 'ew-resize', title: widthTitle });
-      if (role !== 'g') {
+      // the body moves the line (with aggressors on both sides the victim stays in the middle)
+      const fixed = role === 'v' && this.xs.layout.conds.some((cc) => cc.role === 'a2');
+      if (role !== 'g' && !fixed) {
         const stacked = this.xs.layout.stacked;
         this.handles.push({
           id: `body-${ti}`,
@@ -1027,7 +1029,6 @@ export class XCrossView {
     } else if (xs0.layout.stacked) {
       patch.offset = p0.offset + (role === 'v' ? 2 : -2) * dx;
     } else {
-      // with an aggressor on both sides the victim stays in the middle
       if (role === 'v' && both) return;
       const dir = role === 'v' || role === 'a2' ? 1 : -1;
       patch.gap = Math.max(min, p0.gap + dir * dx * (both ? 1 : 2));

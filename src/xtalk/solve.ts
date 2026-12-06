@@ -18,7 +18,7 @@ export function condName(layout: XLayout, i: number): string {
 
 /** the excitations shown in the field view: conductor voltages */
 export function fieldModes(layout: XLayout): { name: string; w: number[] }[] {
-  const drive = (roles: string[]) => layout.conds.map((c) => (roles.includes(c.role) ? (layout.conds.filter((x) => x.role === c.role).length === 2 ? c.sign * 0.5 : 1) : 0));
+  const drive = (roles: string[]) => layout.conds.map((c) => (roles.includes(c.role) ? (layout.conds.filter((x) => x.role === c.role).length === 2 ? c.sign * 0.5 : c.sign) : 0));
   const both = layout.conds.some((c) => c.role === 'a2');
   const modes = [
     { name: both ? 'Aggressoren aktiv' : 'Aggressor aktiv', w: drive(['a', 'a2']) },
@@ -54,8 +54,9 @@ export function combineX(st: Structure, layout: XLayout, levels: number[], resul
   const ratio = Math.pow(2, lf - lc);
   const ext = (f: number[], c: number[]) => f.map((v, i) => v + (v - c[i]) / (ratio - 1));
   const C = ext(mf.C, mc.C), Cv = ext(mf.Cv, mc.Cv);
-  const kb = couplingRatio(C, layout), kf = couplingRatio(mf.C, layout);
-  const relErr = (Math.abs(kb - kf) / Math.abs(kb || 1)) * 0.1 + 2e-5;
+  // uncertainty of the coupling: a tenth of the extrapolation step (Richardson is O(h⁴) here)
+  const kExt = couplingRatio(C, layout), kFine = couplingRatio(mf.C, layout);
+  const relErr = (Math.abs(kExt - kFine) / Math.abs(kExt || 1)) * 0.1 + 2e-5;
   return { n, C, Cv, Cfine: mf.C, relErr, levels, nodes: mf.nodes, ms: performance.now() - t0, layout, field };
 }
 

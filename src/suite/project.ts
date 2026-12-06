@@ -495,7 +495,7 @@ export function profilesCSV(inp: CsvRowsInput): string {
     rows.push(['Crosstalk']);
     rows.push([
       'Nr', 'Profil', 'Lage', 'Leitungsart', 'Aggressor', 'Victim', `W [${u.label}]`, `S [${u.label}]`, `W Victim [${u.label}]`, `S Victim [${u.label}]`, `D [${u.label}]`, `X [${u.label}]`,
-      `Hs [${u.label}]`, 'Beidseitig', `Guard W [${u.label}]`, `T [${u.label}]`, `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', `Länge [${u.label}]`, 'Anstiegszeit [ps]', 'Abschluss',
+      `Hs [${u.label}]`, 'εrs', 'Beidseitig', `Guard W [${u.label}]`, `T [${u.label}]`, `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', `Länge [${u.label}]`, 'Anstiegszeit [ps]', 'Abschluss',
       'Grenzwert [%]', 'Bezug', 'NEXT [%]', 'FEXT [%]', 'NEXT [mV]', 'FEXT [mV]', 'Z Aggressor [Ω]', 'Z Victim [Ω]', 'Kb [%]', 'Laufzeit [ps]', 'Bewertung', 'Lokal überschrieben',
     ]);
     const TERM: Record<string, string> = { matched: 'angepasst', series: 'Serie', custom: 'eigene' };
@@ -509,10 +509,10 @@ export function profilesCSV(inp: CsvRowsInput): string {
       const m = r ? (x.profile.metric === 'next' ? r.next : x.profile.metric === 'fext' ? r.fext : Math.max(r.next, r.fext)) : undefined;
       rows.push([
         String(i + 1), xtalkName(x.profile, inp.stack), x.profile.link ? x.layer : 'eigene Werte', bs ? 'Nachbarlage' : TOPO_LABEL[p.topology], p.diff ? 'Paar' : 'Single', vd ? 'Paar' : 'Single',
-        L(p.w), p.diff ? L(p.s) : '', L(wv), vd ? L(sv) : '', bs ? '' : L(p.gap), bs ? L(p.offset) : '', bs ? L(p.hs) : '', !bs && p.both ? 'ja' : 'nein', !bs && p.guard ? L(p.wg) : '',
+        L(p.w), p.diff ? L(p.s) : '', L(wv), vd ? L(sv) : '', bs ? '' : L(p.gap), bs ? L(p.offset) : '', bs ? L(p.hs) : '', bs ? n(p.ers) : '', !bs && p.both ? 'ja' : 'nein', !bs && p.guard ? L(p.wg) : '',
         L(p.t), L(p.h1), n(p.er1), twoSided ? L(effH2(p)) : '', twoSided ? n(p.er2) : '', L(p.len), n(p.rise), TERM[p.term],
         n(x.profile.limit), METRIC[x.profile.metric], n(r ? r.next * 100 : undefined), n(r ? r.fext * 100 : undefined), n(r ? r.next * p.swing : undefined), n(r ? r.fext * p.swing : undefined),
-        n(r?.zA, 5), n(r?.zV, 5), n(r ? r.kb * 100 : undefined), n(r?.td), m === undefined ? '' : m <= x.profile.limit / 100 ? 'eingehalten' : 'überschritten',
+        n(r?.zA, 5), n(r?.zV, 5), n(r ? Math.abs(r.kb) * 100 : undefined), n(r?.td), m === undefined ? '' : m <= x.profile.limit / 100 ? 'eingehalten' : 'überschritten',
         x.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
       ]);
     });

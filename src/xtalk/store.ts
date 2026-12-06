@@ -6,7 +6,7 @@ import type { LengthUnit } from '../app/units';
 import { loadStackup, type Stackup } from '../suite/stackup';
 import { applyLink, diffOverrides, linkedValues, type LinkKey, type LinkedValues, type TraceLink, type XMetricKey } from '../suite/project';
 import type { Params } from '../core/types';
-import { DEFAULT_X, sanitizeX } from './geometry';
+import { DEFAULT_X, sanitizeX, xtalkLinkable } from './geometry';
 import type { XParams } from './types';
 
 export interface XState {
@@ -175,7 +175,11 @@ export class XStore {
     const before = this.snap();
     const next = sanitizeX({ ...this.params, ...patch });
     let link = this.link, overrides = this.overrides;
-    if (link) {
+    if (link && !xtalkLinkable(next)) {
+      this.onNotice(`Verknüpfung mit ${link.name || 'der Lage'} gelöst: eine Nachbarlage wird mit eigenen Werten beschrieben`);
+      link = null;
+      overrides = [];
+    } else if (link) {
       const lv = linkedValues(this.stack, link, next);
       if (!('error' in lv)) {
         if (next.topology !== lv.topology) {
@@ -204,7 +208,7 @@ export class XStore {
 
   linkTo(layer: number): void {
     const s = this.stack;
-    if (!s.cu[layer]) return;
+    if (!s.cu[layer] || !xtalkLinkable(this.params)) return;
     const before = this.snap();
     const link: TraceLink = { id: s.cu[layer].id, layer, name: s.cu[layer].name };
     const r = this.linked(this.params, link, []);
@@ -257,6 +261,17 @@ export class XStore {
     this.emit(this.snap() !== before, true);
   }
 
+  /** back to the defaults, without the link (one undo step) */
+  reset(): void {
+    const before = this.snap();
+    this.params = sanitizeX(DEFAULT_X);
+    this.link = null;
+    this.overrides = [];
+    if (this.snap() === before) return;
+    this.pushHistory(before, true);
+    this.emit(true, false);
+  }
+
   /** Show a profile; each profile keeps its own undo history while the page is open. */
   loadState(st: XState, key: string): void {
     if (this.histKey) this.histories.set(this.histKey, { history: this.history, future: this.future });
@@ -265,8 +280,8 @@ export class XStore {
     this.future = h.future;
     this.histKey = key;
     this.params = sanitizeX({ ...DEFAULT_X, ...st.params });
-    this.link = st.link;
-    this.overrides = st.overrides;
+    this.link = xtalkLinkable(this.params) ? st.link : null;
+    this.overrides = this.link ? st.overrides : [];
     if (this.link) {
       const r = this.linked(this.params, this.link, this.overrides);
       if (!r.error) this.params = r.params;

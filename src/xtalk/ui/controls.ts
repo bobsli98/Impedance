@@ -12,7 +12,7 @@ import { el, segmented, toggle } from '../../ui/dom';
 import { openLayerPicker } from '../../ui/layerPicker';
 import { LINK_KEYS, LINK_LABEL, type LinkKey } from '../../suite/project';
 import { NumRow, type NumSpec } from '../../via/ui/numrow';
-import { victimOf } from '../geometry';
+import { victimOf, xtalkLinkable } from '../geometry';
 
 const FOLD_KEY = 'xtalk-folded';
 const DEFAULT_FOLDED = new Set(['etch', 'mask']);
@@ -174,8 +174,9 @@ export class XControls {
       b.addEventListener('click', () => {
         if (P().topology === t) return;
         const defs = topologyDefaults(t, P().diff) as Partial<Params>;
+        // linked layer values stay (the store unlinks if the layer does not fit)
         if (s.link) for (const k of LINK_KEYS) delete (defs as Record<string, unknown>)[k];
-        // the pair keeps its own width and spacing
+        // the offset only means something between two layers
         if (t !== 'broadside') delete defs.offset;
         set({ topology: t, ...defs } as Partial<XParams>);
       });
@@ -252,7 +253,7 @@ export class XControls {
     );
 
     // ---------------------------------------------------------------- arrangement
-    const both = toggle('Aggressor auf beiden Seiten', () => P().both, (v) => set({ both: v }), 'Ein zweiter, gleicher Aggressor auf der anderen Seite des Victims, gleichzeitig und gleichsinnig geschaltet (ungünstigster Fall in einem Bus)');
+    const both = toggle('Aggressor auf beiden Seiten', () => P().both, (v) => set({ both: v }), 'Ein zweiter, gleicher Aggressor auf der anderen Seite des Victims, gleichzeitig geschaltet, mit der Polarität, bei der sich beide Beiträge addieren (ungünstigster Fall in einem Bus)');
     const guard = toggle('Guard-Leiterbahn (an Masse)', () => P().guard, (v) => set({ guard: v }), 'Eine Masseleiterbahn mittig im Abstand, ideal mit Vias an Masse angebunden');
     this.syncers.push(() => {
       both.sync();
@@ -505,6 +506,13 @@ export class XControls {
         pick.innerHTML = chain;
         pick.append(el('span', {}, parts));
       };
+      const linkable = xtalkLinkable(s.params);
+      pick.style.display = linkable ? '' : 'none';
+      if (!linkable) {
+        note.className = 'link-note';
+        note.textContent = 'Nachbarlage: Höhen und εr hier eingeben. Mit einer Lage des Lagenaufbaus verknüpfen lassen sich Leitungen auf einer Lage.';
+        return;
+      }
       if (!s.link || !info) {
         label('Mit Lage verknüpfen …');
         note.replaceChildren();

@@ -79,6 +79,7 @@ export class XResults {
     this.metricSel.addEventListener('change', () => store.setUI({ metric: this.metricSel.value as XMetric }));
     this.findBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('target'), 'Abstand finden']) as HTMLButtonElement;
     this.findBtn.addEventListener('click', () => this.runSearch());
+    this.setSearching(false);
     const limit = el('section', { class: 'card target' }, [
       el('header', { class: 'card-head' }, [el('h3', {}, ['Grenzwert'])]),
       el('div', { class: 'target-row' }, [this.metricSel, el('span', { class: 'xt-le' }, ['≤']), this.limitInput, el('span', { class: 'unit' }, ['%'])]),
@@ -130,8 +131,13 @@ export class XResults {
   cancelSearch(): void {
     if (!this.batch.running) return;
     this.batch.cancel();
-    this.findBtn.classList.remove('busy');
+    this.setSearching(false);
     this.progress.textContent = '';
+  }
+
+  private setSearching(on: boolean): void {
+    this.findBtn.classList.toggle('busy', on);
+    this.findBtn.replaceChildren(icon(on ? 'stop' : 'target'), on ? 'Abbrechen' : 'Abstand finden');
   }
 
   private runSearch(): void {
@@ -146,7 +152,7 @@ export class XResults {
     const sym = key === 'gap' ? 'D' : 'X';
     const u = s.ui.unit;
     const limit = s.ui.limit / 100;
-    this.findBtn.classList.add('busy');
+    this.setSearching(true);
     this.progress.textContent = 'Suche …';
     let n = 0;
     const lv = X_LEVELS[s.ui.precision];
@@ -155,7 +161,7 @@ export class XResults {
       this.progress.textContent = `Schritt ${n}: ${sym} ${fmtLen(x, u)} ${UNIT_LABEL[u]} → ${pct(v)} %`;
     })
       .then((r) => {
-        this.findBtn.classList.remove('busy');
+        this.setSearching(false);
         this.progress.textContent = '';
         // the profile may have changed meanwhile: apply only to the same inputs
         if (JSON.stringify(s.params) !== JSON.stringify(p)) {
@@ -169,7 +175,7 @@ export class XResults {
         else toast(`${r.message ?? 'Grenzwert nicht genau erreicht'} – ${xv}${isFinite(r.achieved) ? `, ${pct(r.achieved)} %` : ''}`, 'err');
       })
       .catch((e: Error) => {
-        this.findBtn.classList.remove('busy');
+        this.setSearching(false);
         this.progress.textContent = '';
         if (e.message) toast('Fehler: ' + e.message, 'err');
       });
@@ -209,7 +215,7 @@ export class XResults {
     const f = an.fig;
     const stale = this.last.key !== this.currentKey();
     this.hero.classList.toggle('stale', stale);
-    const mv = (v: number) => `${fmt(Math.abs(v) * p.swing, 3)} mV`;
+    const mv = (v: number) => (Math.abs(v) * 100 < 5e-4 ? '0 mV' : `${fmt(Math.abs(v) * p.swing, 3)} mV`);
     const num = (e: HTMLElement, v: number) => {
       const t = pct(v);
       e.innerHTML = `${t}<span class="unit">%</span>`;
@@ -267,8 +273,13 @@ export class XResults {
     const md = an.modal;
     const eeff = [...md.eeff].sort((a, b) => a - b);
     const same = eeff[eeff.length - 1] - eeff[0] < 1e-3 * eeff[0];
-    items.push(['εeff Moden', same ? `${fmt(eeff[0], 4)} (alle gleich)` : eeff.map((e) => fmt(e, 4)).join(' / '), 'Effektive Permittivität der Ausbreitungsmoden (unterschiedliche Werte: inhomogenes Dielektrikum, FEXT ≠ 0)', 'wide']);
-    if (!lay.stacked) items.push(['D / H', fmt(p.gap / p.h1, 3), 'Abstand bezogen auf die Höhe über der Bezugsebene (Faustregel: D ≥ 3·H für wenig Kopplung)']);
+    const eeffText = same ? `${fmt(eeff[0], 4)} (alle gleich)` : eeff.length > 3 ? `${fmt(eeff[0], 4)} … ${fmt(eeff[eeff.length - 1], 4)} (${eeff.length} Moden)` : eeff.map((e) => fmt(e, 4)).join(' / ');
+    items.push(['εeff Moden', eeffText, `Effektive Permittivität der Ausbreitungsmoden: ${eeff.map((e) => fmt(e, 4)).join(' / ')}. Unterschiedliche Werte: inhomogenes Dielektrikum, FEXT ≠ 0`, 'wide']);
+    if (!lay.stacked) {
+      // H: to the nearest plane (between two planes the closer one)
+      const h = p.topology === 'stripline' ? Math.min(p.h1, p.symmetric ? p.h1 : p.h2) : p.h1;
+      items.push(['D / H', fmt(p.gap / h, 3), 'Abstand bezogen auf die Höhe über der nächsten Bezugsebene (Faustregel: D ≥ 3·H für wenig Kopplung)']);
+    }
     const shown = expert ? items : items.filter(([k]) => SIMPLE_ITEMS.has(k));
     this.grid.replaceChildren(...shown.map(([k, val, t, cls]) => el('div', { class: 'kv ' + (cls ?? ''), title: t ?? '' }, [el('span', {}, [k]), el('b', {}, [val])])));
 
@@ -277,8 +288,10 @@ export class XResults {
     const names = Array.from({ length: n }, (_, i) => condName(lay, i));
     const table = (title: string, M: ArrayLike<number>, scale: number, unit: string) => {
       const head = el('tr', {}, [el('th', {}, [unit]), ...names.map((nm) => el('th', {}, [nm]))]);
-      const rows = names.map((nm, i) => el('tr', {}, [el('th', {}, [nm]), ...names.map((_, j) => el('td', { class: i === j ? 'diag' : '' }, [fmt(M[i * n + j] * scale, 4)]))]));
-      return el('div', { class: 'xt-mat' }, [el('div', { class: 'xt-mat-title' }, [title]), el('table', {}, [head, ...rows])]);
+      // larger matrices: fewer digits so that they fit the panel
+      const digits = n > 4 ? 3 : 4;
+      const rows = names.map((nm, i) => el('tr', {}, [el('th', {}, [nm]), ...names.map((_, j) => el('td', { class: i === j ? 'diag' : '' }, [fmt(M[i * n + j] * scale, digits)]))]));
+      return el('div', { class: 'xt-mat' + (n > 4 ? ' dense' : '') }, [el('div', { class: 'xt-mat-title' }, [title]), el('table', {}, [head, ...rows])]);
     };
     if (expert) {
       this.matrices.replaceChildren(
@@ -291,8 +304,14 @@ export class XResults {
 
     // notes
     const notes: string[] = [];
-    if (p.len < f.lsat && p.term === 'matched') notes.push(`Die gekoppelte Länge (${L(p.len)}) ist kürzer als die Sättigungslänge ${L(f.lsat)}: NEXT erreicht nur ${fmt((f.next / Math.max(c.kb, 1e-12)) * 100, 3)} % von K_b.`);
-    if (Math.abs(c.kf) * p.len < 0.002 * p.rise && p.topology !== 'microstrip') notes.push('Homogenes Dielektrikum: kapazitive und induktive Kopplung heben sich am fernen Ende auf, FEXT ist sehr klein.');
+    // with a second aggressor, NEXT saturates at twice K_b
+    const two = lay.conds.some((cc) => cc.role === 'a2');
+    const kbAll = Math.max(Math.abs(c.kb) * (two ? 2 : 1), 1e-12);
+    if (p.len < f.lsat && p.term === 'matched')
+      notes.push(`Die gekoppelte Länge (${L(p.len)}) ist kürzer als die Sättigungslänge ${L(f.lsat)}: NEXT erreicht nur ${fmt(Math.min(100, (f.next / kbAll) * 100), 3)} % ${two ? 'von 2·K_b (zwei Aggressoren)' : 'von K_b'}.`);
+    if (lay.aggDiff !== lay.vicDiff && Math.abs(c.kb) < 1e-5 && f.next < 1e-5)
+      notes.push('Symmetrische Anordnung: die beiden Leiter des Paars koppeln gleich stark und gegenphasig, ihre Beiträge heben sich auf.');
+    if (same) notes.push('Homogenes Dielektrikum: alle Moden laufen gleich schnell, kapazitive und induktive Kopplung heben sich am fernen Ende auf. FEXT ist sehr klein.');
     if (p.topology === 'microstrip' && f.fext > f.next) notes.push('Microstrip: FEXT wächst mit der Länge und kürzerer Anstiegszeit; eingebettete Lagen oder Stripline senken es stark.');
     if (p.guard && p.term !== 'matched') notes.push('Guard-Leiterbahn: ideal an Masse angenommen (Vias in kurzen Abständen); eine schwach angebundene Guard kann Übersprechen auch erhöhen.');
     else if (p.guard) notes.push('Guard-Leiterbahn: ideal an Masse angenommen (Vias in kurzen Abständen entlang der Leitung).');
