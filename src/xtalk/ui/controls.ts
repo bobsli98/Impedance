@@ -10,9 +10,9 @@ import { etchDelta } from '../../core/structure';
 import { fmt, fmtLen, UNIT_LABEL, OZ_MM } from '../../app/units';
 import { el, segmented, toggle } from '../../ui/dom';
 import { openLayerPicker } from '../../ui/layerPicker';
-import { LINK_KEYS, LINK_LABEL, type LinkKey } from '../../suite/project';
+import { LINK_KEYS, LINK_LABEL, linkLabel, linkSource, type LinkKey } from '../../suite/project';
 import { NumRow, type NumSpec } from '../../via/ui/numrow';
-import { victimOf, xtalkLinkable } from '../geometry';
+import { victimOf } from '../geometry';
 
 const FOLD_KEY = 'xtalk-folded';
 const DEFAULT_FOLDED = new Set(['etch', 'mask']);
@@ -141,9 +141,10 @@ export class XControls {
         if (!info || 'error' in info) return null;
         const v = (info.values as Record<string, number>)[key];
         if (v === undefined) return null;
-        const layer = s.stack.cu[info.idx].name;
+        const layer = linkSource(s.stack, info, key as LinkKey);
         const over = s.overrides.includes(key as LinkKey);
-        const shown = typeof v === 'number' && key !== 'er1' && key !== 'er2' ? `${fmtLen(v, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(v, 4);
+        const shown =
+          key === 'coreBetween' ? (v ? 'Kern' : 'Prepreg') : key !== 'er1' && key !== 'er2' && key !== 'ers' ? `${fmtLen(v, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(v, 4);
         return over
           ? { cls: 'over', text: '↺', title: `Lokal überschrieben – im Lagenaufbau ${layer}: ${shown}. Klicken: Wert aus dem Lagenaufbau übernehmen` }
           : { cls: 'from', text: layer, title: `Aus dem Lagenaufbau (${layer}). Eine Änderung hier gilt nur für dieses Profil.` };
@@ -255,10 +256,31 @@ export class XControls {
     // ---------------------------------------------------------------- arrangement
     const both = toggle('Aggressor auf beiden Seiten', () => P().both, (v) => set({ both: v }), 'Ein zweiter, gleicher Aggressor auf der anderen Seite des Victims, gleichzeitig geschaltet, mit der Polarität, bei der sich beide Beiträge addieren (ungünstigster Fall in einem Bus)');
     const guard = toggle('Guard-Leiterbahn (an Masse)', () => P().guard, (v) => set({ guard: v }), 'Eine Masseleiterbahn mittig im Abstand, ideal mit Vias an Masse angebunden');
+    // what fills the space between the two layers: a core (the traces are etched onto it) or prepreg
+    const coreSeg = segmented<'core' | 'pp'>(
+      [
+        { value: 'core', label: 'Kern', title: 'Ein Kern liegt zwischen den Lagen, beide Leiter sind auf ihn geätzt (breite Seite zum Kern)' },
+        { value: 'pp', label: 'Prepreg', title: 'Die Leiter liegen auf den äußeren Kernen, Prepreg füllt den Raum zwischen ihnen' },
+      ],
+      () => (P().coreBetween ? 'core' : 'pp'),
+      (v) => set({ coreBetween: v === 'core' }),
+      'small',
+    );
+    const coreMark = el('button', { type: 'button', class: 'link-mark' });
+    coreMark.addEventListener('click', () => {
+      if (s.overrides.includes('coreBetween')) s.resetOverrides(['coreBetween']);
+    });
+    const coreRow = el('div', { class: 'subrow' }, [el('span', {}, ['Dazwischen']), coreMark, coreSeg.root]);
     this.syncers.push(() => {
       both.sync();
       guard.sync();
+      coreSeg.sync();
       both.root.style.display = guard.root.style.display = stacked() ? 'none' : '';
+      coreRow.style.display = stacked() ? '' : 'none';
+      const mk = this.linkMark('coreBetween').mark?.() ?? null;
+      coreMark.className = 'link-mark' + (mk ? ' ' + mk.cls : '');
+      coreMark.textContent = mk ? mk.text : '';
+      coreMark.title = mk ? mk.title : '';
     });
     this.root.append(
       this.section(
@@ -270,6 +292,7 @@ export class XControls {
           }),
           this.len('hs', 'Hₛ', 'Abstand der Lagen', 0.02, 2, { visible: stacked, title: 'Dielektrikum zwischen der Aggressor- und der Victimlage' }),
           this.er('ers', 'εrₛ', 'Zwischen den Lagen', { visible: stacked }),
+          coreRow,
           this.row({
             sym: 'X', label: 'Seitlicher Versatz', kind: 'len', min: -3, max: 3, hardMin: -50, hardMax: 50, dim: 'offset',
             visible: stacked,
@@ -334,7 +357,7 @@ export class XControls {
           id: 'diel',
           summary: () => {
             const li = s.linkInfo();
-            const from = li && !('error' in li) ? `${s.stack.cu[li.idx].name}${s.overrides.length ? '*' : ''} · ` : '';
+            const from = li && !('error' in li) && s.link ? `${linkLabel(s.stack, s.link)}${s.overrides.length ? '*' : ''} · ` : '';
             return `${from}T ${L(P().t)} · H ${L(P().h1)} · εr ${fmt(P().er1, 3)}`;
           },
         },
@@ -491,8 +514,14 @@ export class XControls {
   private linkBar(): HTMLElement {
     const s = this.store;
     const chain = '<svg viewBox="0 0 16 16" class="ic"><path d="M6.5 9.5l3-3M5 8.2 3.6 9.6a2.3 2.3 0 0 0 3.2 3.2L8.2 11.4M11 7.8l1.4-1.4a2.3 2.3 0 0 0-3.2-3.2L7.8 4.6"/></svg>';
-    const open = () => openLayerPicker(s, 'Crosstalk-Tool');
-    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: 'H, εr, T und Leitungsart aus einer Signallage des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten', onclick: open });
+    const open = () =>
+      openLayerPicker(s, {
+        tool: 'Crosstalk-Tool',
+        pairs: 'ordered',
+        pairLabel: 'Nachbarlage',
+        pairNote: 'Aggressor auf der einen, Victim auf der anderen Lage zwischen denselben Ebenen (Dual-Stripline).',
+      });
+    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: 'H, εr, T und Leitungsart aus einer Signallage (Nachbarlage: aus zwei benachbarten) des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten', onclick: open });
     const change = el('button', { type: 'button', class: 'link-btn', title: 'Andere Lage wählen oder Lagenaufbau bearbeiten', onclick: open }, ['Ändern']);
     const release = el('button', { type: 'button', class: 'link-btn', title: 'Verknüpfung lösen: die Werte bleiben, folgen aber dem Lagenaufbau nicht mehr', onclick: () => s.unlink() }, ['Lösen']);
     const head = el('div', { class: 'link-head' }, [pick, change, release]);
@@ -506,31 +535,29 @@ export class XControls {
         pick.innerHTML = chain;
         pick.append(el('span', {}, parts));
       };
-      const linkable = xtalkLinkable(s.params);
-      pick.style.display = linkable ? '' : 'none';
-      if (!linkable) {
-        note.className = 'link-note';
-        note.textContent = 'Nachbarlage: Höhen und εr hier eingeben. Mit einer Lage des Lagenaufbaus verknüpfen lassen sich Leitungen auf einer Lage.';
-        return;
-      }
       if (!s.link || !info) {
-        label('Mit Lage verknüpfen …');
+        label(s.params.topology === 'broadside' ? 'Mit Lagen verknüpfen …' : 'Mit Lage verknüpfen …');
         note.replaceChildren();
         return;
       }
       if ('error' in info) {
-        label(`${s.link.name || 'Lage'} nicht gefunden`);
+        label(`${linkLabel(s.stack, s.link)} nicht verwendbar`);
         note.className = 'link-note warn';
         note.textContent = info.error + '. Die Werte bleiben, bis eine andere Lage gewählt oder die Verknüpfung gelöst wird.';
         return;
       }
-      label('Verknüpft mit ', el('b', {}, [s.stack.cu[info.idx].name]));
+      label('Verknüpft mit ', el('b', {}, [linkLabel(s.stack, s.link)]));
       note.className = 'link-note';
+      // which line is where; the cross-section draws the aggressor below
+      const where =
+        info.idx2 !== undefined
+          ? `Aggressor auf ${s.stack.cu[info.idx].name}, Victim auf ${s.stack.cu[info.idx2].name}${info.idx < info.idx2 ? ' (gespiegelt gezeichnet: Aggressor unten)' : ''}. `
+          : '';
       const over = s.overrides;
       if (over.length) {
         const reset = el('button', { type: 'button', class: 'link-btn', onclick: () => s.resetOverrides() }, ['zurücksetzen']);
-        note.replaceChildren(`Lokal überschrieben: ${over.map((k) => LINK_LABEL[k]).join(', ')} · `, reset);
-      } else note.textContent = 'Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.';
+        note.replaceChildren(`${where}Lokal überschrieben: ${over.map((k) => LINK_LABEL[k]).join(', ')} · `, reset);
+      } else note.textContent = `${where}Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.`;
     });
     return bar;
   }

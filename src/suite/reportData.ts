@@ -10,11 +10,11 @@ import { sanitizeVia } from '../via/store';
 import { DEFAULT_VIA } from '../via/defaults';
 import { quickStackup, sanitizeQuick, DEFAULT_QUICK, type Stackup } from './stackup';
 import {
-  applyLink, traceKey, viaKey, xtalkKey, viaStack, remapLayers, type Project, type TraceProfile, type TraceSummary, type ViaProfile, type ViaSummary,
+  applyLink, linkLabel, traceKey, viaKey, xtalkKey, viaStack, remapLayers, type Project, type TraceProfile, type TraceSummary, type ViaProfile, type ViaSummary,
   type XtalkProfile, type XtalkSummary,
 } from './project';
 import type { XParams } from '../xtalk/types';
-import { DEFAULT_X, sanitizeX, xtalkLinkable } from '../xtalk/geometry';
+import { DEFAULT_X, sanitizeX } from '../xtalk/geometry';
 
 export interface TraceRow {
   profile: TraceProfile;
@@ -22,6 +22,8 @@ export interface TraceRow {
   key: string;
   /** linked layer index in the shared stackup */
   layerIdx: number | null;
+  /** the second layer of a broadside link */
+  layerIdx2: number | null;
   layer: string;
   refs: string;
   linkError?: string;
@@ -42,7 +44,9 @@ export interface XtalkRow {
   profile: XtalkProfile;
   params: XParams;
   key: string;
+  /** the aggressor's layer and (neighbouring layer) the victim's */
   layerIdx: number | null;
+  layerIdx2: number | null;
   layer: string;
   linkError?: string;
   result?: XtalkSummary;
@@ -68,8 +72,14 @@ export function refPlanes(s: Stackup, i: number): string {
   return [up, dn].filter(Boolean).join(' / ') || '–';
 }
 
+/** "L3", "L3/L4", "L3?" when the link does not work, "–" without one */
+function linkName(link: TraceProfile['link'], idx: number | null, shared: Stackup): string {
+  if (!link) return '–';
+  return idx !== null ? linkLabel(shared, link) : `${linkLabel(shared, link)}?`;
+}
+
 /** Parameters of a trace profile as computed: repaired, its link applied with the current stackup. */
-export function traceEffective(t: TraceProfile, shared: Stackup): { params: Params; idx: number | null; error?: string } {
+export function traceEffective(t: TraceProfile, shared: Stackup): { params: Params; idx: number | null; idx2?: number; error?: string } {
   const p: Params = { ...DEFAULT_PARAMS, ...t.params };
   sanitize(p);
   if (!t.link) return { params: p, idx: null };
@@ -79,7 +89,7 @@ export function traceEffective(t: TraceProfile, shared: Stackup): { params: Para
 }
 
 export function traceRow(t: TraceProfile, shared: Stackup): TraceRow {
-  const { params: p, idx: layerIdx, error: linkError } = traceEffective(t, shared);
+  const { params: p, idx: layerIdx, idx2, error: linkError } = traceEffective(t, shared);
   const key = traceKey(p);
   const result = t.result && t.result.key === key && t.result.precise ? t.result : undefined;
   return {
@@ -87,7 +97,8 @@ export function traceRow(t: TraceProfile, shared: Stackup): TraceRow {
     params: p,
     key,
     layerIdx,
-    layer: layerIdx !== null ? shared.cu[layerIdx].name : t.link ? `${t.link.name}?` : '–',
+    layerIdx2: idx2 ?? null,
+    layer: linkName(t.link, layerIdx, shared),
     refs: layerIdx !== null ? refPlanes(shared, layerIdx) : '–',
     linkError,
     result,
@@ -108,15 +119,16 @@ export function viaRow(v: ViaProfile, shared: Stackup): ViaRow {
 }
 
 /** Parameters of a crosstalk profile as computed: repaired, its link applied with the current stackup. */
-export function xtalkEffective(x: Pick<XtalkProfile, 'params' | 'link' | 'overrides'>, shared: Stackup): { params: XParams; idx: number | null; error?: string } {
+export function xtalkEffective(x: Pick<XtalkProfile, 'params' | 'link' | 'overrides'>, shared: Stackup): { params: XParams; idx: number | null; idx2?: number; error?: string } {
   const p = sanitizeX({ ...DEFAULT_X, ...x.params });
-  if (!x.link || !xtalkLinkable(p)) return { params: p, idx: null };
+  // the neighbouring layer takes two layers (an older profile may link one)
+  if (!x.link || (p.topology === 'broadside' && !x.link.pair)) return { params: p, idx: null };
   const r = applyLink(p as Params, x.link, x.overrides, shared);
   return { ...r, params: sanitizeX(r.params) };
 }
 
 export function xtalkRow(x: XtalkProfile, shared: Stackup): XtalkRow {
-  const { params, idx: layerIdx, error: linkError } = xtalkEffective(x, shared);
+  const { params, idx: layerIdx, idx2, error: linkError } = xtalkEffective(x, shared);
   const key = xtalkKey(params);
   const result = x.result && x.result.key === key && x.result.precise ? x.result : undefined;
   return {
@@ -124,7 +136,12 @@ export function xtalkRow(x: XtalkProfile, shared: Stackup): XtalkRow {
     params,
     key,
     layerIdx,
-    layer: layerIdx !== null ? shared.cu[layerIdx].name : x.link ? `${x.link.name}?` : '–',
+    layerIdx2: idx2 ?? null,
+    // two layers: which one carries the aggressor and which the victim
+    layer:
+      layerIdx !== null && idx2 !== undefined
+        ? `${shared.cu[layerIdx].name} → ${shared.cu[idx2].name}`
+        : linkName(params.topology === 'broadside' && !x.link?.pair ? null : x.link, layerIdx, shared),
     linkError,
     result,
   };

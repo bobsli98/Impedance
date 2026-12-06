@@ -22,7 +22,7 @@ import type { Colormap } from '../app/store';
 import { suiteNav } from '../suite/nav';
 import { ProfileBook } from '../suite/profiles';
 import { ProfileTabs } from '../suite/profileTabs';
-import { newId, xtalkName, xtalkKey, PROJECT_KEY, LINK_LABEL, type XtalkProfile } from '../suite/project';
+import { newId, xtalkName, xtalkKey, PROJECT_KEY, LINK_LABEL, linkLabel, type XtalkProfile } from '../suite/project';
 import { xtalkSummary } from '../suite/summaries';
 import { openProjectDialog } from '../suite/exportDialog';
 import { xtalkEffective } from '../suite/reportData';
@@ -321,7 +321,7 @@ const tabs = new ProfileTabs(
           label: name,
           sub: r ? `NEXT ${pct(r.next)} % · FEXT ${pct(r.fext)} %` : '–',
           status: ratio === null ? '' : ratio <= 0.8 ? 'ok' : ratio <= 1 ? 'warn' : 'bad',
-          title: `${name}${x.link ? ` – verknüpft mit ${x.link.name}${x.overrides.length ? ', lokal überschrieben' : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
+          title: `${name}${x.link ? ` – verknüpft mit ${linkLabel(store.stack, x.link)}${x.overrides.length ? ', lokal überschrieben' : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
             m !== undefined ? ` – ${METRIC_SHORT[metric]} ${pct(m)} % bei Grenzwert ${fmt(lim, 3)} %` : ' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)'
           }\nDoppelklick: umbenennen`,
         };
@@ -490,7 +490,8 @@ function summaryText(): string {
   const a = book.active;
   if (a) {
     const li = store.linkInfo();
-    const layer = li && !('error' in li) ? `, Lage ${store.stack.cu[li.idx].name} aus dem Lagenaufbau${store.overrides.length ? ` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
+    const where = li && !('error' in li) ? (li.idx2 !== undefined ? `, Aggressor auf ${store.stack.cu[li.idx].name}, Victim auf ${store.stack.cu[li.idx2].name}` : `, Lage ${store.stack.cu[li.idx].name}`) : '';
+    const layer = where ? `${where} aus dem Lagenaufbau${store.overrides.length ? ` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
     lines.push(`Profil ${xtalkName(a, store.stack)}${layer}`);
   }
   const arr = p.topology === 'broadside' ? `Hₛ = ${fmt(p.hs, 4)} mm, X = ${fmt(p.offset, 4)} mm` : `D = ${fmt(p.gap, 4)} mm${p.both ? ', Aggressor beidseitig' : ''}${p.guard ? `, Guard W_G = ${fmt(p.wg, 4)} mm` : ''}`;

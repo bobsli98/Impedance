@@ -85,12 +85,23 @@ npm test         # Genauigkeits- und Funktionstests
   Lagenaufbau, folgen die Werte. Die Verknüpfung hängt an der Lage selbst, nicht
   an ihrer Nummer: Werden Lagen eingefügt, entfernt oder umbenannt,
   bleibt sie bei derselben Lage.
+- **Zwei Lagen (Broadside):** Liegen zwei Signallagen direkt übereinander
+  zwischen denselben Ebenen (z. B. L3/L4 im 6-Lagen-Aufbau), bietet der Dialog
+  sie unter „Zwei Lagen“ an. Das Profil wird zur Broadside-Stripline mit je
+  einer Leiterbahn auf jeder Lage: H₁ und H₂ sind die Abstände zu den Ebenen,
+  Hₛ, εrₛ und Kern/Prepreg kommen vom Dielektrikum zwischen den beiden Lagen.
+  Die Marken zeigen, von welcher Lage ein Wert stammt (L4, L3 oder L3/L4).
 - **Lokal überschreiben:** H, εr und T einer verknüpften Leiterbahn lassen sich
   einfach ändern. Die Änderung gilt nur für dieses Profil und wird nie in den
   Lagenaufbau geschrieben. Eine Marke neben dem Wert zeigt, woher er kommt (Name
   der Lage) oder dass er überschrieben ist (↺, ein Klick nimmt wieder den Wert
-  des Aufbaus). Der Wechsel zwischen Single und Diff behält die Werte der Lage;
-  wer die Leitungsart von Hand wechselt, löst die Verknüpfung.
+  des Aufbaus). Der Wechsel zwischen Single und Diff behält die Werte der Lage.
+  Wechselt man die Leitungsart, nimmt die Verknüpfung die passenden Lagen: von
+  der Stripline auf L3 zu Broadside wird daraus L3/L4, sofern L3 genau eine
+  solche Nachbarlage hat, und zurück wieder L3 allein. Dabei gelten alle Werte
+  des Aufbaus neu. Passt die neue Leitungsart nicht zur Lage (z. B. Microstrip
+  auf einer Innenlage), wird die Verknüpfung gelöst. Eine Meldung sagt jeweils,
+  was passiert ist; Strg+Z nimmt es zurück.
 - **Profile:** Über dem Querschnitt liegen die Profile als Tabs, mit Impedanz
   und Abweichung vom Ziel (grün bis 2 %, gelb bis 10 %, sonst rot). „+“ legt eine
   Kopie an; Umbenennen per Doppelklick, Duplizieren und Löschen über „⋯“. Jedes
@@ -249,9 +260,13 @@ Leiterbahn-Tool.
 - **Lagen** wie im Leiterbahn-Tool: H, εr, Kupferdicke, Lötstopplack, Ätzung.
   „Mit Lage verknüpfen …“ übernimmt die Werte aus einer Signallage des
   gemeinsamen Lagenaufbaus und hält sie aktuell, lokale Änderungen bleiben im
-  Profil (Marke ↺ wie im Leiterbahn-Tool). Eine Nachbarlage-Anordnung reicht
-  über zwei Lagen und wird mit eigenen Werten beschrieben; der Wechsel dorthin
-  löst eine Verknüpfung.
+  Profil (Marke ↺ wie im Leiterbahn-Tool). Für die **Nachbarlage** wählt man
+  zwei benachbarte Signallagen, z. B. „L3 → L4“ (Aggressor auf L3, Victim auf
+  L4) oder umgekehrt. Hₛ, εrₛ und „Dazwischen: Kern/Prepreg“ kommen dann vom
+  Dielektrikum zwischen den Lagen, H₁/H₂ von den Ebenen außen. Liegt der
+  Aggressor auf der oberen Lage, wird der Querschnitt gespiegelt gezeichnet
+  (Aggressor unten); elektrisch ändert das nichts. Der Wechsel der Leitungsart
+  passt die Verknüpfung an wie im Leiterbahn-Tool (L3 ↔ L3/L4).
 - **Signal:** gekoppelte Länge ℓ, Anstiegszeit t_r (10–90 %) und der Abschluss:
   **Angepasst** (alle Enden mit ihrer Wellenimpedanz, Paare in Gegen- und
   Gleichtakt), **Serie** (Quelle mit Z, ferne Enden offen, typisch für
@@ -335,7 +350,8 @@ Tools stehen (etwa das automatisch angelegte erste Via), sind als „Standard“
 markiert und zunächst abgewählt.
 
 - **Drucken / PDF:** A4 quer, mit dem Lagenaufbau (Zeichnung und Tabelle, mit
-  den Profilen je Lage), wenn ein Profil ihn nutzt, und den Tabellen der
+  den Profilen je Lage; ein Broadside- oder Nachbarlage-Profil steht bei beiden
+  Lagen), wenn ein Profil ihn nutzt, und den Tabellen der
   Leiterbahnen, Vias und Crosstalk-Profile. Lokal überschriebene Werte sind mit
   * markiert, Abweichungen vom Ziel bzw. Überschreitungen des Grenzwerts farbig.
 - **CSV:** dieselben Tabellen für die Tabellenkalkulation (Semikolon,

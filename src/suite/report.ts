@@ -168,7 +168,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       return `<tr>
         <td class="num">X${i + 1}</td>
         <td><b>${esc(xtalkName(r.profile, m.shared))}</b>${r.linkError ? `<div class="note warn">${esc(r.linkError)}</div>` : ''}</td>
-        <td>${r.profile.link ? esc(r.layer) : '<span class="muted">eigene Werte</span>'}<div class="note">${p.topology === 'broadside' ? 'Dual-Stripline' : TOPO[p.topology]}</div></td>
+        <td>${r.layer !== '–' ? esc(r.layer) : '<span class="muted">eigene Werte</span>'}<div class="note">${p.topology === 'broadside' ? (r.layerIdx2 !== null ? 'Dual-Stripline (Aggressor → Victim)' : 'Dual-Stripline') : TOPO[p.topology]}</div></td>
         <td class="num">${grp(p.diff, p.w, p.s)}</td>
         <td class="num">${grp(vd, wv, sv)}</td>
         <td>${arr}</td>
@@ -212,9 +212,9 @@ function stackTable(s: Stackup, traces: TraceRow[], vias: ViaRow[], xtalks: Xtal
   // traces on the layer, vias of the shared stackup entering or leaving there
   const users = (i: number) =>
     [
-      ...traces.map((t, k) => (t.layerIdx === i ? `T${k + 1}` : '')),
+      ...traces.map((t, k) => (t.layerIdx === i || t.layerIdx2 === i ? `T${k + 1}` : '')),
       ...vias.map((v, k) => (v.profile.mode === 'shared' && (v.params.entry === i || v.params.exit === i) ? `V${k + 1}` : '')),
-      ...xtalks.map((x, k) => (x.layerIdx === i ? `X${k + 1}` : '')),
+      ...xtalks.map((x, k) => (x.layerIdx === i || x.layerIdx2 === i ? `X${k + 1}` : '')),
     ]
       .filter(Boolean)
       .join(', ');
@@ -237,7 +237,8 @@ function stackSVG(s: Stackup, traces: TraceRow[], xtalks: XtalkRow[]): string {
   let y = 8;
   const parts: string[] = [];
   s.cu.forEach((c, i) => {
-    const used = traces.some((t) => t.layerIdx === i) || xtalks.some((x) => x.layerIdx === i);
+    const on = (r: { layerIdx: number | null; layerIdx2: number | null }) => r.layerIdx === i || r.layerIdx2 === i;
+    const used = traces.some(on) || xtalks.some(on);
     if (c.role === 'plane') parts.push(`<rect x="${x0}" y="${y}" width="${w}" height="${cuH}" fill="#c27a3a"/>`);
     else
       for (const [a, b] of [[0.06, 0.2], [0.34, 0.5], [0.62, 0.72], [0.82, 0.95]])

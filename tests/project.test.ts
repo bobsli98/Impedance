@@ -1,11 +1,12 @@
 import { describe, test, expect } from 'vitest';
 import { presetStackup, quickStackup, sanitizeStackup, insertLayerBelow, removeLayer, DEFAULT_QUICK, type Stackup } from '../src/suite/stackup';
 import {
-  sanitizeProject, resolveLink, linkedValues, diffOverrides, applyLink, traceAutoName, viaAutoName, viaStack,
+  sanitizeProject, resolveLink, linkedValues, diffOverrides, applyLink, traceAutoName, viaAutoName, viaStack, fitLink, followLink, linkLabel, linkSource, relink,
   projectFile, parseProjectFile, profilesCSV, deviation, traceKey, type TraceProfile, type ViaProfile, type Project,
 } from '../src/suite/project';
 import { reportModel, refPlanes, traceRow, isUntouched, inReport } from '../src/suite/reportData';
 import { reportHTML } from '../src/suite/report';
+import { dualFromLayers, dualPairs } from '../src/suite/traceLink';
 import { DEFAULT_PARAMS } from '../src/app/defaults';
 import { DEFAULT_VIA } from '../src/via/defaults';
 import type { Params } from '../src/core/types';
@@ -107,6 +108,137 @@ describe('trace ↔ layer link', () => {
   test('reference planes of a layer', () => {
     expect(refPlanes(st8, 2)).toBe('L2 / L4');
     expect(refPlanes(st8, 0)).toBe('L2');
+  });
+});
+
+describe('link to two neighbouring layers (broadside / neighbouring layer)', () => {
+  // 6 layers: L1 S, L2 P, L3 S, L4 S, L5 P, L6 S – L3/L4 between L2 and L5
+  const st6 = presetStackup('6l');
+  const TOPO = { microstrip: 'Microstrip', embedded: 'Embedded', stripline: 'Stripline', broadside: 'Broadside' } as const;
+
+  test('neighbouring signal layers between the same planes make a pair', () => {
+    expect(dualPairs(st6)).toEqual([[2, 3]]);
+    expect(dualPairs(st8)).toEqual([]);
+    expect(dualPairs(presetStackup('10l'))).toEqual([[4, 5]]);
+    expect(dualPairs(presetStackup('4l'))).toEqual([]);
+  });
+
+  test('cross-section of the pair, mirrored when trace 1 lies on the upper layer', () => {
+    const s: Stackup = structuredClone(st6);
+    s.diel[1].h = 0.25; // core L2–L3 thinner than core L4–L5: not symmetric any more
+    s.diel[1].er = 3.9;
+    const low = dualFromLayers(s, 3, 2); // trace 1 on L4 (drawn below, as in the stackup)
+    if ('error' in low) throw new Error(low.error);
+    expect(low.topology).toBe('broadside');
+    expect(low.patch.h1).toBeCloseTo(0.3, 9); // L4 → L5
+    expect(low.patch.h2).toBeCloseTo(0.25, 9); // L3 → L2
+    expect(low.patch.er2).toBeCloseTo(3.9, 9);
+    expect(low.patch.hs).toBeCloseTo(0.55, 9);
+    expect(low.patch.ers).toBeCloseTo(s.diel[2].er, 9);
+    expect(low.patch.coreBetween).toBe(false); // prepreg between L3 and L4
+    expect(low.patch.t).toBeCloseTo(0.018, 9);
+    const up = dualFromLayers(s, 2, 3); // trace 1 on L3: mirrored
+    if ('error' in up) throw new Error(up.error);
+    expect(up.patch.h1).toBeCloseTo(0.25, 9);
+    expect(up.patch.er1).toBeCloseTo(3.9, 9);
+    expect(up.patch.h2).toBeCloseTo(0.3, 9);
+    // what is not a pair
+    expect(dualFromLayers(st6, 0, 1)).toHaveProperty('error');
+    expect(dualFromLayers(st6, 2, 5)).toHaveProperty('error');
+    expect(dualFromLayers(st8, 2, 3)).toHaveProperty('error');
+    // a core between them
+    const c: Stackup = structuredClone(st6);
+    c.diel[2].type = 'core';
+    expect((dualFromLayers(c, 3, 2) as { patch: Params }).patch.coreBetween).toBe(true);
+  });
+
+  test('linked values: two layers for the broadside line type, the first one otherwise', () => {
+    const link = { layer: 3, name: 'L4', pair: { layer: 2, name: 'L3' } };
+    const bs = linkedValues(st6, link, { topology: 'broadside', diff: true });
+    if ('error' in bs) throw new Error(bs.error);
+    expect([bs.idx, bs.idx2]).toEqual([3, 2]);
+    expect(bs.values.hs).toBeCloseTo(0.55, 9);
+    expect(linkSource(st6, bs, 'h1')).toBe('L4');
+    expect(linkSource(st6, bs, 'h2')).toBe('L3');
+    expect(linkSource(st6, bs, 'hs')).toBe('L3/L4');
+    const one = linkedValues(st6, link, { topology: 'stripline', diff: false });
+    if ('error' in one) throw new Error(one.error);
+    expect(one.idx2).toBeUndefined();
+    expect(one.topology).toBe('stripline');
+    // the second layer is gone
+    const s: Stackup = structuredClone(st6);
+    s.cu[2].role = 'plane';
+    const gone = linkedValues(s, link, { topology: 'broadside', diff: true });
+    expect('error' in gone && gone.error).toMatch(/L3/);
+    expect(linkLabel(st6, link)).toBe('L3/L4'); // in stackup order
+    expect(linkLabel(null, link)).toBe('L3/L4');
+  });
+
+  test('another line type takes the layers it needs', () => {
+    const l3 = { id: st6.cu[2].id, layer: 2, name: 'L3' };
+    const paired = fitLink(st6, l3, 'broadside');
+    expect(paired).toMatchObject({ layer: 2, pair: { layer: 3, name: 'L4' } });
+    expect(fitLink(st6, paired as typeof l3, 'stripline')).toEqual(l3);
+    expect(fitLink(st6, l3, 'stripline')).toBe(l3);
+    expect(fitLink(st8, { layer: 2, name: 'L3' }, 'broadside')).toHaveProperty('error');
+  });
+
+  test('switching the line type re-links, overrides follow, a misfit releases the link', () => {
+    const l3 = { id: st6.cu[2].id, layer: 2, name: 'L3' };
+    const strip = applyLink({ ...DEFAULT_PARAMS }, l3, [], st6).params;
+    expect(strip.topology).toBe('stripline');
+    const f = followLink(st6, l3, ['h1'], 'stripline', { ...strip, topology: 'broadside', diff: true }, TOPO);
+    expect(f.link?.pair?.name).toBe('L4');
+    expect(f.overrides).toEqual([]);
+    expect(f.params.hs).toBeCloseTo(0.55, 9);
+    expect(f.notice).toMatch(/L3\/L4/);
+    // an edit on the pair becomes an override
+    const g = followLink(st6, f.link, [], 'broadside', { ...f.params, hs: 0.5 }, TOPO);
+    expect(g.link).toBe(f.link);
+    expect(g.overrides).toEqual(['hs']);
+    expect(g.notice).toBeUndefined();
+    // back to stripline: one layer again
+    const h = followLink(st6, f.link, [], 'broadside', { ...f.params, topology: 'stripline' }, TOPO);
+    expect(h.link).toEqual(l3);
+    expect(h.params.h1 + h.params.h2).toBeGreaterThan(0.8); // L3 between L2 and L5: across L4
+    // microstrip does not fit L3: released
+    const m = followLink(st6, f.link, [], 'broadside', { ...f.params, topology: 'microstrip' }, TOPO);
+    expect(m.link).toBeNull();
+    expect(m.notice).toBe('Verknüpfung mit L3/L4 gelöst: L3 ergibt eine Stripline');
+    // no neighbouring layer: released with the reason
+    const n = followLink(st8, { layer: 2, name: 'L3' }, [], 'stripline', { ...DEFAULT_PARAMS, topology: 'broadside' }, TOPO);
+    expect(n.link).toBeNull();
+    expect(n.notice).toMatch(/keine benachbarte Signallage/);
+  });
+
+  test('both layers are found again after the stackup changed', () => {
+    const s: Stackup = structuredClone(st6);
+    const link = { id: s.cu[3].id, layer: 3, name: 'L4', pair: { id: s.cu[2].id, layer: 2, name: 'L3' } };
+    insertLayerBelow(s, 0); // everything below L1 moves down by one
+    const r = applyLink({ ...DEFAULT_PARAMS, topology: 'broadside', diff: true }, link, [], s);
+    // L1 and the new layer are not planes: L3/L4 (now 4th/5th) still sit between L2 (now 3rd) and L5
+    expect([r.idx, r.idx2]).toEqual([4, 3]);
+    const moved = relink(s, link, r);
+    expect(moved).toMatchObject({ layer: 4, pair: { layer: 3 } });
+    expect(moved.name).toBe(s.cu[4].name);
+  });
+
+  test('stored with both layers; report and stackup mark both', () => {
+    const t = trace({ link: { layer: 3, name: 'L4', pair: { layer: 2, name: 'L3' } }, params: { ...DEFAULT_PARAMS, topology: 'broadside', diff: true } });
+    const proj = sanitizeProject({ traces: [t, { ...t, id: 't2', link: { layer: 1, name: 'L2', pair: { layer: 'x' } } }] });
+    expect(proj.traces[0].link?.pair).toEqual({ layer: 2, name: 'L3' });
+    expect(proj.traces[1].link?.pair).toBeUndefined();
+    const row = traceRow(proj.traces[0], st6);
+    expect(row.layer).toBe('L3/L4');
+    expect([row.layerIdx, row.layerIdx2]).toEqual([3, 2]);
+    expect(row.refs).toBe('L2 / L5');
+    expect(row.params.topology).toBe('broadside');
+    expect(traceAutoName(proj.traces[0], st6)).toMatch(/^L3\/L4/);
+    const m = reportModel({ name: '', traces: [{ ...proj.traces[0], name: 'DDR', report: true }], vias: [], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '' }, st6);
+    const html = reportHTML(m, { unit: 'mm', date: new Date(2026, 0, 1), pending: false });
+    const marks = html.match(/<td><b>L[34]<\/b><\/td>.*?<\/tr>/g) ?? [];
+    expect(marks).toHaveLength(2);
+    for (const r of marks) expect(r).toContain('T1');
   });
 });
 

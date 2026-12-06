@@ -74,3 +74,47 @@ export function traceFromLayer(s: Stackup, layer: number, cur: Pick<Params, 'top
     },
   };
 }
+
+/**
+ * Cross-section of two neighbouring signal layers between the same two planes
+ * (dual stripline, the trace tool's broadside topology): trace 1 on layer
+ * `a`, trace 2 on layer `b`. The cross-section always draws trace 1 below;
+ * when `a` lies above `b` in the stackup it is mirrored, which changes
+ * nothing electrically.
+ */
+export function dualFromLayers(s: Stackup, a: number, b: number): LayerMappingResult {
+  const n = s.cu.length;
+  if (a < 0 || b < 0 || a >= n || b >= n) return { error: 'Lage nicht vorhanden' };
+  if (Math.abs(a - b) !== 1) return { error: `${s.cu[a].name} und ${s.cu[b].name} sind keine benachbarten Lagen` };
+  if (s.cu[a].role !== 'signal' || s.cu[b].role !== 'signal') return { error: 'beide Lagen müssen Signallagen sein' };
+  const up = Math.min(a, b), low = Math.max(a, b);
+  const envUp = traceEnvironment(s, up), envLow = traceEnvironment(s, low);
+  if (envUp.hAbove === null) return { error: `keine Ebene über ${s.cu[up].name}` };
+  if (envLow.hBelow === null) return { error: `keine Ebene unter ${s.cu[low].name}` };
+  const top = { h: envUp.hAbove, er: envUp.erAbove };
+  const bottom = { h: envLow.hBelow, er: envLow.erBelow };
+  // trace 1 is drawn below: its own plane is the one on its side of the pair
+  const [own, other] = a === low ? [bottom, top] : [top, bottom];
+  const between = s.diel[up];
+  return {
+    topology: 'broadside',
+    patch: {
+      topology: 'broadside',
+      t: s.cu[a].t,
+      h1: own.h,
+      er1: own.er,
+      hs: between.h,
+      ers: between.er,
+      h2: other.h,
+      er2: other.er,
+      coreBetween: between.type === 'core',
+    },
+  };
+}
+
+/** neighbouring signal layer pairs between two planes [upper, lower] (each pair once) */
+export function dualPairs(s: Stackup): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < s.cu.length; i++) if (!('error' in dualFromLayers(s, i, i + 1))) out.push([i, i + 1]);
+  return out;
+}

@@ -7,7 +7,7 @@ import { compute } from '../src/core/compute';
 import type { XParams } from '../src/xtalk/types';
 import { presetStackup } from '../src/suite/stackup';
 import { sanitizeProject, profilesCSV, xtalkKey, xtalkAutoName, type XtalkProfile, type Project } from '../src/suite/project';
-import { reportModel, xtalkEffective, isUntouched, inReport } from '../src/suite/reportData';
+import { reportModel, xtalkEffective, xtalkRow, isUntouched, inReport } from '../src/suite/reportData';
 import { reportHTML } from '../src/suite/report';
 import { xtalkSummary } from '../src/suite/summaries';
 
@@ -260,6 +260,33 @@ describe('crosstalk profiles in the project', () => {
     expect(inReport('xtalks', xp())).toBe(false);
     expect(inReport('xtalks', xp({ name: 'Bus' }))).toBe(true);
   });
+
+  test('the neighbouring layer links two layers: aggressor on one, victim on the other', () => {
+    const st6 = presetStackup('6l'); // L3/L4 between the planes L2 and L5
+    st6.diel[1].h = 0.25; // L2–L3 thinner than L4–L5
+    const link = { layer: 2, name: 'L3', pair: { layer: 3, name: 'L4' } };
+    const x = xp({ params: { ...DEFAULT_X, topology: 'broadside', diff: true }, link, overrides: ['hs'] });
+    const eff = xtalkEffective({ ...x, params: { ...x.params, hs: 0.4 } }, st6);
+    expect([eff.idx, eff.idx2]).toEqual([2, 3]);
+    expect(eff.params.topology).toBe('broadside');
+    expect(eff.params.diff).toBe(true); // the line groups stay as they were
+    expect(eff.params.h1).toBeCloseTo(0.25, 9); // aggressor on L3: its plane is L2 (drawn mirrored)
+    expect(eff.params.h2).toBeCloseTo(0.3, 9);
+    expect(eff.params.hs).toBe(0.4); // overridden
+    expect(eff.params.coreBetween).toBe(false);
+    const row = xtalkRow(x, st6);
+    expect(row.layer).toBe('L3 → L4'); // aggressor → victim
+    expect(row.layerIdx2).toBe(3);
+    expect(xtalkAutoName(x, st6)).toMatch(/^L3\/L4 · /);
+    // the other way round only swaps the sides
+    const back = xtalkEffective({ ...x, link: { layer: 3, name: 'L4', pair: { layer: 2, name: 'L3' } }, overrides: [] }, st6);
+    expect(back.params.h1).toBeCloseTo(0.3, 9);
+    expect(back.params.h2).toBeCloseTo(0.25, 9);
+    // and the cross-section is solvable
+    const r = solveX(eff.params, [1, 2]);
+    expect(r.layout.stacked).toBe(true);
+    expect(r.n).toBe(4);
+  }, 30000);
 
   test('report and CSV show crosstalk with its limit check', () => {
     const p = sanitizeX(DEFAULT_X);

@@ -3,7 +3,7 @@ import type { LengthUnit } from './units';
 import { DEFAULT_PARAMS } from './defaults';
 import { sanitize } from './paramDefs';
 import { loadStackup, type Stackup } from '../suite/stackup';
-import { applyLink, diffOverrides, linkedValues, type LinkKey, type LinkedValues, type TraceLink } from '../suite/project';
+import { applyLink, followLink, linkedValues, makeLink, relink, type LinkKey, type LinkedValues, type TraceLink } from '../suite/project';
 
 /** the editable state of one profile (undoable as a whole) */
 export interface TraceState {
@@ -73,6 +73,8 @@ export const PRECISION_LEVELS: Record<Precision, [number, number]> = {
 type Listener = (what: { params: boolean; ui: boolean }) => void;
 
 const UI_PERSIST: (keyof UIState)[] = ['level', 'unit', 'view', 'showLines', 'showContours', 'showMesh', 'showDims', 'logScale', 'colormap', 'precision', 'targetOn', 'target', 'targetDiff', 'animate', 'lineDensity', 'autoPrecise', 'lens'];
+
+const TOPO_NAME = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Broadside-Stripline' } as const;
 
 export class Store {
   params: Params;
@@ -165,22 +167,15 @@ export class Store {
     const before = this.snap();
     const next = { ...this.params, ...patch };
     sanitize(next);
-    let link = this.link, overrides = this.overrides;
-    if (link) {
-      const lv = linkedValues(this.stack, link, next);
-      if (!('error' in lv)) {
-        if (next.topology !== lv.topology) {
-          // another line type does not fit the layer any more
-          this.onNotice(`Verknüpfung mit ${this.stack.cu[lv.idx].name} gelöst: die Lage ergibt eine ${{ microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Broadside-Stripline' }[lv.topology]}`);
-          link = null;
-          overrides = [];
-        } else overrides = diffOverrides(next, lv.values);
-      }
-    }
+    // another line type takes the layers it needs or releases the link
+    const f = followLink(this.stack, this.link, this.overrides, this.params.topology, next, TOPO_NAME);
+    const link = f.link;
+    sanitize(f.params);
     const prev = { p: this.params, l: this.link, o: this.overrides };
-    this.params = next;
+    this.params = f.params;
     this.link = link;
-    this.overrides = overrides;
+    this.overrides = f.overrides;
+    if (f.notice) this.onNotice(f.notice);
     if (this.snap() === before) {
       ({ p: this.params, l: this.link, o: this.overrides } = prev);
       return;
@@ -196,12 +191,14 @@ export class Store {
     return linkedValues(this.stack, this.link, this.params);
   }
 
-  linkTo(layer: number): void {
+  /** link to one layer, or to two neighbouring layers (broadside: trace 1 on `layer`, trace 2 on `pair`) */
+  linkTo(layer: number, pair?: number): void {
     const s = this.stack;
-    if (!s.cu[layer]) return;
+    if (!s.cu[layer] || (pair !== undefined && !s.cu[pair])) return;
     const before = this.snap();
-    const link: TraceLink = { id: s.cu[layer].id, layer, name: s.cu[layer].name };
-    const r = applyLink({ ...this.params, diff: this.params.topology === 'broadside' ? true : this.params.diff }, link, [], s);
+    const link = makeLink(s, layer, pair);
+    const topology = pair !== undefined ? 'broadside' : this.params.topology;
+    const r = applyLink({ ...this.params, topology, diff: topology === 'broadside' ? true : this.params.diff }, link, [], s);
     if (r.error) {
       this.onNotice(r.error);
       return;
@@ -251,7 +248,7 @@ export class Store {
       sanitize(r.params);
       this.params = r.params;
       // the layer moved or was renamed: show where it is now
-      if (r.idx !== null) this.link = { id: s.cu[r.idx].id, layer: r.idx, name: s.cu[r.idx].name };
+      this.link = relink(s, this.link, r);
     }
     this.emit(this.snap() !== before, true);
   }
@@ -277,7 +274,7 @@ export class Store {
         sanitize(r.params);
         this.params = r.params;
       }
-      if (r.idx !== null) this.link = { id: this.stack.cu[r.idx].id, layer: r.idx, name: this.stack.cu[r.idx].name };
+      this.link = relink(this.stack, this.link, r);
     }
     this.lastHistoryPush = 0;
     this.emit(true, false);

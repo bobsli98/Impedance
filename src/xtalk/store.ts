@@ -4,9 +4,9 @@
 
 import type { LengthUnit } from '../app/units';
 import { loadStackup, type Stackup } from '../suite/stackup';
-import { applyLink, diffOverrides, linkedValues, type LinkKey, type LinkedValues, type TraceLink, type XMetricKey } from '../suite/project';
+import { applyLink, followLink, linkedValues, makeLink, relink, type LinkKey, type LinkedValues, type TraceLink, type XMetricKey } from '../suite/project';
 import type { Params } from '../core/types';
-import { DEFAULT_X, sanitizeX, xtalkLinkable } from './geometry';
+import { DEFAULT_X, sanitizeX } from './geometry';
 import type { XParams } from './types';
 
 export interface XState {
@@ -89,7 +89,7 @@ export function sanitizeXUI(raw: Partial<XUI>): XUI {
 
 type Listener = (what: { params: boolean; ui: boolean }) => void;
 
-const TOPO_NAME: Record<string, string> = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Nachbarlage' };
+const TOPO_NAME = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Nachbarlage' } as const;
 
 export class XStore {
   params: XParams;
@@ -143,7 +143,7 @@ export class XStore {
   }
 
   /** the link's values with the overrides kept */
-  private linked(p: XParams, link: TraceLink, overrides: LinkKey[]): { params: XParams; idx: number | null; error?: string } {
+  private linked(p: XParams, link: TraceLink, overrides: LinkKey[]): { params: XParams; idx: number | null; idx2?: number; error?: string } {
     const r = applyLink(p as Params, link, overrides, this.stack);
     return { ...r, params: sanitizeX(r.params) };
   }
@@ -174,25 +174,14 @@ export class XStore {
   setParams(patch: Partial<XParams>, opts: { history?: boolean } = {}): void {
     const before = this.snap();
     const next = sanitizeX({ ...this.params, ...patch });
-    let link = this.link, overrides = this.overrides;
-    if (link && !xtalkLinkable(next)) {
-      this.onNotice(`Verknüpfung mit ${link.name || 'der Lage'} gelöst: eine Nachbarlage wird mit eigenen Werten beschrieben`);
-      link = null;
-      overrides = [];
-    } else if (link) {
-      const lv = linkedValues(this.stack, link, next);
-      if (!('error' in lv)) {
-        if (next.topology !== lv.topology) {
-          this.onNotice(`Verknüpfung mit ${this.stack.cu[lv.idx].name} gelöst: die Lage ergibt eine ${TOPO_NAME[lv.topology]}`);
-          link = null;
-          overrides = [];
-        } else overrides = diffOverrides(next, lv.values);
-      }
-    }
+    // the neighbouring layer takes two layers; another line type one, or the link is released
+    const f = followLink(this.stack, this.link, this.overrides, this.params.topology, next, TOPO_NAME);
+    const link = f.link;
     const prev = { p: this.params, l: this.link, o: this.overrides };
-    this.params = next;
+    this.params = sanitizeX(f.params);
     this.link = link;
-    this.overrides = overrides;
+    this.overrides = f.overrides;
+    if (f.notice) this.onNotice(f.notice);
     if (this.snap() === before) {
       ({ p: this.params, l: this.link, o: this.overrides } = prev);
       return;
@@ -206,12 +195,15 @@ export class XStore {
     return linkedValues(this.stack, this.link, this.params);
   }
 
-  linkTo(layer: number): void {
+  /** link to one layer, or (neighbouring layer) the aggressor to `layer` and the victim to `pair` */
+  linkTo(layer: number, pair?: number): void {
     const s = this.stack;
-    if (!s.cu[layer] || !xtalkLinkable(this.params)) return;
+    if (!s.cu[layer] || (pair !== undefined && !s.cu[pair])) return;
     const before = this.snap();
-    const link: TraceLink = { id: s.cu[layer].id, layer, name: s.cu[layer].name };
-    const r = this.linked(this.params, link, []);
+    const link = makeLink(s, layer, pair);
+    // one layer for the neighbouring-layer arrangement: the line type the layer gives
+    const topology = pair !== undefined ? 'broadside' : this.params.topology === 'broadside' ? 'stripline' : this.params.topology;
+    const r = this.linked({ ...this.params, topology }, link, []);
     if (r.error) {
       this.onNotice(r.error);
       return;
@@ -256,7 +248,7 @@ export class XStore {
     const r = this.linked(this.params, this.link, this.overrides);
     if (!r.error) {
       this.params = r.params;
-      if (r.idx !== null) this.link = { id: s.cu[r.idx].id, layer: r.idx, name: s.cu[r.idx].name };
+      this.link = relink(s, this.link, r);
     }
     this.emit(this.snap() !== before, true);
   }
@@ -280,12 +272,13 @@ export class XStore {
     this.future = h.future;
     this.histKey = key;
     this.params = sanitizeX({ ...DEFAULT_X, ...st.params });
-    this.link = xtalkLinkable(this.params) ? st.link : null;
+    // the neighbouring layer needs two layers (older profiles linked one)
+    this.link = st.link && (this.params.topology !== 'broadside' || st.link.pair) ? st.link : null;
     this.overrides = this.link ? st.overrides : [];
     if (this.link) {
       const r = this.linked(this.params, this.link, this.overrides);
       if (!r.error) this.params = r.params;
-      if (r.idx !== null) this.link = { id: this.stack.cu[r.idx].id, layer: r.idx, name: this.stack.cu[r.idx].name };
+      this.link = relink(this.stack, this.link, r);
     }
     this.lastPush = 0;
     this.emit(true, false);

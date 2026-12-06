@@ -14,7 +14,7 @@ import type { ComputeResult } from './core/compute';
 import { suiteNav } from './suite/nav';
 import { ProfileBook } from './suite/profiles';
 import { ProfileTabs, devStatus } from './suite/profileTabs';
-import { newId, traceName, traceKey, deviation, traceIsDiff, PROJECT_KEY, LINK_LABEL, type TraceProfile } from './suite/project';
+import { newId, traceName, traceKey, deviation, traceIsDiff, PROJECT_KEY, LINK_LABEL, linkLabel, type TraceProfile } from './suite/project';
 import { traceSummary } from './suite/summaries';
 import { openProjectDialog } from './suite/exportDialog';
 import { traceEffective } from './suite/reportData';
@@ -300,7 +300,7 @@ const tabs = new ProfileTabs(
           label: name,
           sub: z !== undefined ? `${fmt(z, 4)} Ω${dev !== null ? ` · ${dev >= 0 ? '+' : ''}${fmt(dev, 2)} %` : ''}` : '–',
           status: devStatus(dev),
-          title: `${name}${p.link ? ` – verknüpft mit ${p.link.name}${p.overrides.length ? ', lokal überschrieben' : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
+          title: `${name}${p.link ? ` – verknüpft mit ${linkLabel(store.stack, p.link)}${p.overrides.length ? ', lokal überschrieben' : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
             dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''
           }${z === undefined ? ' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)' : ''}\nDoppelklick: umbenennen`,
         };
@@ -479,7 +479,8 @@ function summaryText(): string {
   const a = book.active;
   if (a) {
     const li = store.linkInfo();
-    const layer = li && !('error' in li) ? `, Lage ${store.stack.cu[li.idx].name} aus dem Lagenaufbau${store.overrides.length ? ` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
+    const where = li && !('error' in li) ? (li.idx2 !== undefined ? `, Lagen ${store.stack.cu[li.idx].name}/${store.stack.cu[li.idx2].name}` : `, Lage ${store.stack.cu[li.idx].name}`) : '';
+    const layer = where ? `${where} aus dem Lagenaufbau${store.overrides.length ? ` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
     lines.push(`Profil ${traceName(a, store.stack)}${layer}`);
   }
   if (r) {

@@ -80,12 +80,6 @@ export function sanitizeX(raw: unknown): XParams {
   return p as unknown as XParams;
 }
 
-/**
- * Whether the cross-section can follow one signal layer of the stackup: not
- * with the victim on the neighbouring layer, whose values span two layers.
- */
-export const xtalkLinkable = (p: Pick<XParams, 'topology'>): boolean => p.topology !== 'broadside';
-
 /** the victim's own values (it may be built like the aggressor) */
 export function victimOf(p: XParams): { diff: boolean; w: number; s: number } {
   return p.vicSame ? { diff: p.diff, w: p.w, s: p.s } : { diff: p.vicDiff, w: p.wv, s: p.sv };

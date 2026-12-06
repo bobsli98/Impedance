@@ -195,7 +195,7 @@ a.suite-link:hover {
 }
 .lp-row {
   display: grid;
-  grid-template-columns: 56px 150px 1fr;
+  grid-template-columns: 76px 150px 1fr;
   align-items: center;
   gap: 10px;
   text-align: left;
@@ -222,9 +222,11 @@ a.suite-link:hover {
   color: var(--copper);
 }
 .lp-dims {
+  min-width: 0;
   font-family: var(--font-num);
   font-size: 11.5px;
-  white-space: pre;
+  /* line breaks of its own; long lines wrap between the values */
+  white-space: pre-wrap;
 }
 .stack-link {
   width: 100%;
@@ -381,6 +383,18 @@ a.suite-link:hover {
 .lp-row.on {
   border-color: var(--accent);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+.lp-sec {
+  margin: 6px 2px 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text2, var(--text));
+}
+.lp-sec:first-child {
+  margin-top: 0;
+}
+.lp-sec .muted {
+  font-weight: 400;
 }
 
 /* ------------------------------------------------------------ trace ↔ layer link */

@@ -6,7 +6,7 @@ import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM, type LengthUnit } fro
 import { isDiff, trapWidths, etchDelta } from '../core/structure';
 import { el, segmented, toggle } from './dom';
 import { openLayerPicker } from './layerPicker';
-import { LINK_KEYS, LINK_LABEL, type LinkKey } from '../suite/project';
+import { LINK_KEYS, LINK_LABEL, linkLabel, linkSource, type LinkKey } from '../suite/project';
 
 const TOPO_ICONS: Record<Topology, string> = {
   microstrip: `<svg viewBox="0 0 64 40"><rect x="4" y="32" width="56" height="4" class="cu"/><rect x="4" y="16" width="56" height="16" class="die"/><path d="M24 16l2-4h12l2 4z" class="cu"/></svg>`,
@@ -277,7 +277,7 @@ export class ControlsPanel {
           id: 'diel',
           summary: () => {
             const li = s.linkInfo();
-            const from = li && !('error' in li) ? `${s.stack.cu[li.idx].name}${s.overrides.length ? '*' : ''} · ` : '';
+            const from = li && !('error' in li) && s.link ? `${linkLabel(s.stack, s.link)}${s.overrides.length ? '*' : ''} · ` : '';
             return from + this.summary(['h1', 'hs', 'h2', 'er1', 'ers', 'er2']);
           },
         },
@@ -511,7 +511,7 @@ export class ControlsPanel {
       row.root.classList.remove('linked', 'overridden');
       return;
     }
-    const layer = s.stack.cu[info.idx].name;
+    const layer = linkSource(s.stack, info, key as LinkKey);
     const over = s.overrides.includes(key as LinkKey);
     const v = (info.values as Record<string, number>)[key];
     const shown = row.def.kind === 'len' ? `${fmtLen(v, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(v, 4);
@@ -526,7 +526,7 @@ export class ControlsPanel {
   private linkBar(): HTMLElement {
     const s = this.store;
     const chain = '<svg viewBox="0 0 16 16" class="ic"><path d="M6.5 9.5l3-3M5 8.2 3.6 9.6a2.3 2.3 0 0 0 3.2 3.2L8.2 11.4M11 7.8l1.4-1.4a2.3 2.3 0 0 0-3.2-3.2L7.8 4.6"/></svg>';
-    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: 'H, εr, T und Leitungsart aus einer Signallage des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten', onclick: () => openLayerPicker(s) });
+    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: 'H, εr, T und Leitungsart aus einer Signallage (Broadside: aus zwei benachbarten) des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten', onclick: () => openLayerPicker(s) });
     const change = el('button', { type: 'button', class: 'link-btn', title: 'Andere Lage wählen oder Lagenaufbau bearbeiten', onclick: () => openLayerPicker(s) }, ['Ändern']);
     const release = el('button', { type: 'button', class: 'link-btn', title: 'Verknüpfung lösen: die Werte bleiben, folgen aber dem Lagenaufbau nicht mehr', onclick: () => s.unlink() }, ['Lösen']);
     const head = el('div', { class: 'link-head' }, [pick, change, release]);
@@ -541,23 +541,27 @@ export class ControlsPanel {
         pick.append(el('span', {}, parts));
       };
       if (!s.link || !info) {
-        label('Mit Lage verknüpfen …');
+        label(s.params.topology === 'broadside' ? 'Mit Lagen verknüpfen …' : 'Mit Lage verknüpfen …');
         note.replaceChildren();
         return;
       }
       if ('error' in info) {
-        label(`${s.link.name || 'Lage'} nicht gefunden`);
+        label(`${linkLabel(s.stack, s.link)} nicht verwendbar`);
         note.className = 'link-note warn';
         note.textContent = info.error + '. Die Werte bleiben, bis eine andere Lage gewählt oder die Verknüpfung gelöst wird.';
         return;
       }
-      label('Verknüpft mit ', el('b', {}, [s.stack.cu[info.idx].name]));
+      label('Verknüpft mit ', el('b', {}, [linkLabel(s.stack, s.link)]));
       note.className = 'link-note';
       const over = s.overrides;
       if (over.length) {
         const reset = el('button', { type: 'button', class: 'link-btn', onclick: () => s.resetOverrides() }, ['zurücksetzen']);
         note.replaceChildren(`Lokal überschrieben: ${over.map((k) => LINK_LABEL[k]).join(', ')} · `, reset);
-      } else note.textContent = 'Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.';
+      } else
+        note.textContent =
+          info.idx2 !== undefined
+            ? `Leiterbahn 1 auf ${s.stack.cu[info.idx].name}, Leiterbahn 2 auf ${s.stack.cu[info.idx2].name}. Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.`
+            : 'Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.';
     });
     return bar;
   }

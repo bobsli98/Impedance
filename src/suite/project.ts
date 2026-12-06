@@ -12,20 +12,42 @@ import type { ViaParams } from '../via/types';
 import type { XParams } from '../xtalk/types';
 import type { StackMode } from '../via/store';
 import { sanitizeQuick, sanitizeStackup, layerZ, type QuickStack, type Stackup } from './stackup';
-import { traceFromLayer } from './traceLink';
+import { traceFromLayer, dualFromLayers, dualPairs } from './traceLink';
 import { etchDelta, effH2 } from '../core/structure';
 
 // ---------------------------------------------------------------- types
-export const LINK_KEYS = ['topology', 't', 'h1', 'er1', 'h2', 'er2', 'symmetric', 'traceOn'] as const;
+export const LINK_KEYS = ['topology', 't', 'h1', 'er1', 'h2', 'er2', 'symmetric', 'traceOn', 'hs', 'ers', 'coreBetween'] as const;
 export type LinkKey = (typeof LINK_KEYS)[number];
-export const LINK_LABEL: Record<LinkKey, string> = { topology: 'Leitungsart', t: 'T', h1: 'H₁', er1: 'εr₁', h2: 'H₂', er2: 'εr₂', symmetric: 'Symmetrie', traceOn: 'Ätzseite' };
+export const LINK_LABEL: Record<LinkKey, string> = {
+  topology: 'Leitungsart',
+  t: 'T',
+  h1: 'H₁',
+  er1: 'εr₁',
+  h2: 'H₂',
+  er2: 'εr₂',
+  symmetric: 'Symmetrie',
+  traceOn: 'Ätzseite',
+  hs: 'Hₛ',
+  ers: 'εrₛ',
+  coreBetween: 'Kern/Prepreg',
+};
 
-export interface TraceLink {
+/** a copper layer of the shared stackup */
+export interface LayerRef {
   /** id of the copper layer (older links: none) */
   id?: string;
   /** index and name when linked or last resolved (shown; used by links without id) */
   layer: number;
   name: string;
+}
+
+export interface TraceLink extends LayerRef {
+  /**
+   * The second layer of a cross-section that spans two neighbouring layers
+   * (broadside pair, crosstalk to the neighbouring layer): the second trace
+   * or the victim lies there.
+   */
+  pair?: LayerRef;
 }
 
 export interface TraceSummary {
@@ -174,14 +196,20 @@ export function sanitizeProject(raw: unknown): Project {
     ids.add(s);
     return s;
   };
-  const linkOf = (l: unknown): TraceLink | null =>
-    isObj(l) && typeof l.layer === 'number'
+  const refOf = (l: unknown): LayerRef | null =>
+    isObj(l) && typeof l.layer === 'number' && isFinite(l.layer)
       ? {
           ...(typeof l.id === 'string' && l.id.length <= 24 ? { id: l.id } : {}),
           layer: Math.round(l.layer),
           name: String(l.name ?? '').slice(0, 24),
         }
       : null;
+  const linkOf = (l: unknown): TraceLink | null => {
+    const r = refOf(l);
+    if (!r) return null;
+    const pair = isObj(l) ? refOf(l.pair) : null;
+    return pair ? { ...r, pair } : r;
+  };
   const overridesOf = (link: TraceLink | null, o: unknown): LinkKey[] =>
     link && Array.isArray(o) ? (o.filter((k) => (LINK_KEYS as readonly unknown[]).includes(k)) as LinkKey[]) : [];
   for (const t of Array.isArray(r.traces) ? r.traces : []) {
@@ -270,7 +298,7 @@ export function updateProject(fn: (p: Project) => void): Project {
  * Index of the linked signal layer in `s`, or null when it is gone or no
  * signal layer any more. Found by its id; links without one by index and name.
  */
-export function resolveLink(s: Stackup, link: TraceLink): number | null {
+export function resolveLink(s: Stackup, link: LayerRef): number | null {
   const ok = (i: number) => i >= 0 && i < s.cu.length && s.cu[i].role === 'signal';
   if (link.id) {
     const i = s.cu.findIndex((c) => c.id === link.id);
@@ -284,14 +312,32 @@ export function resolveLink(s: Stackup, link: TraceLink): number | null {
 
 export interface LinkedValues {
   idx: number;
+  /** the second layer of a two-layer link */
+  idx2?: number;
   topology: Topology;
   values: Partial<Pick<Params, LinkKey>>;
 }
 
-/** The values a linked trace takes from the stackup, or why it cannot. */
+const missing = (l: LayerRef) => `Lage ${l.name || 'L' + (l.layer + 1)} gibt es im Lagenaufbau nicht mehr als Signallage`;
+
+/**
+ * The values a linked trace takes from the stackup, or why it cannot. A link
+ * with a second layer describes the broadside (neighbouring-layer)
+ * arrangement of the two layers; for any other line type only its first layer
+ * counts.
+ */
 export function linkedValues(s: Stackup, link: TraceLink, cur: Pick<Params, 'topology' | 'diff'>): LinkedValues | { error: string } {
   const idx = resolveLink(s, link);
-  if (idx === null) return { error: `Lage ${link.name || 'L' + (link.layer + 1)} gibt es im Lagenaufbau nicht mehr als Signallage` };
+  if (idx === null) return { error: missing(link) };
+  if (cur.topology === 'broadside' && link.pair) {
+    const idx2 = resolveLink(s, link.pair);
+    if (idx2 === null) return { error: missing(link.pair) };
+    const m = dualFromLayers(s, idx, idx2);
+    if ('error' in m) return { error: `${s.cu[idx].name}/${s.cu[idx2].name}: ${m.error}` };
+    const values: Partial<Pick<Params, LinkKey>> = {};
+    for (const k of LINK_KEYS) if (m.patch[k] !== undefined) (values as Record<string, unknown>)[k] = m.patch[k];
+    return { idx, idx2, topology: m.topology, values };
+  }
   const m = traceFromLayer(s, idx, cur);
   if ('error' in m) return { error: `${s.cu[idx].name}: ${m.error}` };
   const values: Partial<Pick<Params, LinkKey>> = {};
@@ -308,12 +354,112 @@ export function diffOverrides(p: Params, values: Partial<Pick<Params, LinkKey>>)
 }
 
 /** Parameters of a linked trace: the stackup's values except the overridden ones. */
-export function applyLink(p: Params, link: TraceLink, overrides: LinkKey[], s: Stackup): { params: Params; idx: number | null; error?: string } {
+export function applyLink(p: Params, link: TraceLink, overrides: LinkKey[], s: Stackup): { params: Params; idx: number | null; idx2?: number; error?: string } {
   const lv = linkedValues(s, link, p);
   if ('error' in lv) return { params: p, idx: null, error: lv.error };
   const out = { ...p };
   for (const k of LINK_KEYS) if (lv.values[k] !== undefined && !overrides.includes(k)) (out as Record<string, unknown>)[k] = lv.values[k];
-  return { params: out, idx: lv.idx };
+  return { params: out, idx: lv.idx, idx2: lv.idx2 };
+}
+
+const layerRef = (s: Stackup, i: number): LayerRef => ({ id: s.cu[i].id, layer: i, name: s.cu[i].name });
+
+/** a link to layer `idx` (and `idx2` as its second layer) */
+export function makeLink(s: Stackup, idx: number, idx2?: number | null): TraceLink {
+  return { ...layerRef(s, idx), ...(idx2 !== undefined && idx2 !== null ? { pair: layerRef(s, idx2) } : {}) };
+}
+
+/** the link with its layers where and as they are now (after the stackup changed) */
+export function relink(s: Stackup, link: TraceLink, r: { idx: number | null; idx2?: number }): TraceLink {
+  if (r.idx === null) return link;
+  const out = makeLink(s, r.idx, r.idx2);
+  if (link.pair && !out.pair) out.pair = link.pair;
+  return out;
+}
+
+/** the layer a linked value comes from, as marked next to it ("L3", or "L3/L4" for what lies between) */
+export function linkSource(s: Stackup, lv: LinkedValues, key: LinkKey): string {
+  if (lv.idx2 === undefined) return s.cu[lv.idx].name;
+  if (key === 'h2' || key === 'er2') return s.cu[lv.idx2].name;
+  if (key === 'hs' || key === 'ers' || key === 'coreBetween') return `${s.cu[Math.min(lv.idx, lv.idx2)].name}/${s.cu[Math.max(lv.idx, lv.idx2)].name}`;
+  return s.cu[lv.idx].name;
+}
+
+/** "L3" or, for two layers, "L3/L4" in stackup order (as linked when a layer is gone) */
+export function linkLabel(s: Stackup | null, link: TraceLink): string {
+  const at = (l: LayerRef) => {
+    const i = s ? resolveLink(s, l) : null;
+    return i !== null && s ? { i, name: s.cu[i].name } : { i: l.layer, name: l.name || `L${l.layer + 1}` };
+  };
+  if (!link.pair) return at(link).name;
+  const [a, b] = [at(link), at(link.pair)];
+  return a.i <= b.i ? `${a.name}/${b.name}` : `${b.name}/${a.name}`;
+}
+
+/**
+ * The link for a new line type: the broadside arrangement needs two
+ * neighbouring layers (a one-layer link takes the neighbour when there is just
+ * one), any other line type one layer (the first one).
+ */
+export function fitLink(s: Stackup, link: TraceLink, topology: Topology): TraceLink | { error: string } {
+  if (topology === 'broadside') {
+    if (link.pair) return link;
+    const idx = resolveLink(s, link);
+    if (idx === null) return link;
+    const pairs = dualPairs(s).filter((pr) => pr.includes(idx));
+    if (pairs.length > 1) return { error: `${s.cu[idx].name} hat zwei Nachbarlagen – das Lagenpaar im Lagenaufbau wählen` };
+    if (!pairs.length) return { error: `${s.cu[idx].name} hat keine benachbarte Signallage zwischen denselben Ebenen` };
+    const other = pairs[0][0] === idx ? pairs[0][1] : pairs[0][0];
+    return makeLink(s, idx, other);
+  }
+  if (!link.pair) return link;
+  const { pair: _pair, ...one } = link;
+  return one;
+}
+
+export interface LinkFollow<P> {
+  params: P;
+  link: TraceLink | null;
+  overrides: LinkKey[];
+  /** what happened to the link, for the user */
+  notice?: string;
+}
+
+/**
+ * How a link follows an edit of the parameters: a linked value changed here
+ * becomes an override; another line type takes the layers it needs (all
+ * linked values apply anew) or releases the link.
+ */
+export function followLink<P extends Params>(
+  s: Stackup,
+  link: TraceLink | null,
+  overrides: LinkKey[],
+  prevTopology: Topology,
+  next: P,
+  topoName: Record<Topology, string>,
+): LinkFollow<P> {
+  if (!link) return { params: next, link, overrides };
+  let l = link;
+  if (next.topology !== prevTopology) {
+    const f = fitLink(s, link, next.topology);
+    if ('error' in f) return { params: next, link: null, overrides: [], notice: `Verknüpfung mit ${linkLabel(s, link)} gelöst: ${f.error}` };
+    l = f;
+  }
+  const lv = linkedValues(s, l, next);
+  // a layer that is gone keeps the link (it shows the problem)
+  if ('error' in lv) return { params: next, link: l, overrides };
+  if (next.topology !== lv.topology) {
+    return { params: next, link: null, overrides: [], notice: `Verknüpfung mit ${linkLabel(s, link)} gelöst: ${s.cu[lv.idx].name} ergibt eine ${topoName[lv.topology]}` };
+  }
+  if (l === link) return { params: next, link: l, overrides: diffOverrides(next, lv.values) };
+  const params = { ...next };
+  for (const k of LINK_KEYS) if (lv.values[k] !== undefined) (params as Record<string, unknown>)[k] = lv.values[k];
+  return {
+    params,
+    link: l,
+    overrides: [],
+    notice: l.pair ? `Verknüpft mit ${linkLabel(s, l)}: beide Lagen aus dem Lagenaufbau` : `Verknüpft nur noch mit ${linkLabel(s, l)}`,
+  };
 }
 
 // ---------------------------------------------------------------- names
@@ -330,7 +476,7 @@ const ohm = (v: number) => `${Math.round(v * 10) / 10} Ω`.replace('.', ',');
 
 export function traceAutoName(t: TraceProfile, s: Stackup | null): string {
   const diff = traceIsDiff(t.params);
-  const where = t.link ? (s && resolveLink(s, t.link) !== null ? s.cu[resolveLink(s, t.link)!].name : t.link.name || `L${t.link.layer + 1}`) : TOPO_LABEL[t.params.topology];
+  const where = t.link ? linkLabel(s, t.link) : TOPO_LABEL[t.params.topology];
   return `${where} · ${ohm(diff ? t.targetDiff : t.target)} ${diff ? 'Diff' : 'SE'}`;
 }
 
@@ -342,7 +488,7 @@ export function traceName(t: TraceProfile, s: Stackup | null): string {
 export function xtalkAutoName(x: Pick<XtalkProfile, 'params' | 'link'>, s: Stackup | null): string {
   const p = x.params;
   const stacked = p.topology === 'broadside';
-  const where = x.link ? (s && resolveLink(s, x.link) !== null ? s.cu[resolveLink(s, x.link)!].name : x.link.name || `L${x.link.layer + 1}`) : stacked ? 'Nachbarlagen' : TOPO_LABEL[p.topology];
+  const where = x.link ? linkLabel(s, x.link) : stacked ? 'Nachbarlagen' : TOPO_LABEL[p.topology];
   const vd = p.vicSame ? p.diff : p.vicDiff;
   const kind = `${p.diff ? 'Diff' : 'SE'}→${vd ? 'Diff' : 'SE'}`;
   const mm = (v: number) => `${Math.round(v * 1000) / 1000}`.replace('.', ',');
@@ -508,7 +654,7 @@ export function profilesCSV(inp: CsvRowsInput): string {
       const wv = p.vicSame ? p.w : p.wv, sv = p.vicSame ? p.s : p.sv;
       const m = r ? (x.profile.metric === 'next' ? r.next : x.profile.metric === 'fext' ? r.fext : Math.max(r.next, r.fext)) : undefined;
       rows.push([
-        String(i + 1), xtalkName(x.profile, inp.stack), x.profile.link ? x.layer : 'eigene Werte', bs ? 'Nachbarlage' : TOPO_LABEL[p.topology], p.diff ? 'Paar' : 'Single', vd ? 'Paar' : 'Single',
+        String(i + 1), xtalkName(x.profile, inp.stack), x.layer !== '–' ? x.layer : 'eigene Werte', bs ? 'Nachbarlage' : TOPO_LABEL[p.topology], p.diff ? 'Paar' : 'Single', vd ? 'Paar' : 'Single',
         L(p.w), p.diff ? L(p.s) : '', L(wv), vd ? L(sv) : '', bs ? '' : L(p.gap), bs ? L(p.offset) : '', bs ? L(p.hs) : '', bs ? n(p.ers) : '', !bs && p.both ? 'ja' : 'nein', !bs && p.guard ? L(p.wg) : '',
         L(p.t), L(p.h1), n(p.er1), twoSided ? L(effH2(p)) : '', twoSided ? n(p.er2) : '', L(p.len), n(p.rise), TERM[p.term],
         n(x.profile.limit), METRIC[x.profile.metric], n(r ? r.next * 100 : undefined), n(r ? r.fext * 100 : undefined), n(r ? r.next * p.swing : undefined), n(r ? r.fext * p.swing : undefined),
