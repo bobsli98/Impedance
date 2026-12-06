@@ -3,18 +3,22 @@
 Eine Suite von Impedanzrechnern für Leiterplatten im Browser, mit echten
 Feldlösern und Live-Darstellung der Felder. Die Navigation oben wechselt
 zwischen den Werkzeugen. Jedes funktioniert für sich allein; wer möchte, legt
-einen gemeinsamen Lagenaufbau an, den beide nutzen können.
+einen gemeinsamen Lagenaufbau an, den alle nutzen können.
 
 - **Leiterbahn** (`index.html`): 2D-Feldlöser (quasi-TEM, Finite Elemente) für
   den Querschnitt von Leiterbahnen und Paaren.
 - **Via** (`via.html`): Impedanz, L, C, Laufzeit, Z-Profil, S-Parameter und TDR
   von Vias, mit Antipads, Masse-Vias, Stubs und Rückbohrung – in einer schnell
   beschriebenen Leiterplatte oder im vollständigen Lagenaufbau.
+- **Crosstalk** (`xtalk.html`): Übersprechen zwischen benachbarten Leitungen
+  (NEXT, FEXT) aus demselben 2D-Feldlöser und einer exakten Mehrleiter-Simulation
+  im Zeit- und Frequenzbereich, mit Grenzwert und automatischer Suche nach dem
+  nötigen Abstand.
 
-Beide Werkzeuge führen eine **Profilliste** (z. B. „L3 · 50 Ω SE“, „L6 · 90 Ω
-Diff“, „Via L1→L3“). „Profile & Export“ fasst alle Profile beider Werkzeuge mit
-dem Lagenaufbau zu einem Bericht zusammen: drucken oder als PDF speichern, als
-CSV-Tabelle oder als Projektdatei.
+Alle Werkzeuge führen eine **Profilliste** (z. B. „L3 · 50 Ω SE“, „L6 · 90 Ω
+Diff“, „Via L1→L3“, „L3 · SE→SE · D 0,3 mm“). „Profile & Export“ fasst alle
+Profile mit dem Lagenaufbau zu einem Bericht zusammen: drucken oder als PDF
+speichern, als CSV-Tabelle oder als Projektdatei.
 
 ```bash
 npm install
@@ -173,37 +177,7 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
   und nur bis zum nächsten Profilwechsel. Was ein anderes Profil oder ein
   anderer Tab am Aufbau geändert hat, bleibt stehen.
 
-### Profile & Export
-
-Beide Werkzeuge speichern ihre Profile im selben Projekt im Browser. In zwei
-Tabs nebeneinander geöffnet, gleichen sie sich ab. „Profile & Export“ (über den
-Tabs oder im Export-Menü) zeigt den Bericht als Vorschau und rechnet fehlende
-oder veraltete Ergebnisse mit Standardpräzision nach. Links wählst du, welche
-Profile in Bericht und CSV kommen; Profile, die noch auf den Standardwerten des
-Tools stehen (etwa das automatisch angelegte erste Via), sind als „Standard“
-markiert und zunächst abgewählt.
-
-- **Drucken / PDF:** A4 quer, mit dem Lagenaufbau (Zeichnung und Tabelle, mit
-  den Profilen je Lage), wenn ein Profil ihn nutzt, und den Tabellen der
-  Leiterbahnen und Vias. Lokal überschriebene Werte sind mit * markiert,
-  Abweichungen vom Ziel farbig.
-- **CSV:** dieselben Tabellen für die Tabellenkalkulation (Semikolon,
-  Dezimalkomma, UTF-8).
-- **HTML:** der Bericht als Datei.
-- **Projekt speichern / laden:** Lagenaufbau und alle Profile als JSON-Datei,
-  z. B. zur Ablage beim Layout oder zur Weitergabe.
-
-### Gemeinsamer Lagenaufbau
-
-Der detaillierte Lagenaufbau ist optional. Er gilt für die ganze Suite und wird
-im Browser gespeichert; das Via-Tool nutzt ihn im Modus „Lagenaufbau“, das
-Leiterbahn-Tool verknüpft auf Wunsch Profile mit seinen Lagen. Es
-gibt Vorlagen (4, 6, 8 und 10 Lagen, HDI 1+6+1); im Editor lassen sich Lagen
-einfügen und entfernen, Kupferlagen als Signal oder Ebene markieren und für
-jedes Dielektrikum Typ (Core/Prepreg), Dicke, εr und tan δ einstellen. Zwischen
-den Strukturen einer Kupferlage liegt das Harz des angrenzenden Prepregs.
-
-### Methode
+### Methode (Via)
 
 Das Via wird als kurze, entlang der Bohrung veränderliche Leitung beschrieben:
 je Scheibe in z eine Kapazität C und eine Induktivität L.
@@ -246,6 +220,132 @@ gehen nur ins Feldbild ein, nicht in die Kennwerte. Bei nur einem oder zwei Mass
 Rotationssymmetrie ein Ersatzmodell; gestapelte Microvias werden als eine Hülse
 mit Pads auf jeder Lage gerechnet.
 
+## Crosstalk-Tool
+
+Das Crosstalk-Tool rechnet, wie viel von einer schaltenden Leitung (Aggressor)
+auf eine ruhende Nachbarleitung (Victim) überspricht, am nahen Ende (NEXT) und
+am fernen Ende (FEXT). Bedienung, Querschnitt und Feldbild entsprechen dem
+Leiterbahn-Tool.
+
+- **Einfach und Experte** wie im Leiterbahn-Tool. **Einfach** zeigt Leitungsart,
+  Aggressor, Victim, Abstand, Lagen, Länge, Anstiegszeit und Abschluss, dazu
+  NEXT und FEXT, den Grenzwert und die wichtigsten Kennwerte. **Experte** ergänzt
+  Ätzung, Signalhub, Frequenzbereich, Präzisionsstufen, Leitungsmatrizen L und C,
+  Gleichtakt-Übersprechen eines Victim-Paars, K_f, die modalen εeff und das
+  Potentialbild.
+- **Leitungsarten:** Microstrip, Embedded Microstrip, Stripline (auch
+  asymmetrisch) und **Nachbarlage**: Victim auf der benachbarten Signallage
+  (Dual-Stripline) mit Lagenabstand Hₛ, eigenem εr und seitlichem Versatz X.
+- **Aggressor und Victim** jeweils single-ended oder als differenzielles Paar.
+  „Victim wie Aggressor“ hält beide gleich; ausgeschaltet bekommt das Victim
+  eigene Breite und eigenen Paarabstand (z. B. Takt-Paar neben einer
+  Einzelleitung).
+- **Anordnung:** Abstand D von Kante zu Kante. Optional ein zweiter Aggressor
+  auf der anderen Seite des Victims (gleichphasig, der ungünstigste Fall) und
+  eine Guard-Leiterbahn an Masse mitten im Spalt, mit Breite W_G. Passt der
+  Guard nicht in den Spalt, gibt es eine Meldung.
+- **Lagen** wie im Leiterbahn-Tool: H, εr, Kupferdicke, Lötstopplack, Ätzung.
+  „Mit Lage verknüpfen …“ übernimmt die Werte aus einer Signallage des
+  gemeinsamen Lagenaufbaus und hält sie aktuell, lokale Änderungen bleiben im
+  Profil (Marke ↺ wie im Leiterbahn-Tool).
+- **Signal:** gekoppelte Länge ℓ, Anstiegszeit t_r (10–90 %) und der Abschluss:
+  **Angepasst** (alle Enden mit ihrer Wellenimpedanz, Paare in Gegen- und
+  Gleichtakt), **Serie** (Quelle mit Z, ferne Enden offen, typisch für
+  Punkt-zu-Punkt-Treiber) oder **Eigene** (Widerstände für Quelle und Last des
+  Aggressors und beide Victim-Enden). Der Signalhub (Experte, Standard 1 V)
+  rechnet die Werte in mV um. Länge, Anstiegszeit und Abschluss rechnen ohne
+  neuen Feldlöser-Lauf sofort nach.
+- **Ergebnisse:** NEXT und FEXT als Spitzenwert in % des Aggressor-Sprungs und in
+  mV, mit Vorzeichen (FEXT auf Microstrip ist negativ). Dazu Z von Aggressor und
+  Victim in dieser Anordnung, Laufzeit t_d, Sättigungslänge L_sat (ab ihr wächst
+  NEXT nicht mehr), Rückwärts-Kopplungsfaktor K_b, im Expertenmodus K_f,
+  Cm/C, Lm/L und D/H. Kurze Hinweise erklären Besonderheiten, etwa warum FEXT
+  in homogenem Dielektrikum (Stripline) fast verschwindet oder warum NEXT bei
+  kurzen Leitungen unter K_b bleibt.
+- **Grenzwert:** NEXT, FEXT oder beide ≤ x %. Die Hero-Werte und die
+  Profil-Tabs werden grün, gelb (über 80 % des Grenzwerts) oder rot. **Abstand
+  finden** sucht den kleinsten Abstand D (bei Nachbarlage den Versatz X), der den
+  Grenzwert einhält, erst grob, dann mit der gewählten Präzision.
+- **Zeitbereich:** Victim-Spannung am nahen und fernen Ende über der Zeit, dazu
+  der Aggressor am Ein- und Ausgang, wahlweise in % oder mV, im Expertenmodus
+  auch der Gleichtakt eines Victim-Paars. **Frequenzgang:** |V_Victim/V_Aggressor|
+  in dB bis f_max. **Sweep** über D, ℓ, t_r, H₁, W, Hₛ oder X mit
+  Grenzwertlinie; ein Klick übernimmt den Wert. Alle drei Diagramme als CSV.
+- **Feldbild:** |E| oder Potential mit Feldlinien, angeregt wahlweise vom
+  Aggressor (Standard), vom Victim oder von einem einzelnen Leiter. Feldlinien,
+  die auf dem Victim enden, sind hervorgehoben; ein Zähler oben links zeigt ihren
+  Anteil. Das macht sichtbar, wie viel Feld ein Guard oder ein größerer Abstand
+  abfängt.
+- **Ziehen im Querschnitt:** Kanten ändern W, S und W_G; einen Leiter seitlich
+  ziehen ändert D (bei Nachbarlage den Versatz X).
+- **Profile, Undo, Teilen-Link, JSON, PNG, Zusammenfassung** wie in den anderen
+  Werkzeugen. Die Profil-Tabs zeigen NEXT und FEXT.
+
+### Methode (Crosstalk)
+
+- **Querschnitt:** Der 2D-Feldlöser des Leiterbahn-Tools rechnet alle Leiter
+  zusammen (Aggressor, Victim, zweiter Aggressor, Guard an Masse) und liefert die
+  Maxwell-Kapazitätsmatrizen C und C₀ (ohne Dielektrikum), auf zwei Netzstufen
+  Richardson-extrapoliert. Daraus folgt L = C₀⁻¹/c².
+- **Mehrleitermodell:** Die Leitungen werden in ihre Moden zerlegt
+  (C·x = εeff·C₀·x, symmetrisch-definit, also reelle Moden). In inhomogenem
+  Dielektrikum laufen die Moden verschieden schnell, daraus entsteht FEXT. Die
+  Abschlüsse sind Leitwertmatrizen an beiden Enden; „Angepasst“ nimmt für jede
+  Leitung bzw. jedes Paar den passenden Block der Wellenimpedanzmatrix Zc.
+- **Zeitbereich:** Charakteristikenverfahren für verlustfreie Mehrleiter:
+  vor- und rücklaufende Wellen jeder Mode, an den Enden über die Abschlüsse
+  gekoppelt, exakt bis auf die Abtastung der Laufzeiten. Angeregt wird mit
+  einem Sprung mit Kosinusflanke der eingestellten 10–90-%-Zeit, bei Paaren
+  gegenphasig. 100 % ist der Sprung am Leitungseingang.
+- **Frequenzgang:** dieselben Leitungen im eingeschwungenen Zustand: je
+  Frequenz ein komplexes Gleichungssystem für die vor- und rücklaufenden Moden
+  mit den Abschlüssen.
+- **Kennzahlen:** K_b = (Lm/L + Cm/C)/4 (NEXT-Plateau langer Leitungen),
+  K_f = (Cm/C − Lm/L)/2 · t_pd (FEXT ≈ K_f·ℓ/t_r), L_sat = t_r/(2·t_pd).
+
+Geprüft wird in `tests/xtalk.test.ts`: Odd- und Even-Mode treffen das
+Leiterbahn-Tool auf 0,2 %, NEXT einer langen Stripline trifft K_b, FEXT
+verschwindet dort, eine Microstrip folgt K_f·ℓ/t_r, ein offenes fernes
+Victim-Ende verdoppelt FEXT, und der Frequenzgang erreicht höchstens 2·K_b. Dazu
+kommen die Trends für Abstand, Guard und zweiten Aggressor sowie die
+Abstandssuche.
+
+**Grenzen:** verlustfrei und quasi-TEM. Leiter- und dielektrische Verluste runden
+die Flanken in der Praxis etwas ab und dämpfen hohe Frequenzen. Die Leitungen
+laufen auf der Länge ℓ parallel und sind außerhalb ungekoppelt. Guard-Leiterbahnen
+gelten als ideal an Masse angebunden (dicht gesetzte Vias); Vias, Stecker und
+Gehäuse sind nicht enthalten.
+
+## Profile & Export
+
+Alle Werkzeuge speichern ihre Profile im selben Projekt im Browser. In
+mehreren Tabs nebeneinander geöffnet, gleichen sie sich ab. „Profile & Export“
+(über den Tabs oder im Export-Menü) zeigt den Bericht als Vorschau und rechnet fehlende
+oder veraltete Ergebnisse mit Standardpräzision nach. Links wählst du, welche
+Profile in Bericht und CSV kommen; Profile, die noch auf den Standardwerten des
+Tools stehen (etwa das automatisch angelegte erste Via), sind als „Standard“
+markiert und zunächst abgewählt.
+
+- **Drucken / PDF:** A4 quer, mit dem Lagenaufbau (Zeichnung und Tabelle, mit
+  den Profilen je Lage), wenn ein Profil ihn nutzt, und den Tabellen der
+  Leiterbahnen, Vias und Crosstalk-Profile. Lokal überschriebene Werte sind mit
+  * markiert, Abweichungen vom Ziel bzw. Überschreitungen des Grenzwerts farbig.
+- **CSV:** dieselben Tabellen für die Tabellenkalkulation (Semikolon,
+  Dezimalkomma, UTF-8).
+- **HTML:** der Bericht als Datei.
+- **Projekt speichern / laden:** Lagenaufbau und alle Profile als JSON-Datei,
+  z. B. zur Ablage beim Layout oder zur Weitergabe.
+
+## Gemeinsamer Lagenaufbau
+
+Der detaillierte Lagenaufbau ist optional. Er gilt für die ganze Suite und wird
+im Browser gespeichert; das Via-Tool nutzt ihn im Modus „Lagenaufbau“,
+Leiterbahn- und Crosstalk-Tool verknüpfen auf Wunsch Profile mit seinen Lagen. Es
+gibt Vorlagen (4, 6, 8 und 10 Lagen, HDI 1+6+1); im Editor lassen sich Lagen
+einfügen und entfernen, Kupferlagen als Signal oder Ebene markieren und für
+jedes Dielektrikum Typ (Core/Prepreg), Dicke, εr und tan δ einstellen. Zwischen
+den Strukturen einer Kupferlage liegt das Harz des angrenzenden Prepregs.
+
 ## Struktur
 
 ```
@@ -256,5 +356,7 @@ src/worker/   Web-Worker-Protokoll und Solver-Worker (Leiterbahn)
 src/app/      Zustand (Undo, URL, Persistenz), Parameterdefinitionen, Einheiten
 src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Diagramm
 src/via/      Via-Tool: r–z-FEM, Randelemente, Leitungsmodell, 3D-Feld, Worker, Zustand, UI
+src/xtalk/    Crosstalk-Tool: Querschnitt mit allen Leitern, Mehrleitermodell (Moden,
+              Abschlüsse, Zeit- und Frequenzbereich), Abstandssuche, Worker, Zustand, UI
 tests/        Genauigkeit gegen analytische Lösungen, Funktions- und Topologietests
 ```

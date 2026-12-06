@@ -6,8 +6,8 @@ import type { LengthUnit } from '../app/units';
 import { fmt, fmtLen, toUnit, UNIT_LABEL } from '../app/units';
 import { layerZ, type Stackup } from './stackup';
 import { etchDelta, effH2 } from '../core/structure';
-import { deviation, traceIsDiff, traceName, viaAutoName, type LinkKey } from './project';
-import type { ReportModel, TraceRow, ViaRow } from './reportData';
+import { deviation, traceIsDiff, traceName, viaAutoName, xtalkName, type LinkKey } from './project';
+import type { ReportModel, TraceRow, ViaRow, XtalkRow } from './reportData';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -141,26 +141,80 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       <p class="foot">Z: Z<sub>via</sub> bzw. Z<sub>diff</sub> des Signalpfads (√(L/C)); L, C und Laufzeit des Signalpfads; Masse-Vias: Anzahl × Abstand Mitte–Mitte.</p>`
     : '';
 
-  // ------------------------------------------------------------ stackup
-  const stackSec = m.sharedUsed ? `<h2>Lagenaufbau</h2><div class="stack">${stackSVG(m.shared, m.traces)}${stackTable(m.shared, m.traces, m.vias, u)}</div>` : '';
+  // ------------------------------------------------------------ crosstalk
+  const pctOf = (v: number) => (v * 100 < 5e-4 ? '0' : fmt(v * 100, 3));
+  const METRIC: Record<string, string> = { next: 'NEXT', fext: 'FEXT', max: 'NEXT und FEXT' };
+  const TERM: Record<string, string> = { matched: 'angepasst', series: 'Serienabschluss', custom: 'eigene Abschlüsse' };
+  const xtalkRows = m.xtalks
+    .map((r: XtalkRow, i) => {
+      const p = r.params, res = r.result;
+      const bs = p.topology === 'broadside';
+      const vd = p.vicSame ? p.diff : p.vicDiff;
+      const wv = p.vicSame ? p.w : p.wv, sv = p.vicSame ? p.s : p.sv;
+      const grp = (d: boolean, w: number, sp: number) => (d ? `Paar ${L(w)} / ${L(sp)}` : `Single ${L(w)}`);
+      const arr = bs
+        ? `Nachbarlage, H<sub>s</sub> ${L(p.hs)}, X ${L(p.offset)}`
+        : `D ${L(p.gap)}${p.both ? ', beidseitig' : ''}${p.guard ? `, Guard ${L(p.wg)}` : ''}`;
+      const lim = r.profile.limit;
+      const val = (v: number | undefined, mv: boolean) => (v === undefined ? '' : `${pctOf(v)} %${mv ? `<div class="note">${fmt(v * p.swing, 3)} mV</div>` : ''}`);
+      const m0 = res ? (r.profile.metric === 'next' ? res.next : r.profile.metric === 'fext' ? res.fext : Math.max(res.next, res.fext)) : undefined;
+      const cls = m0 === undefined ? '' : m0 <= (lim / 100) * 0.8 ? 'ok' : m0 <= lim / 100 ? 'warn' : 'bad';
+      const resCells = r.error
+        ? `<td class="err" colspan="4">${esc(r.error)}</td>`
+        : res
+          ? `<td class="num"><b>${val(res.next, true)}</b></td><td class="num"><b>${val(res.fext, true)}</b></td><td class="num ${cls}">${m0! <= lim / 100 ? 'eingehalten' : 'überschritten'}</td>
+             <td class="num small">Z ${fmt(res.zA, 4)} / ${fmt(res.zV, 4)} Ω<div class="note">K<sub>b</sub> ${pctOf(Math.abs(res.kb))} %, t<sub>d</sub> ${fmt(res.td, 4)} ps</div></td>`
+          : `<td class="num pending">${o.pending ? '…' : '–'}</td><td></td><td></td><td></td>`;
+      return `<tr>
+        <td class="num">X${i + 1}</td>
+        <td><b>${esc(xtalkName(r.profile, m.shared))}</b>${r.linkError ? `<div class="note warn">${esc(r.linkError)}</div>` : ''}</td>
+        <td>${r.profile.link ? esc(r.layer) : '<span class="muted">eigene Werte</span>'}<div class="note">${p.topology === 'broadside' ? 'Dual-Stripline' : TOPO[p.topology]}</div></td>
+        <td class="num">${grp(p.diff, p.w, p.s)}</td>
+        <td class="num">${grp(vd, wv, sv)}</td>
+        <td>${arr}</td>
+        <td class="num">${L(p.h1)} / ${fmt(p.er1, 3)}</td>
+        <td class="num">${L(p.len)}<div class="note">t<sub>r</sub> ${fmt(p.rise, 3)} ps, ${TERM[p.term]}</div></td>
+        <td class="num">${fmt(lim, 3)} %<div class="note">${METRIC[r.profile.metric]}</div></td>
+        ${resCells}
+      </tr>`;
+    })
+    .join('');
+  const xtalkTable = m.xtalks.length
+    ? `<h2>Übersprechen (Crosstalk)</h2>
+      <table class="grid">
+        <thead><tr>
+          <th>Nr</th><th>Profil</th><th>Lage</th><th class="num">Aggressor W / S [${U}]</th><th class="num">Victim W / S [${U}]</th><th>Anordnung [${U}]</th>
+          <th class="num">H₁ [${U}] / εr₁</th><th class="num">Länge [${U}]</th><th class="num">Grenzwert</th>
+          <th class="num">NEXT</th><th class="num">FEXT</th><th class="num">Bewertung</th><th class="num">Weitere</th>
+        </tr></thead>
+        <tbody>${xtalkRows}</tbody>
+      </table>
+      <p class="foot">NEXT/FEXT: Spitzenwert der Victim-Spannung am nahen bzw. fernen Ende, bezogen auf den Aggressor-Sprung (mV beim eingestellten Signalhub), verlustfreies Mehrleitermodell; D Abstand Kante–Kante, X seitlicher Versatz zwischen den Lagen; Z: Aggressor / Victim (Paare differenziell).</p>`
+    : '';
 
-  const empty = !m.traces.length && !m.vias.length ? '<p>Noch keine Profile.</p>' : '';
+  // ------------------------------------------------------------ stackup
+  const stackSec = m.sharedUsed ? `<h2>Lagenaufbau</h2><div class="stack">${stackSVG(m.shared, m.traces, m.xtalks)}${stackTable(m.shared, m.traces, m.vias, m.xtalks, u)}</div>` : '';
+
+  const empty = !m.traces.length && !m.vias.length && !m.xtalks.length ? '<p>Noch keine Profile.</p>' : '';
   return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>
     <header><div><h1>${esc(title)}</h1><div class="meta">${m.name ? 'Impedanzprofile · ' : ''}${m.traces.length} Leiterbahn${m.traces.length === 1 ? '' : 'en'}, ${m.vias.length} Via${
       m.vias.length === 1 ? '' : 's'
-    } · Längen in ${U}</div></div><div class="meta right">Impedance Studio<br>${date}</div></header>
-    ${empty}${stackSec}${traceTable}${viaTable}
-    <p class="method">Leiterbahnen: 2D-Feldlöser (quasi-TEM, finite Elemente, Richardson-extrapoliert). Vias: rotationssymmetrischer Feldlöser mit 2D-Randelement-Schnitten, quasistatisch. Rechenwerte, maßgeblich ist die Freigabe durch den Leiterplattenhersteller.</p>
+    }${m.xtalks.length ? `, ${m.xtalks.length} Crosstalk-Profil${m.xtalks.length === 1 ? '' : 'e'}` : ''} · Längen in ${U}</div></div><div class="meta right">Impedance Studio<br>${date}</div></header>
+    ${empty}${stackSec}${traceTable}${viaTable}${xtalkTable}
+    <p class="method">Leiterbahnen: 2D-Feldlöser (quasi-TEM, finite Elemente, Richardson-extrapoliert). Vias: rotationssymmetrischer Feldlöser mit 2D-Randelement-Schnitten, quasistatisch.${
+      m.xtalks.length ? ' Crosstalk: derselbe 2D-Feldlöser für alle Leiter, verlustfreies Mehrleitermodell (Modalzerlegung, Zeitbereich nach dem Charakteristikenverfahren).' : ''
+    } Rechenwerte, maßgeblich ist die Freigabe durch den Leiterplattenhersteller.</p>
   </body></html>`;
 }
 
-function stackTable(s: Stackup, traces: TraceRow[], vias: ViaRow[], u: LengthUnit): string {
+function stackTable(s: Stackup, traces: TraceRow[], vias: ViaRow[], xtalks: XtalkRow[], u: LengthUnit): string {
   const U = UNIT_LABEL[u];
   // traces on the layer, vias of the shared stackup entering or leaving there
   const users = (i: number) =>
     [
       ...traces.map((t, k) => (t.layerIdx === i ? `T${k + 1}` : '')),
       ...vias.map((v, k) => (v.profile.mode === 'shared' && (v.params.entry === i || v.params.exit === i) ? `V${k + 1}` : '')),
+      ...xtalks.map((x, k) => (x.layerIdx === i ? `X${k + 1}` : '')),
     ]
       .filter(Boolean)
       .join(', ');
@@ -174,7 +228,7 @@ function stackTable(s: Stackup, traces: TraceRow[], vias: ViaRow[], u: LengthUni
     <tfoot><tr><td colspan="2">Gesamt</td><td class="num"><b>${fmt(toUnit(layerZ(s).H, u), 4)}</b></td><td colspan="3"></td></tr></tfoot></table>`;
 }
 
-function stackSVG(s: Stackup, traces: TraceRow[]): string {
+function stackSVG(s: Stackup, traces: TraceRow[], xtalks: XtalkRow[]): string {
   const W = 230, x0 = 58, w = 150;
   const H = layerZ(s).H;
   const cuH = 6;
@@ -183,7 +237,7 @@ function stackSVG(s: Stackup, traces: TraceRow[]): string {
   let y = 8;
   const parts: string[] = [];
   s.cu.forEach((c, i) => {
-    const used = traces.some((t) => t.layerIdx === i);
+    const used = traces.some((t) => t.layerIdx === i) || xtalks.some((x) => x.layerIdx === i);
     if (c.role === 'plane') parts.push(`<rect x="${x0}" y="${y}" width="${w}" height="${cuH}" fill="#c27a3a"/>`);
     else
       for (const [a, b] of [[0.06, 0.2], [0.34, 0.5], [0.62, 0.72], [0.82, 0.95]])

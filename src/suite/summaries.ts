@@ -3,7 +3,9 @@
 import type { ComputeResult } from '../core/compute';
 import type { ViaResult, ViaParams } from '../via/types';
 import { sParams, dB } from '../via/line';
-import type { TraceSummary, ViaSummary } from './project';
+import type { TraceSummary, ViaSummary, XtalkSummary } from './project';
+import type { XSolve } from '../xtalk/types';
+import type { XFigures } from '../xtalk/mtl';
 
 export function traceSummary(r: ComputeResult, key: string, precise: boolean): TraceSummary {
   const b = r.best;
@@ -40,5 +42,21 @@ export function viaSummary(r: ViaResult, p: ViaParams, key: string, precise: boo
     s11: dB(sp.s11),
     fEval: p.fEval,
     relErr: r.relErr,
+  };
+}
+
+export function xtalkSummary(sol: Pick<XSolve, 'layout' | 'relErr'>, f: XFigures, key: string, precise: boolean): XtalkSummary {
+  return {
+    key,
+    precise,
+    diff: sol.layout.aggDiff,
+    vicDiff: sol.layout.vicDiff,
+    next: f.next,
+    fext: f.fext,
+    zA: f.zA,
+    zV: f.zV,
+    kb: f.coupling.kb,
+    td: f.td,
+    relErr: sol.relErr,
   };
 }

@@ -210,10 +210,12 @@ export function levelMatrices(st: Structure, level: number, results: TaskResult[
     const er = st.layers[0]?.er ?? 1;
     for (let i = 0; i < C.length; i++) Cv[i] = C[i] / er;
   }
-  if (nC === 2) {
-    C[1] = C[2] = (C[1] + C[2]) / 2;
-    Cv[1] = Cv[2] = (Cv[1] + Cv[2]) / 2;
-  }
+  // the matrices are symmetric; the two charge sums of a coupling term differ by the mesh error only
+  for (let a = 0; a < nC; a++)
+    for (let b = a + 1; b < nC; b++) {
+      C[a * nC + b] = C[b * nC + a] = (C[a * nC + b] + C[b * nC + a]) / 2;
+      Cv[a * nC + b] = Cv[b * nC + a] = (Cv[a * nC + b] + Cv[b * nC + a]) / 2;
+    }
   return { C, Cv, nodes, iterations };
 }
 
@@ -243,22 +245,36 @@ function fieldPart(mesh: Mesh, u: Float64Array): FieldPart {
 
 /** Build display data (modes, |E|) from the per-conductor potentials of the finest level. */
 export function buildFieldData(parts: FieldPart[], nC: number): FieldData {
+  if (nC === 1) return buildFieldModes(parts, [{ name: 'Signal', w: [1] }]);
+  // differential excitation +0.5 V / -0.5 V, common mode +0.5 V / +0.5 V
+  return buildFieldModes(parts, [
+    { name: 'Differenziell (odd)', w: [0.5, -0.5] },
+    { name: 'Gleichtakt (even)', w: [0.5, 0.5] },
+    { name: 'Nur Leiter 1', w: [1, 0] },
+  ]);
+}
+
+/**
+ * Display data for excitations given as conductor voltages: each mode is the
+ * superposition Σ w_c·u_c of the per-conductor solutions (conductor c at 1 V,
+ * all others at 0 V).
+ */
+export function buildFieldModes(parts: FieldPart[], spec: { name: string; w: number[] }[]): FieldData {
   const base = parts[0];
   const { xy, tri, inside } = base;
   const N = xy.length / 2;
   const nt = tri.length / 3;
-  const modes: { name: string; u: Float32Array }[] = [];
-  if (nC === 1) modes.push({ name: 'Signal', u: parts[0].u });
-  else {
-    const u1 = parts[0].u, u2 = parts[1].u;
-    const odd = new Float32Array(N), even = new Float32Array(N);
-    for (let n = 0; n < N; n++) {
-      odd[n] = 0.5 * (u1[n] - u2[n]);
-      even[n] = 0.5 * (u1[n] + u2[n]);
-    }
-    // differential excitation +0.5 V / -0.5 V, common mode +0.5 V / +0.5 V
-    modes.push({ name: 'Differenziell (odd)', u: odd }, { name: 'Gleichtakt (even)', u: even }, { name: 'Nur Leiter 1', u: u1 });
-  }
+  const modes: { name: string; u: Float32Array }[] = spec.map((m) => {
+    if (m.w.length === 1 || m.w.every((w, c) => w === (c === 0 ? 1 : 0))) return { name: m.name, u: parts[0].u };
+    const u = new Float32Array(N);
+    m.w.forEach((w, c) => {
+      if (!w) return;
+      const uc = parts[c].u;
+      for (let n = 0; n < N; n++) u[n] += w * uc[n];
+    });
+    return { name: m.name, u };
+  });
+  const ranges = spec.map((m): [number, number] => [Math.min(0, ...m.w), Math.max(0, ...m.w)]);
   // geometry factors per triangle
   const gb = new Float32Array(nt * 6);
   const ar = new Float32Array(nt);
@@ -296,7 +312,7 @@ export function buildFieldData(parts: FieldPart[], nC: number): FieldData {
     emag.push(em);
     eTri.push(et);
   }
-  return { xy, tri, phi, emag, eTri, erTri: base.erTri, modeNames: modes.map((m) => m.name), bounds: base.bounds };
+  return { xy, tri, phi, emag, eTri, erTri: base.erTri, modeNames: modes.map((m) => m.name), ranges, bounds: base.bounds };
 }
 
 export interface SolveOptions extends MeshOptions {

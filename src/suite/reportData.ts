@@ -10,8 +10,11 @@ import { sanitizeVia } from '../via/store';
 import { DEFAULT_VIA } from '../via/defaults';
 import { quickStackup, sanitizeQuick, DEFAULT_QUICK, type Stackup } from './stackup';
 import {
-  applyLink, traceKey, viaKey, viaStack, remapLayers, type Project, type TraceProfile, type TraceSummary, type ViaProfile, type ViaSummary,
+  applyLink, traceKey, viaKey, xtalkKey, viaStack, remapLayers, type Project, type TraceProfile, type TraceSummary, type ViaProfile, type ViaSummary,
+  type XtalkProfile, type XtalkSummary,
 } from './project';
+import type { XParams } from '../xtalk/types';
+import { DEFAULT_X, sanitizeX } from '../xtalk/geometry';
 
 export interface TraceRow {
   profile: TraceProfile;
@@ -35,12 +38,24 @@ export interface ViaRow {
   error?: string;
 }
 
+export interface XtalkRow {
+  profile: XtalkProfile;
+  params: XParams;
+  key: string;
+  layerIdx: number | null;
+  layer: string;
+  linkError?: string;
+  result?: XtalkSummary;
+  error?: string;
+}
+
 export interface ReportModel {
   name: string;
   shared: Stackup;
   /** the profiles in the report (the selected ones) */
   traces: TraceRow[];
   vias: ViaRow[];
+  xtalks: XtalkRow[];
   /** whether any of them uses the shared stackup */
   sharedUsed: boolean;
 }
@@ -92,6 +107,29 @@ export function viaRow(v: ViaProfile, shared: Stackup): ViaRow {
   return { profile: v, params, stack, key, result };
 }
 
+/** Parameters of a crosstalk profile as computed: repaired, its link applied with the current stackup. */
+export function xtalkEffective(x: Pick<XtalkProfile, 'params' | 'link' | 'overrides'>, shared: Stackup): { params: XParams; idx: number | null; error?: string } {
+  const p = sanitizeX({ ...DEFAULT_X, ...x.params });
+  if (!x.link) return { params: p, idx: null };
+  const r = applyLink(p as Params, x.link, x.overrides, shared);
+  return { ...r, params: sanitizeX(r.params) };
+}
+
+export function xtalkRow(x: XtalkProfile, shared: Stackup): XtalkRow {
+  const { params, idx: layerIdx, error: linkError } = xtalkEffective(x, shared);
+  const key = xtalkKey(params);
+  const result = x.result && x.result.key === key && x.result.precise ? x.result : undefined;
+  return {
+    profile: x,
+    params,
+    key,
+    layerIdx,
+    layer: layerIdx !== null ? shared.cu[layerIdx].name : x.link ? `${x.link.name}?` : '–',
+    linkError,
+    result,
+  };
+}
+
 // ------------------------------------------------------------ selection
 const sameJSON = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const DEFAULT_TRACE_KEY = (() => {
@@ -100,11 +138,18 @@ const DEFAULT_TRACE_KEY = (() => {
   return traceKey(p);
 })();
 
+const DEFAULT_XTALK_KEY = xtalkKey(sanitizeX(DEFAULT_X));
+
 /** still what a tool starts with: opened, but nothing entered */
 export function isUntouched(kind: 'traces', t: TraceProfile): boolean;
 export function isUntouched(kind: 'vias', v: ViaProfile): boolean;
-export function isUntouched(kind: 'traces' | 'vias', x: TraceProfile | ViaProfile): boolean {
+export function isUntouched(kind: 'xtalks', x: XtalkProfile): boolean;
+export function isUntouched(kind: 'traces' | 'vias' | 'xtalks', x: TraceProfile | ViaProfile | XtalkProfile): boolean {
   if (x.name) return false;
+  if (kind === 'xtalks') {
+    const t = x as XtalkProfile;
+    return !t.link && xtalkKey(sanitizeX({ ...DEFAULT_X, ...t.params })) === DEFAULT_XTALK_KEY;
+  }
   if (kind === 'traces') {
     const t = x as TraceProfile;
     if (t.link) return false;
@@ -122,19 +167,23 @@ export function isUntouched(kind: 'traces' | 'vias', x: TraceProfile | ViaProfil
 /** whether a profile goes into the report: as chosen, else unless untouched */
 export function inReport(kind: 'traces', t: TraceProfile): boolean;
 export function inReport(kind: 'vias', v: ViaProfile): boolean;
-export function inReport(kind: 'traces' | 'vias', x: TraceProfile | ViaProfile): boolean {
+export function inReport(kind: 'xtalks', x: XtalkProfile): boolean;
+export function inReport(kind: 'traces' | 'vias' | 'xtalks', x: TraceProfile | ViaProfile | XtalkProfile): boolean {
   if (typeof x.report === 'boolean') return x.report;
+  if (kind === 'xtalks') return !isUntouched('xtalks', x as XtalkProfile);
   return kind === 'traces' ? !isUntouched('traces', x as TraceProfile) : !isUntouched('vias', x as ViaProfile);
 }
 
 export function reportModel(p: Project, shared: Stackup): ReportModel {
   const traces = p.traces.filter((t) => inReport('traces', t)).map((t) => traceRow(t, shared));
   const vias = p.vias.filter((v) => inReport('vias', v)).map((v) => viaRow(v, shared));
+  const xtalks = p.xtalks.filter((x) => inReport('xtalks', x)).map((x) => xtalkRow(x, shared));
   return {
     name: p.name,
     shared,
     traces,
     vias,
-    sharedUsed: traces.some((t) => t.profile.link) || vias.some((v) => v.profile.mode === 'shared'),
+    xtalks,
+    sharedUsed: traces.some((t) => t.profile.link) || vias.some((v) => v.profile.mode === 'shared') || xtalks.some((x) => x.profile.link),
   };
 }

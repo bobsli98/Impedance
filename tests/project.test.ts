@@ -145,11 +145,11 @@ describe('profiles', () => {
     expect(p.vias[0].mode).toBe('quick');
     expect(p.vias[0].quick.n).toBe(24);
     expect(p.activeTrace).toBe(p.traces[0].id);
-    expect(sanitizeProject(null)).toEqual({ name: '', traces: [], vias: [], activeTrace: '', activeVia: '' });
+    expect(sanitizeProject(null)).toEqual({ name: '', traces: [], vias: [], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '' });
   });
 
   test('project file round trip; other files are refused', () => {
-    const proj: Project = { name: 'Board A', traces: [trace({ link: { layer: 2, name: 'L3' }, overrides: ['h1'] })], vias: [via()], activeTrace: 't1', activeVia: 'v1' };
+    const proj: Project = { name: 'Board A', traces: [trace({ link: { layer: 2, name: 'L3' }, overrides: ['h1'] })], vias: [via()], xtalks: [], activeTrace: 't1', activeVia: 'v1', activeXtalk: '' };
     const text = JSON.stringify(projectFile(proj, st8));
     const back = parseProjectFile(text);
     expect(back.project.name).toBe('Board A');
@@ -174,7 +174,7 @@ describe('profiles', () => {
 
 describe('report and CSV', () => {
   const linked = trace({ id: 'tA', name: '=HYPERLINK("x")', link: { layer: 2, name: 'L3' }, overrides: ['h1'], params: { ...DEFAULT_PARAMS, h1: 0.3 } });
-  const proj: Project = { name: 'Board <A>', traces: [linked, trace({ id: 'tB', params: { ...DEFAULT_PARAMS, diff: true } })], vias: [via({ report: true }), via({ id: 'v2', mode: 'shared' })], activeTrace: '', activeVia: '' };
+  const proj: Project = { name: 'Board <A>', traces: [linked, trace({ id: 'tB', params: { ...DEFAULT_PARAMS, diff: true } })], vias: [via({ report: true }), via({ id: 'v2', mode: 'shared' })], xtalks: [], activeTrace: '', activeVia: '', activeXtalk: '' };
 
   test('the model applies the links and keeps only matching results', () => {
     const m = reportModel(proj, st8);

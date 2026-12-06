@@ -63,8 +63,10 @@ export interface TraceShape {
   wb: number;
   /** width at the top face */
   wt: number;
-  /** conductor number, 1-based */
+  /** conductor number, 1-based (0 for a grounded trace) */
   cond: number;
+  /** a trace tied to ground (guard trace): part of the reference, not a conductor of its own */
+  ground?: boolean;
 }
 
 export interface MaskSpec {
@@ -132,5 +134,7 @@ export interface FieldData {
   /** per-element relative permittivity */
   erTri: Float32Array;
   modeNames: string[];
+  /** potential range of each mode (the colour scale of the potential view) */
+  ranges?: [number, number][];
   bounds: { x0: number; x1: number; y0: number; y1: number };
 }

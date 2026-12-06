@@ -2,7 +2,9 @@
 // shared stackup (the one the via tool uses as well). The layer's values are
 // taken over and followed; changes in the trace tool stay local.
 
-import type { Store } from '../app/store';
+import type { Params } from '../core/types';
+import type { LengthUnit } from '../app/units';
+import type { LinkedValues } from '../suite/project';
 import { loadStackup, saveStackup, signalLayers, layerZ, STACK_PRESETS, type Stackup } from '../suite/stackup';
 import { traceFromLayer } from '../suite/traceLink';
 import { openStackupEditor } from '../suite/stackupEditor';
@@ -11,7 +13,16 @@ import { fmt, fmtLen, toUnit, UNIT_LABEL } from '../app/units';
 import { el, toast } from './dom';
 import '../suite/suite.css';
 
-export function openLayerPicker(store: Store): void {
+/** what the dialog needs of a page's store (trace and crosstalk tool) */
+export interface LinkHost {
+  ui: { unit: LengthUnit };
+  params: Pick<Params, 'topology' | 'diff'>;
+  linkInfo(): (LinkedValues & { error?: undefined }) | { error: string } | null;
+  linkTo(layer: number): void;
+  refreshStack(s: Stackup): void;
+}
+
+export function openLayerPicker(store: LinkHost, tool = 'Leiterbahn-Tool'): void {
   let s: Stackup = loadStackup();
   const u = store.ui.unit;
   const len = (v: number) => `${fmtLen(v, u)} ${UNIT_LABEL[u]}`;
@@ -78,7 +89,7 @@ export function openLayerPicker(store: Store): void {
   const dialog = el('div', { class: 'modal lp-modal', role: 'dialog', 'aria-label': 'Lage aus dem Lagenaufbau übernehmen' }, [
     el('header', { class: 'modal-head' }, [el('h3', {}, ['Mit Lage verknüpfen'])]),
     el('p', { class: 'muted small' }, [
-      'Der Lagenaufbau ist derselbe wie im Via-Tool. Die nächsten Ebenen über und unter der Lage werden zu Bezugsebenen, die Dielektrika dazwischen zu H mit dickengewichtetem εr. Ändert sich der Aufbau, folgen die Werte. Was du im Leiterbahn-Tool änderst, gilt nur für dieses Profil und wird nicht in den Lagenaufbau geschrieben. Breite, Abstand und Ätzform bleiben unverändert.',
+      `Der Lagenaufbau ist derselbe wie in den anderen Tools. Die nächsten Ebenen über und unter der Lage werden zu Bezugsebenen, die Dielektrika dazwischen zu H mit dickengewichtetem εr. Ändert sich der Aufbau, folgen die Werte. Was du im ${tool} änderst, gilt nur für dieses Profil und wird nicht in den Lagenaufbau geschrieben. Breite, Abstand und Ätzform bleiben unverändert.`,
     ]),
     head,
     list,

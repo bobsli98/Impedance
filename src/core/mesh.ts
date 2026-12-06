@@ -142,13 +142,15 @@ export function buildMesh(st: Structure, opts: MeshOptions): Mesh {
   const t = st.traces[0]?.t ?? 0;
   const dimsNoT: number[] = [];
   for (const tr of st.traces) dimsNoT.push(Math.max(tr.wb, tr.wt));
-  if (st.traces.length === 2) {
-    const [a, b] = st.traces;
-    const gap = Math.abs(b.cx - a.cx) - (Math.max(a.wb, a.wt) + Math.max(b.wb, b.wt)) / 2;
-    if (gap > 0) dimsNoT.push(gap);
-    const dy = Math.abs(b.yb - a.yb) - t;
-    if (dy > 0) dimsNoT.push(dy);
-  }
+  // gaps between the traces (side by side and one above the other)
+  for (let i = 0; i < st.traces.length; i++)
+    for (let j = i + 1; j < st.traces.length; j++) {
+      const a = st.traces[i], b = st.traces[j];
+      const gap = Math.abs(b.cx - a.cx) - (Math.max(a.wb, a.wt) + Math.max(b.wb, b.wt)) / 2;
+      if (gap > 0) dimsNoT.push(gap);
+      const dy = Math.abs(b.yb - a.yb) - t;
+      if (dy > 0) dimsNoT.push(dy);
+    }
   for (const tr of st.traces) dimsNoT.push(tr.yb); // height above bottom plane
   if (st.topGround !== null) for (const tr of st.traces) dimsNoT.push(st.topGround - tr.yb - tr.t);
   if (st.mask) {
@@ -234,12 +236,12 @@ export function buildMesh(st: Structure, opts: MeshOptions): Mesh {
   let tracks: Track[] = [];
   tracks.push({ pts: [{ y: 0, x: -X }], h: hmax, kind: 'bound', ids: [] });
   tracks.push({ pts: [{ y: 0, x: X }], h: hmax, kind: 'bound', ids: [] });
-  st.traces.forEach((tr) => {
+  st.traces.forEach((tr, ti) => {
     const yt = tr.yb + tr.t;
     const L: TrackPt[] = tr.t > 0 ? [{ y: tr.yb, x: tr.cx - tr.wb / 2 }, { y: yt, x: tr.cx - tr.wt / 2 }] : [{ y: tr.yb, x: tr.cx - tr.wb / 2 }];
     const R: TrackPt[] = tr.t > 0 ? [{ y: tr.yb, x: tr.cx + tr.wb / 2 }, { y: yt, x: tr.cx + tr.wt / 2 }] : [{ y: tr.yb, x: tr.cx + tr.wb / 2 }];
-    tracks.push({ pts: L, h: hCorner, kind: 'edge', ids: [`${tr.cond}L`] });
-    tracks.push({ pts: R, h: hCorner, kind: 'edge', ids: [`${tr.cond}R`] });
+    tracks.push({ pts: L, h: hCorner, kind: 'edge', ids: [`${ti}L`] });
+    tracks.push({ pts: R, h: hCorner, kind: 'edge', ids: [`${ti}R`] });
   });
   if (st.mask) {
     const m = st.mask;
@@ -318,11 +320,13 @@ export function buildMesh(st: Structure, opts: MeshOptions): Mesh {
     if (j < 0) throw new Error('track missing ' + id);
     return trackCol[j];
   };
-  for (const tr of st.traces) {
+  st.traces.forEach((tr, ti) => {
     const kb = rowOf(tr.yb), kt = rowOf(tr.yb + tr.t);
-    const cl = colOfId(`${tr.cond}L`), cr = colOfId(`${tr.cond}R`);
-    for (let k = kb; k <= kt; k++) for (let i = cl; i <= cr; i++) fixed[k * nx + i] = tr.cond;
-  }
+    const cl = colOfId(`${ti}L`), cr = colOfId(`${ti}R`);
+    // a grounded (guard) trace is part of the reference
+    const v = tr.ground ? 0 : tr.cond;
+    for (let k = kb; k <= kt; k++) for (let i = cl; i <= cr; i++) fixed[k * nx + i] = v;
+  });
 
   // ---------- elements ----------
   const nq = (nx - 1) * (ny - 1);

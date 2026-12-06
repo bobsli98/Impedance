@@ -14,17 +14,28 @@ export const CORES = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4
 export type Stage = 'drag' | 'live' | 'final';
 type ReqNoId = WorkerRequest extends infer R ? (R extends WorkerRequest ? Omit<R, 'id'> : never) : never;
 
-export interface LiveUpdate {
+export interface LiveUpdate<P = Params, R = ComputeResult> {
   stage: Stage;
-  result?: ComputeResult;
+  result?: R;
   error?: string;
-  params: Params;
+  params: P;
 }
 
-interface Job {
+/** how a parameter set becomes a structure, and its excitation results a result */
+export interface SolveModel<P, R> {
+  build(p: P): Structure;
+  combine(st: Structure, levels: number[], results: TaskResult[], t0: number, p: P): R;
+}
+
+const TRACE_MODEL: SolveModel<Params, ComputeResult> = {
+  build: buildStructure,
+  combine: (st, levels, results, t0) => combineResults(st, levels, results, t0),
+};
+
+interface Job<P> {
   id: number;
   st: Structure;
-  params: Params;
+  params: P;
   stage: Stage;
   levels: number[];
   pending: TaskSpec[];
@@ -41,29 +52,30 @@ interface Job {
  * Newer requests supersede older ones (latest wins); after a fast "live"
  * stage the high-precision "final" stage follows automatically.
  */
-export class LiveSolver {
-  private workers: { w: Worker; job: Job | null }[] = [];
-  private job: Job | null = null;
+export class LiveSolver<P = Params, R = ComputeResult> {
+  private workers: { w: Worker; job: Job<P> | null }[] = [];
+  private job: Job<P> | null = null;
   private nextId = 1;
   private latestKey = '';
   /** precise results by parameter set, so undo/redo and toggling are instant */
-  private finalCache = new Map<string, ComputeResult>();
+  private finalCache = new Map<string, R>();
   busyChanged: (busy: boolean, stage: Stage | null) => void = () => {};
 
   constructor(
-    private onUpdate: (u: LiveUpdate) => void,
+    private onUpdate: (u: LiveUpdate<P, R>) => void,
     private levels: () => { drag: [number, number]; live: [number, number]; final: [number, number] },
     private isInteracting: () => boolean,
     private autoPrecise: () => boolean = () => false,
+    private model: SolveModel<P, R> = TRACE_MODEL as unknown as SolveModel<P, R>,
   ) {
     for (let i = 0; i < CORES; i++) {
-      const slot = { w: null as unknown as Worker, job: null as Job | null };
+      const slot = { w: null as unknown as Worker, job: null as Job<P> | null };
       this.spawn(slot);
       this.workers.push(slot);
     }
   }
 
-  private spawn(slot: { w: Worker; job: Job | null }): void {
+  private spawn(slot: { w: Worker; job: Job<P> | null }): void {
     const w = makeWorker();
     slot.w = w;
     slot.job = null;
@@ -86,7 +98,7 @@ export class LiveSolver {
    * caches); workers busy with expensive fine-mesh tasks are replaced at once,
    * otherwise a precise run would block live updates for seconds.
    */
-  private supersede(job: Job): void {
+  private supersede(job: Job<P>): void {
     job.cancelled = true;
     job.pending = [];
     if (Math.max(...job.levels) < 4) return;
@@ -98,21 +110,21 @@ export class LiveSolver {
   }
 
   /** live update: coarse while interacting, otherwise the finer live stage */
-  request(params: Params): void {
+  request(params: P): void {
     this.start(params, this.isInteracting() ? 'drag' : 'live');
   }
 
   /** run the precise stage for the current parameters */
-  refine(params: Params): void {
+  refine(params: P): void {
     this.start(params, 'final');
   }
 
-  private cacheKey(params: Params): string {
+  private cacheKey(params: P): string {
     const f = this.levels().final;
     return f.join(',') + '|' + JSON.stringify(params);
   }
 
-  private start(params: Params, stage: Stage): void {
+  private start(params: P, stage: Stage): void {
     const key = JSON.stringify(params);
     this.latestKey = key;
     const cached = this.finalCache.get(this.cacheKey(params));
@@ -128,14 +140,14 @@ export class LiveSolver {
     if (this.job && !this.job.cancelled) this.supersede(this.job);
     let st: Structure;
     try {
-      st = buildStructure(params);
+      st = this.model.build(params);
     } catch (e) {
       this.onUpdate({ stage, error: String((e as Error).message ?? e), params });
       return;
     }
     const lv = this.levels();
     const levels = lv[stage];
-    const job: Job = {
+    const job: Job<P> = {
       id: this.nextId++,
       st,
       params,
@@ -167,7 +179,7 @@ export class LiveSolver {
     }
   }
 
-  private handle(slot: { w: Worker; job: Job | null }, msg: WorkerResponse): void {
+  private handle(slot: { w: Worker; job: Job<P> | null }, msg: WorkerResponse): void {
     const job = slot.job;
     slot.job = null;
     if (job) {
@@ -182,7 +194,7 @@ export class LiveSolver {
     this.pump();
   }
 
-  private check(job: Job): void {
+  private check(job: Job<P>): void {
     if (job.cancelled || job !== this.job) return;
     if (job.failed && job.running === 0) {
       this.job = null;
@@ -192,9 +204,9 @@ export class LiveSolver {
     }
     if (job.pending.length || job.running) return;
     this.job = null;
-    let result: ComputeResult;
+    let result: R;
     try {
-      result = combineResults(job.st, job.levels, job.results, job.t0);
+      result = this.model.combine(job.st, job.levels, job.results, job.t0, job.params);
     } catch (e) {
       this.onUpdate({ stage: job.stage, error: String((e as Error).message ?? e), params: job.params });
       this.busyChanged(false, null);

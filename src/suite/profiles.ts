@@ -1,7 +1,7 @@
-// The list of profiles of one tool (traces or vias): in memory while the page
+// The list of profiles of one tool (traces, vias or crosstalk): in memory while the page
 // is open, written to the shared project storage shortly after each change.
 
-import { loadProject, updateProject, type ProfileKind, type ProfileOf } from './project';
+import { loadProject, updateProject, ACTIVE_KEY, type ProfileKind, type ProfileOf } from './project';
 
 export class ProfileBook<K extends ProfileKind> {
   items: ProfileOf<K>[];
@@ -11,7 +11,7 @@ export class ProfileBook<K extends ProfileKind> {
   constructor(readonly kind: K) {
     const p = loadProject();
     this.items = p[kind] as ProfileOf<K>[];
-    this.activeId = kind === 'traces' ? p.activeTrace : p.activeVia;
+    this.activeId = p[ACTIVE_KEY[kind]];
     window.addEventListener('pagehide', () => this.flush());
   }
 
@@ -68,7 +68,7 @@ export class ProfileBook<K extends ProfileKind> {
   reload(): void {
     const p = loadProject();
     this.items = p[this.kind] as ProfileOf<K>[];
-    this.activeId = this.kind === 'traces' ? p.activeTrace : p.activeVia;
+    this.activeId = p[ACTIVE_KEY[this.kind]];
   }
 
   /**
@@ -83,7 +83,7 @@ export class ProfileBook<K extends ProfileKind> {
     const ids = (l: { id: string }[]) => l.map((x) => x.id).join();
     if (ids(list) !== ids(this.items)) {
       this.items = list;
-      this.activeId = this.kind === 'traces' ? p.activeTrace : p.activeVia;
+      this.activeId = p[ACTIVE_KEY[this.kind]];
       return true;
     }
     list.forEach((o, i) => {
@@ -102,8 +102,7 @@ export class ProfileBook<K extends ProfileKind> {
     clearTimeout(this.timer);
     updateProject((p) => {
       (p[this.kind] as ProfileOf<K>[]) = this.items;
-      if (this.kind === 'traces') p.activeTrace = this.activeId;
-      else p.activeVia = this.activeId;
+      p[ACTIVE_KEY[this.kind]] = this.activeId;
     });
   }
 }

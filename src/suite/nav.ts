@@ -2,11 +2,12 @@
 import { el } from '../ui/dom';
 import './suite.css';
 
-export type SuitePage = 'trace' | 'via';
+export type SuitePage = 'trace' | 'via' | 'xtalk';
 
 const PAGES: { id: SuitePage; href: string; label: string; title: string }[] = [
   { id: 'trace', href: './index.html', label: 'Leiterbahn', title: 'Impedanz von Leiterbahnen (2D-Feldlöser im Querschnitt)' },
   { id: 'via', href: './via.html', label: 'Via', title: 'Impedanz, L, C und Frequenzgang von Vias im Lagenaufbau' },
+  { id: 'xtalk', href: './xtalk.html', label: 'Crosstalk', title: 'Übersprechen zwischen Leitungen: NEXT, FEXT, Zeit- und Frequenzbereich' },
 ];
 
 export function suiteNav(current: SuitePage): HTMLElement {

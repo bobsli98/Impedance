@@ -5,9 +5,9 @@ import { toUnit, fromUnit, UNIT_LABEL, fmt, type LengthUnit } from '../../app/un
 import { el } from '../../ui/dom';
 
 export interface NumSpec {
-  sym: string;
-  label: string;
-  kind: 'len' | 'num' | 'int' | 'freq' | 'ohm' | 'ps';
+  sym: string | (() => string);
+  label: string | (() => string);
+  kind: 'len' | 'num' | 'int' | 'freq' | 'ohm' | 'ps' | 'mv';
   min: number;
   max: number;
   log?: boolean;
@@ -19,9 +19,14 @@ export interface NumSpec {
   /** only offered in expert mode */
   advanced?: boolean;
   title?: string;
+  /** dimension of the drawing to highlight while the row is hovered */
+  dim?: string;
+  /** marker after the label (e.g. a value taken from the linked stackup) and its click */
+  mark?: () => { cls: string; text: string; title: string } | null;
+  onMark?: () => void;
 }
 
-const UNIT_OF: Record<NumSpec['kind'], string> = { len: '', num: '', int: '', freq: 'GHz', ohm: 'Ω', ps: 'ps' };
+const UNIT_OF: Record<NumSpec['kind'], string> = { len: '', num: '', int: '', freq: 'GHz', ohm: 'Ω', ps: 'ps', mv: 'mV' };
 
 export class NumRow {
   readonly root: HTMLElement;
@@ -31,17 +36,32 @@ export class NumRow {
   private range: [number, number];
   /** the text sync() last put into the field */
   private shownText = '';
+  private sym: HTMLElement;
+  private lbl: HTMLElement;
+  private markBtn: HTMLButtonElement | null = null;
 
   constructor(
     readonly spec: NumSpec,
-    private ctx: { unit: () => LengthUnit; expert: () => boolean; setInteracting: (v: boolean) => void; release: () => void },
+    private ctx: { unit: () => LengthUnit; expert: () => boolean; setInteracting: (v: boolean) => void; release: () => void; highlight?: (dim: string | null) => void },
   ) {
-    const sym = el('span', { class: 'sym' }, [spec.sym]);
-    const lbl = el('span', { class: 'lbl', title: spec.title ?? spec.label }, [spec.label]);
+    const text = (v: string | (() => string)) => (typeof v === 'function' ? v() : v);
+    const sym = (this.sym = el('span', { class: 'sym' }, [text(spec.sym)]));
+    const lbl = (this.lbl = el('span', { class: 'lbl', title: spec.title ?? text(spec.label) }, [text(spec.label)]));
     this.input = el('input', { type: 'text', inputmode: 'decimal', spellcheck: 'false', 'aria-label': spec.label }) as HTMLInputElement;
     this.unit = el('span', { class: 'unit' });
     this.slider = el('input', { type: 'range', min: '0', max: '1000', step: '1', class: 'slider', 'aria-label': spec.label }) as HTMLInputElement;
-    this.root = el('div', { class: 'prow' }, [el('div', { class: 'prow-head' }, [sym, lbl, el('div', { class: 'num' }, [this.input, this.unit])]), this.slider]);
+    const head = el('div', { class: 'prow-head' }, [sym, lbl]);
+    if (spec.mark) {
+      this.markBtn = el('button', { type: 'button', class: 'link-mark', tabindex: '-1' }) as HTMLButtonElement;
+      this.markBtn.addEventListener('click', () => spec.onMark?.());
+      head.append(this.markBtn);
+    }
+    head.append(el('div', { class: 'num' }, [this.input, this.unit]));
+    this.root = el('div', { class: 'prow' }, [head, this.slider]);
+    if (spec.dim && ctx.highlight) {
+      this.root.addEventListener('mouseenter', () => ctx.highlight!(spec.dim!));
+      this.root.addEventListener('mouseleave', () => ctx.highlight!(null));
+    }
     this.range = [spec.min, spec.max];
     const input = this.input;
     input.addEventListener('focus', () => input.select());
@@ -147,6 +167,19 @@ export class NumRow {
   sync(force = false): void {
     const s = this.spec;
     const v = s.get();
+    if (typeof s.sym === 'function') this.sym.textContent = s.sym();
+    if (typeof s.label === 'function') {
+      this.lbl.textContent = s.label();
+      if (!s.title) this.lbl.title = this.lbl.textContent;
+    }
+    if (this.markBtn) {
+      const m = s.mark!();
+      this.markBtn.className = 'link-mark' + (m ? ' ' + m.cls : '');
+      this.markBtn.textContent = m?.text ?? '';
+      this.markBtn.title = m?.title ?? '';
+      this.root.classList.toggle('linked', m?.cls === 'from');
+      this.root.classList.toggle('overridden', m?.cls === 'over');
+    }
     const u = this.ctx.unit();
     this.unit.textContent = s.kind === 'len' ? UNIT_LABEL[u] : UNIT_OF[s.kind];
     let [a, b] = [s.min, s.max];

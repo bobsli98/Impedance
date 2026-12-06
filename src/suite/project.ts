@@ -9,6 +9,7 @@
 
 import type { Params, Topology } from '../core/types';
 import type { ViaParams } from '../via/types';
+import type { XParams } from '../xtalk/types';
 import type { StackMode } from '../via/store';
 import { sanitizeQuick, sanitizeStackup, layerZ, type QuickStack, type Stackup } from './stackup';
 import { traceFromLayer } from './traceLink';
@@ -91,16 +92,53 @@ export interface ViaProfile {
   result?: ViaSummary;
 }
 
+export interface XtalkSummary {
+  key: string;
+  precise: boolean;
+  diff: boolean;
+  vicDiff: boolean;
+  /** peak crosstalk at the victim's near and far end, relative to the aggressor step */
+  next: number;
+  fext: number;
+  /** the aggressor's and the victim's impedance (pairs: differential) */
+  zA: number;
+  zV: number;
+  /** backward coupling coefficient and the aggressor's delay over the coupled length (ps) */
+  kb: number;
+  td: number;
+  relErr: number;
+}
+
+export type XMetricKey = 'next' | 'fext' | 'max';
+
+export interface XtalkProfile {
+  id: string;
+  name: string;
+  params: XParams;
+  /** the signal layer the cross-section follows, as a trace profile does */
+  link: TraceLink | null;
+  overrides: LinkKey[];
+  /** crosstalk limit in percent and the figure it applies to */
+  limit: number;
+  metric: XMetricKey;
+  report?: boolean;
+  result?: XtalkSummary;
+}
+
 export interface Project {
   name: string;
   traces: TraceProfile[];
   vias: ViaProfile[];
+  xtalks: XtalkProfile[];
   activeTrace: string;
   activeVia: string;
+  activeXtalk: string;
 }
 
-export type ProfileKind = 'traces' | 'vias';
-export type ProfileOf<K extends ProfileKind> = K extends 'traces' ? TraceProfile : ViaProfile;
+export type ProfileKind = 'traces' | 'vias' | 'xtalks';
+export type ProfileOf<K extends ProfileKind> = K extends 'traces' ? TraceProfile : K extends 'vias' ? ViaProfile : XtalkProfile;
+/** where the project keeps the active profile of each tool */
+export const ACTIVE_KEY = { traces: 'activeTrace', vias: 'activeVia', xtalks: 'activeXtalk' } as const;
 
 // ---------------------------------------------------------------- storage
 export const PROJECT_KEY = 'suite-project';
@@ -115,6 +153,7 @@ const target = (v: unknown, d: number) => (typeof v === 'number' && isFinite(v) 
 function cleanSummary<T>(v: unknown): T | undefined {
   if (!isObj(v) || typeof v.key !== 'string') return undefined;
   const out: Record<string, unknown> = { key: v.key, precise: v.precise === true, diff: v.diff === true };
+  if (typeof v.vicDiff === 'boolean') out.vicDiff = v.vicDiff;
   for (const [k, x] of Object.entries(v)) if (typeof x === 'number' && isFinite(x)) out[k] = x;
   return out as T;
 }
@@ -127,6 +166,7 @@ export function sanitizeProject(raw: unknown): Project {
   const r = isObj(raw) ? raw : {};
   const traces: TraceProfile[] = [];
   const vias: ViaProfile[] = [];
+  const xtalks: XtalkProfile[] = [];
   const ids = new Set<string>();
   const id = (v: unknown) => {
     let s = typeof v === 'string' && v.length > 0 && v.length <= 40 ? v : newId();
@@ -134,16 +174,19 @@ export function sanitizeProject(raw: unknown): Project {
     ids.add(s);
     return s;
   };
+  const linkOf = (l: unknown): TraceLink | null =>
+    isObj(l) && typeof l.layer === 'number'
+      ? {
+          ...(typeof l.id === 'string' && l.id.length <= 24 ? { id: l.id } : {}),
+          layer: Math.round(l.layer),
+          name: String(l.name ?? '').slice(0, 24),
+        }
+      : null;
+  const overridesOf = (link: TraceLink | null, o: unknown): LinkKey[] =>
+    link && Array.isArray(o) ? (o.filter((k) => (LINK_KEYS as readonly unknown[]).includes(k)) as LinkKey[]) : [];
   for (const t of Array.isArray(r.traces) ? r.traces : []) {
     if (!isObj(t) || !isObj(t.params)) continue;
-    const link: TraceLink | null =
-      isObj(t.link) && typeof t.link.layer === 'number'
-        ? {
-            ...(typeof t.link.id === 'string' && t.link.id.length <= 24 ? { id: t.link.id } : {}),
-            layer: Math.round(t.link.layer),
-            name: String(t.link.name ?? '').slice(0, 24),
-          }
-        : null;
+    const link = linkOf(t.link);
     traces.push({
       id: id(t.id),
       name: typeof t.name === 'string' ? t.name.slice(0, 60) : '',
@@ -151,7 +194,7 @@ export function sanitizeProject(raw: unknown): Project {
       target: target(t.target, 50),
       targetDiff: target(t.targetDiff, 100),
       link,
-      overrides: link && Array.isArray(t.overrides) ? (t.overrides.filter((k) => (LINK_KEYS as readonly unknown[]).includes(k)) as LinkKey[]) : [],
+      overrides: overridesOf(link, t.overrides),
       report: typeof t.report === 'boolean' ? t.report : undefined,
       result: cleanSummary<TraceSummary>(t.result),
     });
@@ -171,13 +214,30 @@ export function sanitizeProject(raw: unknown): Project {
       result: cleanSummary<ViaSummary>(v.result),
     });
   }
+  for (const x of Array.isArray(r.xtalks) ? r.xtalks : []) {
+    if (!isObj(x) || !isObj(x.params)) continue;
+    const link = linkOf(x.link);
+    xtalks.push({
+      id: id(x.id),
+      name: typeof x.name === 'string' ? x.name.slice(0, 60) : '',
+      params: x.params as unknown as XParams,
+      link,
+      overrides: overridesOf(link, x.overrides),
+      limit: typeof x.limit === 'number' && isFinite(x.limit) && x.limit > 0 && x.limit <= 100 ? x.limit : 3,
+      metric: x.metric === 'next' || x.metric === 'fext' ? x.metric : 'max',
+      report: typeof x.report === 'boolean' ? x.report : undefined,
+      result: cleanSummary<XtalkSummary>(x.result),
+    });
+  }
   const pick = (list: { id: string }[], a: unknown) => (list.some((p) => p.id === a) ? (a as string) : list[0]?.id ?? '');
   return {
     name: typeof r.name === 'string' ? r.name.slice(0, 80) : '',
     traces,
     vias,
+    xtalks,
     activeTrace: pick(traces, r.activeTrace),
     activeVia: pick(vias, r.activeVia),
+    activeXtalk: pick(xtalks, r.activeXtalk),
   };
 }
 
@@ -278,6 +338,21 @@ export function traceName(t: TraceProfile, s: Stackup | null): string {
   return t.name || traceAutoName(t, s);
 }
 
+/** automatic name of a crosstalk profile: where, what couples, at which spacing */
+export function xtalkAutoName(x: Pick<XtalkProfile, 'params' | 'link'>, s: Stackup | null): string {
+  const p = x.params;
+  const stacked = p.topology === 'broadside';
+  const where = x.link ? (s && resolveLink(s, x.link) !== null ? s.cu[resolveLink(s, x.link)!].name : x.link.name || `L${x.link.layer + 1}`) : stacked ? 'Nachbarlagen' : TOPO_LABEL[p.topology];
+  const vd = p.vicSame ? p.diff : p.vicDiff;
+  const kind = `${p.diff ? 'Diff' : 'SE'}→${vd ? 'Diff' : 'SE'}`;
+  const mm = (v: number) => `${Math.round(v * 1000) / 1000}`.replace('.', ',');
+  return `${where} · ${kind} · ${stacked ? `X ${mm(p.offset)}` : `D ${mm(p.gap)}`} mm`;
+}
+
+export function xtalkName(x: Pick<XtalkProfile, 'params' | 'link' | 'name'>, s: Stackup | null): string {
+  return x.name || xtalkAutoName(x, s);
+}
+
 /** automatic name from the (effective) signal path */
 export function viaAutoName(v: Pick<ViaProfile, 'params'>, s: Stackup): string {
   const n = (i: number) => s.cu[i]?.name ?? `L${i + 1}`;
@@ -312,6 +387,7 @@ export function viaStack(v: ViaProfile, shared: Stackup, quickStackup: (q: Quick
 
 // ---------------------------------------------------------------- result keys
 export const traceKey = (p: Params): string => JSON.stringify(p);
+export const xtalkKey = (p: XParams): string => JSON.stringify(p);
 export const viaKey = (s: Stackup, p: ViaParams): string => JSON.stringify([s, p]);
 
 /** deviation from the target in percent, or null without a result */
@@ -329,17 +405,18 @@ export interface ProjectFile {
   stackup: Stackup;
   traces: TraceProfile[];
   vias: ViaProfile[];
+  xtalks: XtalkProfile[];
 }
 
 export function projectFile(p: Project, stack: Stackup): ProjectFile {
-  return { app: 'Impedance Studio', kind: 'project', version: 1, units: 'mm, Ω, H, F, s, GHz', name: p.name, stackup: stack, traces: p.traces, vias: p.vias };
+  return { app: 'Impedance Studio', kind: 'project', version: 1, units: 'mm, Ω, H, F, s, GHz, ps', name: p.name, stackup: stack, traces: p.traces, vias: p.vias, xtalks: p.xtalks };
 }
 
 /** Parse a project file; throws with a message for anything else. */
 export function parseProjectFile(text: string): { project: Project; stackup: Stackup } {
   const o = JSON.parse(text);
   if (!isObj(o) || o.kind !== 'project') throw new Error('Keine Projektdatei von Impedance Studio');
-  const project = sanitizeProject({ ...o, activeTrace: undefined, activeVia: undefined });
+  const project = sanitizeProject({ ...o, activeTrace: undefined, activeVia: undefined, activeXtalk: undefined });
   return { project, stackup: sanitizeStackup(o.stackup) };
 }
 
@@ -356,6 +433,7 @@ export interface CsvRowsInput {
   /** effective parameters (links applied) and results of each trace profile */
   traces: { profile: TraceProfile; params: Params; layer: string; refs: string; result?: TraceSummary }[];
   vias: { profile: ViaProfile; params: ViaParams; stack: Stackup; result?: ViaSummary }[];
+  xtalks?: { profile: XtalkProfile; params: XParams; layer: string; result?: XtalkSummary }[];
   /** length unit factor and label for the table */
   unit: { label: string; toUnit: (mm: number) => number };
 }
@@ -411,5 +489,33 @@ export function profilesCSV(inp: CsvRowsInput): string {
         : 'gemeinsamer Lagenaufbau',
     ]);
   });
+  const xt = inp.xtalks ?? [];
+  if (xt.length) {
+    rows.push([]);
+    rows.push(['Crosstalk']);
+    rows.push([
+      'Nr', 'Profil', 'Lage', 'Leitungsart', 'Aggressor', 'Victim', `W [${u.label}]`, `S [${u.label}]`, `W Victim [${u.label}]`, `S Victim [${u.label}]`, `D [${u.label}]`, `X [${u.label}]`,
+      `Hs [${u.label}]`, 'Beidseitig', `Guard W [${u.label}]`, `T [${u.label}]`, `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', `Länge [${u.label}]`, 'Anstiegszeit [ps]', 'Abschluss',
+      'Grenzwert [%]', 'Bezug', 'NEXT [%]', 'FEXT [%]', 'NEXT [mV]', 'FEXT [mV]', 'Z Aggressor [Ω]', 'Z Victim [Ω]', 'Kb [%]', 'Laufzeit [ps]', 'Bewertung', 'Lokal überschrieben',
+    ]);
+    const TERM: Record<string, string> = { matched: 'angepasst', series: 'Serie', custom: 'eigene' };
+    const METRIC: Record<string, string> = { next: 'NEXT', fext: 'FEXT', max: 'NEXT und FEXT' };
+    xt.forEach((x, i) => {
+      const p = x.params, r = x.result;
+      const bs = p.topology === 'broadside';
+      const twoSided = p.topology !== 'microstrip';
+      const vd = p.vicSame ? p.diff : p.vicDiff;
+      const wv = p.vicSame ? p.w : p.wv, sv = p.vicSame ? p.s : p.sv;
+      const m = r ? (x.profile.metric === 'next' ? r.next : x.profile.metric === 'fext' ? r.fext : Math.max(r.next, r.fext)) : undefined;
+      rows.push([
+        String(i + 1), xtalkName(x.profile, inp.stack), x.profile.link ? x.layer : 'eigene Werte', bs ? 'Nachbarlage' : TOPO_LABEL[p.topology], p.diff ? 'Paar' : 'Single', vd ? 'Paar' : 'Single',
+        L(p.w), p.diff ? L(p.s) : '', L(wv), vd ? L(sv) : '', bs ? '' : L(p.gap), bs ? L(p.offset) : '', bs ? L(p.hs) : '', !bs && p.both ? 'ja' : 'nein', !bs && p.guard ? L(p.wg) : '',
+        L(p.t), L(p.h1), n(p.er1), twoSided ? L(effH2(p)) : '', twoSided ? n(p.er2) : '', L(p.len), n(p.rise), TERM[p.term],
+        n(x.profile.limit), METRIC[x.profile.metric], n(r ? r.next * 100 : undefined), n(r ? r.fext * 100 : undefined), n(r ? r.next * p.swing : undefined), n(r ? r.fext * p.swing : undefined),
+        n(r?.zA, 5), n(r?.zV, 5), n(r ? r.kb * 100 : undefined), n(r?.td), m === undefined ? '' : m <= x.profile.limit / 100 ? 'eingehalten' : 'überschritten',
+        x.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
+      ]);
+    });
+  }
   return '﻿' + rows.map((r) => r.map((c) => q(c)).join(';')).join('\r\n') + '\r\n';
 }

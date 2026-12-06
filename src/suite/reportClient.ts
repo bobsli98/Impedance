@@ -1,9 +1,9 @@
 // One worker for the report's missing results, jobs run one after another.
 
 import type { ReportJob } from './report.worker';
-import type { TraceSummary, ViaSummary } from './project';
+import type { TraceSummary, ViaSummary, XtalkSummary } from './project';
 
-type Reply = { id: number; ok: true; summary: TraceSummary | ViaSummary } | { id: number; ok: false; error: string };
+type Reply = { id: number; ok: true; summary: TraceSummary | ViaSummary | XtalkSummary } | { id: number; ok: false; error: string };
 type Job = ReportJob extends infer J ? (J extends { id: number } ? Omit<J, 'id'> : never) : never;
 
 export class ReportRunner {

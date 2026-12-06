@@ -5,6 +5,7 @@ export type ScalarKind = 'emag' | 'potential' | 'energy';
 
 /** Potential range of a field mode. */
 export function potentialRange(field: FieldData, mode: number): [number, number] {
+  if (field.ranges?.[mode]) return field.ranges[mode];
   const name = field.modeNames[mode] ?? '';
   if (name.startsWith('Differenziell')) return [-0.5, 0.5];
   if (name.startsWith('Gleichtakt')) return [0, 0.5];
@@ -230,7 +231,7 @@ export class SampleGrid {
           xr = c[1][0];
         }
         const i0 = Math.max(0, Math.floor((xl - x0) / dx)), i1 = Math.min(nx - 1, Math.floor((xr - x0) / dx));
-        for (let i = i0; i <= i1; i++) this.solid[k * nx + i] = tr.cond;
+        for (let i = i0; i <= i1; i++) this.solid[k * nx + i] = tr.ground ? 255 : tr.cond;
       }
     }
   }

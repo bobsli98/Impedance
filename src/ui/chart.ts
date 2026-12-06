@@ -17,6 +17,8 @@ export interface ChartOptions {
   hline?: { y: number; label: string };
   /** short name of the x quantity, used to annotate target crossings */
   xName?: string;
+  /** mark and label where the first series crosses hline (default on) */
+  crossings?: boolean;
   /** text shown without data (two lines) */
   empty?: [string, string];
 }
@@ -206,7 +208,7 @@ export class LineChart {
       ctx.fillStyle = 'rgba(120,220,140,0.9)';
       ctx.fillText(this.opts.hline.label, pad.l + 6, y - 5);
       // where the (solver) curve crosses the target
-      const pts = this.series[0]?.points ?? [];
+      const pts = this.opts.crossings === false ? [] : (this.series[0]?.points ?? []);
       const ty = this.opts.hline.y;
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], c = pts[i];
