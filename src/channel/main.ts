@@ -85,7 +85,7 @@ function refresh(): void {
   const inputs = resolveChannel(store.params, prj, stack)
     .items.filter((i) => !i.error && i.input)
     .map((i) => i.input!);
-  models.prune(new Set(inputs.map((i) => ('key' in i ? i.key : ''))));
+  models.prune(new Set(inputs.flatMap((i) => ('key' in i ? [i.key, ...(i.kind === 'trace' && i.xt ? [i.xt.key] : [])] : []))));
   models.need(inputs);
   try {
     ev = evaluate(store.params, prj, stack, models);

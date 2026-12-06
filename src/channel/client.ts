@@ -5,10 +5,12 @@
 import type { ModeLine } from '../via/types';
 import { PRECISION_LEVELS } from '../app/store';
 import { VIA_LEVELS } from '../via/store';
+import { X_LEVELS } from '../xtalk/store';
 import type { ElInput, ElModels, TraceModel } from './resolve';
 import type { ModelJob } from './channel.worker';
+import type { XtSol } from './xt';
 
-type Model = TraceModel | ModeLine;
+type Model = TraceModel | ModeLine | XtSol;
 type Job = ModelJob extends infer J ? (J extends ModelJob ? Omit<J, 'id'> : never) : never;
 type Reply = { id: number; ok: true; model: Model } | { id: number; ok: false; error: string };
 
@@ -39,6 +41,7 @@ export class ModelCache implements ElModels {
 
   trace = (key: string): TraceModel | undefined => this.mem.get(key) as TraceModel | undefined;
   via = (key: string): ModeLine | undefined => this.mem.get(key) as ModeLine | undefined;
+  xtalk = (key: string): XtSol | undefined => this.mem.get(key) as XtSol | undefined;
 
   error(key: string): string | undefined {
     return this.errors.get(key);
@@ -56,6 +59,14 @@ export class ModelCache implements ElModels {
   need(inputs: ElInput[]): boolean {
     let all = true;
     for (const inp of inputs) {
+      if (inp.kind === 'trace' && inp.xt && !this.xtalk(inp.xt.key)) {
+        all = false;
+        const k = inp.xt.key;
+        if (!this.pending.has(k) && !this.errors.has(k)) {
+          this.pending.add(k);
+          this.queue.push({ kind: 'xtalk', key: k, params: inp.xt.params, levels: X_LEVELS.standard });
+        }
+      }
       if (inp.kind === 'trace') {
         if (this.trace(inp.key)) continue;
         all = false;

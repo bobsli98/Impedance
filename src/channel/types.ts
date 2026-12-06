@@ -2,6 +2,21 @@
 // vias) and simple parts, cascaded. Lengths in mm, time in ps, frequencies in
 // GHz, data rate in Gbit/s.
 
+/**
+ * which way an aggressor's signal runs: as the channel's (its far-end
+ * crosstalk reaches the receiver) or against it (its near-end crosstalk)
+ */
+export type XtDir = 'fext' | 'next';
+
+/** a neighbouring signal along a trace, from a crosstalk profile */
+export interface XtAgg {
+  /** id of the crosstalk profile */
+  ref: string;
+  /** coupled length (mm), at most the trace's */
+  len: number;
+  dir: XtDir;
+}
+
 /** a trace profile of the project, over a length */
 export interface TraceEl {
   id: string;
@@ -9,6 +24,8 @@ export interface TraceEl {
   /** id of the trace profile */
   ref: string;
   len: number;
+  /** an aggressor running alongside */
+  xt?: XtAgg;
 }
 
 /** a via profile of the project */

@@ -165,6 +165,9 @@ export interface ChannelSummary {
   eyeH: number;
   eyeW: number;
   ui: number;
+  /** aggressors: how far their noise closes the eye in the worst case, and the height left (fractions of the step) */
+  xt?: number;
+  eyeHX?: number;
 }
 
 /** a signal path from the trace and via profiles of the project */
@@ -728,14 +731,14 @@ export function profilesCSV(inp: CsvRowsInput): string {
     rows.push(['Kanäle']);
     rows.push([
       'Nr', 'Profil', 'Kette', 'Modus', 'Port-Impedanz [Ω]', `Länge [${u.label}]`, 'Datenrate [Gbit/s]', 'Anstiegszeit [ps]', 'Laufzeit [ps]', 'Z min (TDR) [Ω]', 'Z max (TDR) [Ω]',
-      'Nyquist [GHz]', '|S21| [dB]', '|S11| [dB]', 'Augenhöhe [%]', 'Augenbreite [ps]', 'Augenbreite [% UI]', 'Hinweis',
+      'Nyquist [GHz]', '|S21| [dB]', '|S11| [dB]', 'Augenhöhe [%]', 'Augenbreite [ps]', 'Augenbreite [% UI]', 'Übersprechen [%]', 'Augenhöhe mit Übersprechen [%]', 'Hinweis',
     ]);
     ch.forEach((c, i) => {
       const p = c.params, r = c.result;
       rows.push([
         String(i + 1), c.name, c.chain, p.diff ? 'differenziell' : 'single-ended', n(p.diff ? p.zRefDiff : p.zRef), L(c.len), n(p.rate), n(p.rise),
         n(r?.delay), n(r?.zmin, 4), n(r?.zmax, 4), n(r?.fN), n(r?.il, 3), n(r?.rl, 3), n(r ? r.eyeH * 100 : undefined, 3), n(r?.eyeW, 3),
-        n(r && r.ui ? (r.eyeW / r.ui) * 100 : undefined, 3), c.error ?? '',
+        n(r && r.ui ? (r.eyeW / r.ui) * 100 : undefined, 3), n(r?.xt !== undefined ? r.xt * 100 : undefined, 3), n(r?.eyeHX !== undefined ? r.eyeHX * 100 : undefined, 3), c.error ?? '',
       ]);
     });
   }

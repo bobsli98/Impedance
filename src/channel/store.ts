@@ -135,10 +135,10 @@ export class ChStore {
     return id;
   }
 
-  updateElement(id: string, patch: Partial<Omit<ChElement, 'id' | 'kind'>>): void {
+  /** a different profile is a step of its own (or what `step` says); values typed or dragged merge */
+  updateElement(id: string, patch: Partial<Omit<ChElement, 'id' | 'kind'>>, step = 'ref' in patch): void {
     const list = this.params.elements.map((e) => (e.id === id ? ({ ...e, ...patch } as ChElement) : e));
-    // a different profile is a step of its own; values typed or dragged merge
-    this.setElements(list, 'ref' in patch);
+    this.setElements(list, step);
   }
 
   moveElement(id: string, dir: -1 | 1): void {

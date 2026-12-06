@@ -5,9 +5,12 @@
 import type { Params } from '../core/types';
 import type { ViaParams, ModeLine } from '../via/types';
 import type { Stackup } from '../suite/stackup';
-import { traceEffective, viaEffective } from '../suite/effective';
-import { traceIsDiff, traceName, viaAutoName, traceKey, viaKey, newId, type Project, type TraceSummary } from '../suite/project';
-import { DEFAULT_CHANNEL, type ChannelParams, type ChElement } from './types';
+import { traceEffective, viaEffective, xtalkEffective } from '../suite/effective';
+import { traceIsDiff, traceName, viaAutoName, xtalkName, traceKey, viaKey, newId, type Project, type TraceSummary, type XtalkProfile } from '../suite/project';
+import { geomKey, victimOf } from '../xtalk/geometry';
+import type { XParams } from '../xtalk/types';
+import { DEFAULT_CHANNEL, type ChannelParams, type ChElement, type XtDir } from './types';
+import type { XtSol } from './xt';
 import type { Seg } from './model';
 import { MU0, type CondModel } from './loss';
 
@@ -30,7 +33,10 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
   const elements: ChElement[] = [];
   for (const e of Array.isArray(r.elements) ? r.elements.slice(0, 40) : []) {
     if (!isObj(e)) continue;
-    if (e.kind === 'trace' && typeof e.ref === 'string') elements.push({ id: id(e.id), kind: 'trace', ref: e.ref, len: num(e.len, 0, 2000, 25) });
+    if (e.kind === 'trace' && typeof e.ref === 'string') {
+      const x = isObj(e.xt) && typeof e.xt.ref === 'string' ? { ref: e.xt.ref, len: num(e.xt.len, 0, 2000, 25), dir: (e.xt.dir === 'next' ? 'next' : 'fext') as XtDir } : undefined;
+      elements.push({ id: id(e.id), kind: 'trace', ref: e.ref, len: num(e.len, 0, 2000, 25), ...(x ? { xt: x } : {}) });
+    }
     else if (e.kind === 'via' && typeof e.ref === 'string') elements.push({ id: id(e.id), kind: 'via', ref: e.ref });
     else if (e.kind === 'line')
       elements.push({ id: id(e.id), kind: 'line', name: str(e.name, 40), z: num(e.z, 1, 2000, 50), eeff: num(e.eeff, 1, 20, 3), len: num(e.len, 0, 2000, 10), tand: num(e.tand, 0, 0.2, 0), ac: num(e.ac, 0, 1000, 0) });
@@ -54,10 +60,18 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
 // ---------------------------------------------------------------- resolve
 /** what the model of an element needs */
 export type ElInput =
-  | { kind: 'trace'; key: string; params: Params; tand: number; len: number }
+  | { kind: 'trace'; key: string; params: Params; tand: number; len: number; xt?: XtInput }
   | { kind: 'via'; key: string; stack: Stackup; params: ViaParams }
   | { kind: 'line'; z: number; eeff: number; len: number; tand: number; ac: number }
   | { kind: 'part'; c: number; l: number; r: number };
+
+/** what an aggressor along a trace needs: its cross-section (key: of the solution), the coupled length, its direction */
+export interface XtInput {
+  key: string;
+  params: XParams;
+  len: number;
+  dir: XtDir;
+}
 
 export interface ElInfo {
   el: ChElement;
@@ -75,6 +89,10 @@ export interface ElInfo {
   input?: ElInput;
   error?: string;
   warn?: string;
+  /** the aggressor along a trace: its profile's name, where it lies */
+  xt?: { label: string; layerText: string };
+  /** why the aggressor is left out or may not fit */
+  xtWarn?: string;
 }
 
 export const KIND_LABEL: Record<ChElement['kind'], string> = { trace: 'Leiterbahn', via: 'Via', line: 'Leitung', part: 'Bauteil' };
@@ -103,7 +121,7 @@ export interface Resolved {
   ok: boolean;
 }
 
-export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | 'vias'>, shared: Stackup): Resolved {
+export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | 'vias'> & { xtalks?: XtalkProfile[] }, shared: Stackup): Resolved {
   const name = (i: number) => shared.cu[i]?.name ?? `L${i + 1}`;
   const mode = (d: boolean) => (d ? 'differenziell' : 'single-ended');
   let cur: number | null = null;
@@ -125,6 +143,23 @@ export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | '
       info.tand = lt ?? p.tand;
       info.tandFrom = lt !== null ? 'Lagenaufbau' : 'Kanal';
       info.input = { kind: 'trace', key: traceKey(eff.params), params: eff.params, tand: info.tand, len: el.len };
+      if (el.xt) {
+        const x = (prj.xtalks ?? []).find((q) => q.id === el.xt!.ref);
+        if (!x) info.xtWarn = 'Das Crosstalk-Profil des Aggressors gibt es nicht mehr – bleibt unberücksichtigt';
+        else {
+          const xe = xtalkEffective(x, shared);
+          // the victim's layer: on neighbouring layers the second one
+          const vl = xe.idx2 ?? xe.idx;
+          info.xt = { label: xtalkName(x, shared), layerText: vl !== null ? name(vl) : '' };
+          const vd = victimOf(xe.params).diff;
+          if (vd !== p.diff) info.xtWarn = `Das Opfer im Crosstalk-Profil ist ${mode(vd)}, der Kanal ${mode(p.diff)} – bleibt unberücksichtigt`;
+          else {
+            if (vl !== null && eff.idx !== null && vl !== eff.idx && vl !== eff.idx2) info.xtWarn = `Das Opfer im Crosstalk-Profil liegt auf ${name(vl)}, die Leiterbahn auf ${name(eff.idx)}`;
+            else if (xe.error) info.xtWarn = `Crosstalk-Profil, Verknüpfung: ${xe.error}`;
+            info.input.xt = { key: 'xs:' + geomKey(xe.params), params: xe.params, len: Math.min(el.xt.len, el.len), dir: el.xt.dir };
+          }
+        }
+      }
     } else if (el.kind === 'via') {
       const v = prj.vias.find((x) => x.id === el.ref);
       if (!v) return { ...info, label: 'Profil fehlt', error: 'Das Via-Profil gibt es nicht mehr – ein anderes wählen' };
@@ -163,6 +198,8 @@ export type TraceModel = TraceSummary & { cond?: CondModel };
 export interface ElModels {
   trace: (key: string) => TraceModel | undefined;
   via: (key: string) => ModeLine | undefined;
+  /** solved cross-sections of crosstalk profiles */
+  xtalk?: (key: string) => XtSol | undefined;
 }
 
 /** the segment of an element, or null while its model is missing */

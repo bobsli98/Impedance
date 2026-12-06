@@ -140,7 +140,7 @@ export function xtalkRow(x: XtalkProfile, shared: Stackup): XtalkRow {
 }
 
 /** A channel as computed: its elements resolved against the project's profiles. */
-export function channelRow(c: ChannelProfile, prj: Pick<Project, 'traces' | 'vias'>, shared: Stackup): ChannelRow {
+export function channelRow(c: ChannelProfile, prj: Pick<Project, 'traces' | 'vias'> & { xtalks?: Project['xtalks'] }, shared: Stackup): ChannelRow {
   const params = sanitizeChannel(c.params);
   const r = resolveChannel(params, prj, shared);
   const bad = r.items.find((i) => i.error);

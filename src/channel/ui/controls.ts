@@ -4,11 +4,12 @@
 
 import type { ChStore, NewElement } from '../store';
 import type { ChEval, ElState } from '../evaluate';
-import type { ChElement, LineEl, PartEl } from '../types';
+import type { ChElement, LineEl, PartEl, TraceEl, XtDir } from '../types';
 import type { Project } from '../../suite/project';
 import type { Stackup } from '../../suite/stackup';
-import { traceName, traceIsDiff, viaAutoName, updateProject } from '../../suite/project';
-import { traceEffective, viaEffective } from '../../suite/effective';
+import { traceName, traceIsDiff, viaAutoName, xtalkName, updateProject } from '../../suite/project';
+import { traceEffective, viaEffective, xtalkEffective } from '../../suite/effective';
+import { victimOf } from '../../xtalk/geometry';
 import { fmt } from '../../app/units';
 import { el, segmented, toggle } from '../../ui/dom';
 import { NumRow, type NumSpec } from '../../via/ui/numrow';
@@ -16,10 +17,16 @@ import { NumRow, type NumSpec } from '../../via/ui/numrow';
 export interface Catalog {
   traces: { id: string; name: string; diff: boolean; layer: number | null }[];
   vias: { id: string; name: string; diff: boolean; entry: number | null; exit: number | null }[];
+  /** crosstalk profiles: whether the victim is a pair, its layer, the profile's coupled length */
+  xtalks: { id: string; name: string; diff: boolean; layer: number | null; len: number }[];
 }
 
-export function catalogOf(prj: Pick<Project, 'traces' | 'vias'>, s: Stackup): Catalog {
+export function catalogOf(prj: Pick<Project, 'traces' | 'vias'> & { xtalks?: Project['xtalks'] }, s: Stackup): Catalog {
   return {
+    xtalks: (prj.xtalks ?? []).map((x) => {
+      const e = xtalkEffective(x, s);
+      return { id: x.id, name: xtalkName(x, s), diff: victimOf(e.params).diff, layer: e.idx2 ?? e.idx, len: e.params.len };
+    }),
     traces: prj.traces.map((t) => {
       const e = traceEffective(t, s);
       return { id: t.id, name: traceName(t, s), diff: traceIsDiff(e.params), layer: e.idx };
@@ -73,7 +80,7 @@ export class ChControls {
   private foil = el('select', { class: 'ch-foil-sel', title: 'Kupferfolie: setzt die Rauheit' }) as HTMLSelectElement;
   private foilRow: HTMLElement;
   private ev: ChEval | null = null;
-  private cat: Catalog = { traces: [], vias: [] };
+  private cat: Catalog = { traces: [], vias: [], xtalks: [] };
   private hi: string | null = null;
   selected: string | null = null;
   onHover: (id: string | null) => void = () => {};
@@ -310,7 +317,7 @@ export class ChControls {
       rows.push(r);
       return r.root;
     };
-    const upd = (patch: Record<string, unknown>) => s.updateElement(id, patch as Partial<Omit<ChElement, 'id' | 'kind'>>);
+    const upd = (patch: Record<string, unknown>, step?: boolean) => s.updateElement(id, patch as Partial<Omit<ChElement, 'id' | 'kind'>>, step);
 
     if (e0.kind === 'trace' || e0.kind === 'via') {
       const sel = el('select', { class: 'ch-ref', title: e0.kind === 'trace' ? 'Leiterbahn-Profil des Projekts' : 'Via-Profil des Projekts' }) as HTMLSelectElement;
@@ -341,6 +348,7 @@ export class ChControls {
       });
       if (e0.kind === 'trace') {
         body.push(num({ sym: 'ℓ', label: 'Länge', kind: 'len', min: 0.5, max: 300, log: true, hardMin: 0, hardMax: 2000, get: () => (cur() as { len: number } | undefined)?.len ?? 0, set: (v) => upd({ len: v }) }));
+        this.aggressor(cur as () => TraceEl | undefined, upd, num, body, syncers);
       }
     } else {
       const name = el('input', { type: 'text', class: 'ch-name', placeholder: e0.kind === 'line' ? 'Leitung' : 'Bauteil', maxlength: '40', spellcheck: 'false', title: 'Name (frei)' }) as HTMLInputElement;
@@ -405,14 +413,88 @@ export class ChControls {
       for (const r of rows) r.sync();
       const it = this.item(id);
       root.classList.toggle('err', !!it?.error);
-      root.classList.toggle('warn', !it?.error && !!it?.warn);
-      mark.textContent = it?.pending ? 'rechnet …' : it?.error || it?.warn ? '⚠' : '';
-      mark.className = 'ch-mark ' + (it?.pending ? 'busy' : it?.error ? 'err' : it?.warn ? 'warn' : '');
-      msg.textContent = it?.error ?? it?.warn ?? '';
-      msg.className = 'ch-msg ' + (it?.error ? 'err' : it?.warn ? 'warn' : '');
+      const warn = it?.warn ?? it?.xtWarn;
+      root.classList.toggle('warn', !it?.error && !!warn);
+      mark.textContent = it?.pending ? 'rechnet …' : it?.error || warn ? '⚠' : '';
+      mark.className = 'ch-mark ' + (it?.pending ? 'busy' : it?.error ? 'err' : warn ? 'warn' : '');
+      msg.textContent = it?.error ?? warn ?? '';
+      msg.className = 'ch-msg ' + (it?.error ? 'err' : warn ? 'warn' : '');
       info.textContent = it ? this.infoText(it) : '';
     };
     return { root, sync };
+  }
+
+  /** a neighbouring signal along a trace: crosstalk profile, coupled length, direction */
+  private aggressor(
+    cur: () => TraceEl | undefined,
+    upd: (patch: Record<string, unknown>, step?: boolean) => void,
+    num: (spec: NumSpec) => HTMLElement,
+    body: HTMLElement[],
+    syncers: (() => void)[],
+  ): void {
+    const s = this.store;
+    const sel = el('select', { class: 'ch-ref ch-xt', title: 'Ein Nachbarsignal neben dieser Leiterbahn, aus einem Crosstalk-Profil des Projekts (das Opfer ist der Kanal)' }) as HTMLSelectElement;
+    sel.addEventListener('change', () => {
+      const e = cur();
+      if (!e) return;
+      if (!sel.value) return upd({ xt: undefined }, true);
+      const x = this.cat.xtalks.find((q) => q.id === sel.value);
+      upd({ xt: { ref: sel.value, len: Math.min(e.xt?.len ?? x?.len ?? e.len, e.len), dir: e.xt?.dir ?? 'fext' } }, true);
+    });
+    const open = el('a', { class: 'ch-open', href: './xtalk.html', title: 'Dieses Profil im Crosstalk-Tool öffnen' }, ['öffnen ↗']) as HTMLAnchorElement;
+    const activate = () => {
+      const ref = cur()?.xt?.ref;
+      if (ref) updateProject((p) => (p.activeXtalk = ref));
+    };
+    open.addEventListener('click', activate);
+    open.addEventListener('auxclick', activate);
+    const dir = segmented<XtDir>(
+      [
+        { value: 'fext', label: 'gleiche Richtung', title: 'Das Nachbarsignal läuft wie der Kanal: sein Fernübersprechen (FEXT) erreicht den Empfänger an Port 2' },
+        { value: 'next', label: 'Gegenrichtung', title: 'Das Nachbarsignal läuft dem Kanal entgegen: sein Nahübersprechen (NEXT) erreicht den Empfänger an Port 2' },
+      ],
+      () => cur()?.xt?.dir ?? 'fext',
+      (v) => {
+        const e = cur();
+        if (e?.xt) upd({ xt: { ...e.xt, dir: v } }, true);
+      },
+      'full ch-xt-dir',
+    );
+    const has = () => !!cur()?.xt;
+    const box = el('div', { class: 'ch-xt-box' }, [
+      el('div', { class: 'ch-ref-row' }, [el('span', { class: 'ch-xt-lbl', title: sel.title }, ['Aggressor']), sel, open]),
+      num({
+        sym: 'ℓ_k', label: 'Gekoppelte Länge', kind: 'len', min: 0.5, max: 300, log: true, hardMin: 0, hardMax: 2000, visible: has,
+        title: 'Wie lange das Nachbarsignal neben der Leiterbahn herläuft (höchstens ihre Länge)',
+        get: () => cur()?.xt?.len ?? 0,
+        set: (v) => {
+          const e = cur();
+          if (e?.xt) upd({ xt: { ...e.xt, len: Math.min(v, e.len) } });
+        },
+      }),
+      dir.root,
+    ]);
+    body.push(box);
+    syncers.push(() => {
+      const e = cur();
+      if (!e) return;
+      const diff = s.params.diff;
+      const list = this.cat.xtalks;
+      const sig = JSON.stringify([list, diff, e.xt?.ref ?? '']);
+      if (sel.dataset.sig !== sig) {
+        sel.dataset.sig = sig;
+        const ok = list.filter((x) => x.diff === diff), other = list.filter((x) => x.diff !== diff);
+        const opt = (x: { id: string; name: string }) => el('option', { value: x.id }, [x.name]);
+        sel.replaceChildren(el('option', { value: '' }, [list.length ? 'keiner' : 'keiner (kein Crosstalk-Profil im Projekt)']), ...ok.map(opt));
+        if (other.length) sel.append(el('optgroup', { label: diff ? 'Opfer single-ended (passt nicht)' : 'Opfer differenziell (passt nicht)' }, other.map(opt)));
+        if (e.xt && !list.some((x) => x.id === e.xt!.ref)) sel.append(el('option', { value: e.xt.ref }, ['– Profil fehlt –']));
+        sel.value = e.xt?.ref ?? '';
+      }
+      box.classList.toggle('on', has());
+      open.style.display = has() ? '' : 'none';
+      dir.root.style.display = has() ? '' : 'none';
+      dir.sync();
+    });
   }
 
   private infoText(it: ElState): string {
@@ -424,6 +506,9 @@ export class ChControls {
     if (it.delay !== null) parts.push(`τ ${fmt(it.delay, 3)} ps`);
     if (e.kind === 'trace' && it.tand !== undefined) parts.push(`tan δ ${fmt(it.tand, 2)}${it.tandFrom === 'Kanal' ? ' (Kanal)' : ''}`);
     if (it.loss) parts.push(`IL ${fmt(it.loss.total, 2)} dB bei f_N`);
+    const xp = this.ev?.an?.xt?.parts.find((q) => q.id === e.id);
+    if (xp) parts.push(`Übersprechen: Spitze ${fmt(xp.peak * 100, 2)} %, ungünstigst ${fmt((xp.hi - xp.lo) * 100, 2)} %`);
+    else if (it.xtPending) parts.push('Aggressor rechnet …');
     if (e.kind === 'part' && it.seg?.kind === 'part' && it.seg.l > 0 && it.seg.c > 0) {
       // L and C together act like a short line of this impedance
       parts.push(`wirkt wie ${fmt(Math.sqrt(it.seg.l / it.seg.c) * (this.store.params.diff ? 2 : 1), 3)} Ω`);

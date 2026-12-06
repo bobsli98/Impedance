@@ -355,7 +355,9 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   - **Leiterbahn:** ein Leiterbahn-Profil des Projekts mit einer Länge. Z und
     εeff kommen aus dem 2D-Feldlöser (bei Paaren Odd-Mode), tan δ aus den
     Lagen zwischen den Bezugsebenen (ohne Verknüpfung mit dem Lagenaufbau der
-    Wert des Kanals).
+    Wert des Kanals). Optional mit **Aggressor**: ein Crosstalk-Profil des
+    Projekts als Nachbarsignal, mit gekoppelter Länge und Laufrichtung (gleiche
+    Richtung: FEXT erreicht den Empfänger; Gegenrichtung: NEXT).
   - **Via:** ein Via-Profil des Projekts mit Pads, Antipads, Stub und
     Rückbohrung.
   - **Leitung:** eigene Werte Z, εeff, Länge, tan δ und Leiterdämpfung α_c bei
@@ -376,7 +378,8 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   Paare als Doppellinie. Mit dem Zeiger über dem TDR läuft eine Marke mit, wo
   der Sprung gerade ist; Element, Karte, Tabellenzeile und TDR-Bereich heben
   sich gemeinsam hervor.
-- **Ergebnisse:** Augenhöhe und -breite, |S21| und |S11| bei der
+- **Ergebnisse:** Augenhöhe und -breite (mit Aggressoren auch die Höhe nach
+  ihrem Übersprechen), |S21| und |S11| bei der
   Nyquist-Frequenz, kleinste und größte Impedanz im TDR, Laufzeit, Länge; im
   Expertenmodus Anstiegszeit am Ausgang, größte Reflexion und die Dämpfung bei
   f_N getrennt nach Leitern und Dielektrikum. Eine Tabelle zeigt je Element Z,
@@ -408,6 +411,15 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   X′ = R′_ac; Rauheit nach Groiss, K = 1 + exp(−(δ/(2·R_q))^1,6) (höchstens
   ×2); zu tiefen Frequenzen hin R′ = √(R′_dc² + R′_ac²) mit dem Querschnitt der
   Leiterbahn. Die Leitung: γ = jω√(L′C′)·√((1 + (R′ + jX′)/(jωL′))·(1 − j·tan δ)).
+- **Übersprechen:** Der Querschnitt des Crosstalk-Profils wird im Worker
+  gelöst (Standardpräzision), die gekoppelten Leitungen mit angepassten Enden
+  ergeben für die Flanke des Kanals das Rauschen s(t) am Opfer (FEXT am
+  fernen, NEXT am nahen Ende). Schlimmster Fall nach Peak Distortion: mit dem
+  Einzelbit-Puls p(t) = s(t) − s(t − UI) liegt das Rauschen zwischen
+  Σ min(0, p(φ + k·UI)) und Σ max(0, p(φ + k·UI)) bei der ungünstigsten Phase
+  φ; die „1“ sinkt um den negativen, die „0“ steigt um den positiven Teil.
+  Aggressoren mit Datenrate, Anstiegszeit und Hub des Kanals, ihr Rauschen
+  ungedämpft bis Port 2, mehrere addieren sich.
 - **Zeitbereich:** S11 und S21 mit dem Spektrum einer Gauß-Flanke (eingestellte
   10–90-%-Zeit) multipliziert und per FFT zurück; das Zeitfenster reicht für
   den Hin- und Rücklauf und die Reflexionen danach. Z(t) = Z_P·(1 + ρ)/(1 − ρ).
@@ -415,8 +427,8 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   Sprungantwort. Höhe: kleinste „1“ minus größte „0“ im besten Abtastpunkt,
   bezogen auf den einfallenden Sprung; Breite: wie lange das Auge um diesen
   Punkt offen bleibt.
-- **Rechnen:** Die Modelle der Leiterbahnen (mit ∂L′/∂n) und Vias rechnet ein
-  Worker in Standardpräzision (wie der Bericht) und hält sie im Browser vor.
+- **Rechnen:** Die Modelle der Leiterbahnen (mit ∂L′/∂n), Vias und
+  Aggressor-Querschnitte rechnet ein Worker in Standardpräzision (wie der Bericht) und hält sie im Browser vor.
 
 Geprüft wird in `tests/channel.test.ts`: eine angepasste Leitung lässt alles
 durch, ein 60-Ω-Stück zeigt im TDR 60 Ω über seinen Rundlauf, die Dämpfung
@@ -426,12 +438,16 @@ Kanal mit Stoßstellen öffnet das Auge weniger. Für die Leiterverluste: eine
 breite Leiterbahn hat den Widerstand der Parallelplattenleitung (2·R_s/w_eff,
 w_eff aus der Impedanz des Feldlösers), eine 50-Ω-Microstrip liegt bei der
 Faustregel R′ ≈ R_s/w, α ∝ √f, Groiss-Faktor 1 + 1/e bei δ = 2·R_q, der
-Gleichstromwiderstand bei tiefen Frequenzen.
+Gleichstromwiderstand bei tiefen Frequenzen. Für das Übersprechen: die
+Peak-Distortion-Summe gegen eine Brute-Force-Suche über alle Bitfolgen, ein
+Aggressor im Kanal gibt das Rauschen des Crosstalk-Tools, FEXT wächst mit der
+gekoppelten Länge.
 
 **Grenzen:** tan δ frequenzunabhängig; die Rauheit gleich auf allen
-Oberflächen, der Gleichstromanteil nur aus der Leiterbahn (nicht den Ebenen); keine Kopplung zwischen den Elementen und kein Übersprechen
-(dafür das Crosstalk-Tool); Paare ohne Modenkonversion; das Auge ohne Rauschen,
-Jitter und Entzerrung.
+Oberflächen, der Gleichstromanteil nur aus der Leiterbahn (nicht den Ebenen);
+Übersprechen nur von Aggressoren an Leiterbahnen und ohne Dämpfung bis Port 2;
+keine Kopplung zwischen den Elementen selbst; Paare ohne Modenkonversion; das
+Auge ohne Rauschen, Jitter und Entzerrung.
 
 ## Profile & Export
 

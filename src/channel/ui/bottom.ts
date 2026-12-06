@@ -54,10 +54,21 @@ const METHOD_HTML = `
     K = 1 + exp(−(δ/(2·R<sub>q</sub>))<sup>1,6</sup>), δ = Skintiefe, R<sub>q</sub> =
     RMS-Rauheit; höchstens ×2. Bei tiefen Frequenzen geht R′ in den Gleichstromwiderstand
     des Leiterquerschnitts über: R′ = √(R′<sub>dc</sub>² + R′<sub>ac</sub>²).</p>
+    <h4>Übersprechen</h4>
+    <p>Ein Aggressor ist ein Nachbarsignal neben einer Leiterbahn, beschrieben durch ein
+    Crosstalk-Profil (Querschnitt mit Aggressor und Opfer). Aus dessen Leitungsmatrizen
+    (Feldlöser) folgt mit angepassten Enden für die Flanke des Kanals das Rauschen am Opfer
+    s(t): am fernen Ende, wenn der Aggressor in dieselbe Richtung läuft (FEXT), am nahen,
+    wenn er entgegenläuft (NEXT).</p>
+    <p>Mit dem Einzelbit-Puls p(t) = s(t) − s(t − UI) liegt das Rauschen in einem Zeitpunkt
+    zwischen Σ min(0, p(φ + k·UI)) und Σ max(0, p(φ + k·UI)); gezählt wird die ungünstigste
+    Phase φ. Die „1“ sinkt um den negativen, die „0“ steigt um den positiven Teil, mehrere
+    Aggressoren addieren sich. Aggressoren haben Datenrate, Anstiegszeit und Hub des Kanals;
+    ihr Rauschen erreicht Port 2 ungedämpft (sicher abgeschätzt).</p>
     <h4>Grenzen</h4>
     <p>tan δ ist frequenzunabhängig. Die Rauheit wirkt auf alle Oberflächen gleich; die
-    Ebenen bekommen den Gleichstromanteil nicht. Kopplung zwischen Elementen und
-    Übersprechen anderer Leitungen sind nicht enthalten (dafür das Crosstalk-Tool).</p>
+    Ebenen bekommen den Gleichstromanteil nicht. Kopplung zwischen den Elementen selbst ist
+    nicht enthalten; Übersprechen nur von Aggressoren an Leiterbahnen.</p>
   </div>
 </div>`;
 
@@ -362,6 +373,35 @@ export class ChBottom {
     if (eye.height > 0) {
       const xa = X(eye.span[0]), xb = X(eye.span[1]), xm = X(eye.at);
       const yt = Y(eye.top), yb = Y(eye.bottom);
+      // what the aggressors take away: the "1" lower by their most negative noise, the "0" higher by the most positive
+      const xt = ev.an!.xt;
+      if (xt) {
+        const ytx = Y(eye.top + xt.lo), ybx = Y(eye.bottom + xt.hi);
+        ctx.fillStyle = 'rgba(248,113,113,0.22)';
+        ctx.fillRect(xa, yt, xb - xa, ytx - yt);
+        ctx.fillRect(xa, ybx, xb - xa, yb - ybx);
+        ctx.strokeStyle = 'rgba(248,113,113,0.85)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(xa, ytx);
+        ctx.lineTo(xb, ytx);
+        ctx.moveTo(xa, ybx);
+        ctx.lineTo(xb, ybx);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const hx = ev.an!.summary.eyeHX ?? 0;
+        const lbl = hx > 0 ? `mit Übersprechen ${fmt(hx * 100, 3)} %` : 'mit Übersprechen geschlossen';
+        ctx.font = '600 11px var(--font-ui, system-ui)';
+        const tw = ctx.measureText(lbl).width;
+        const lx = Math.min(Math.max(xm + 8, pad.l + 4), W - pad.r - tw - 8);
+        const ly = (yt + yb) / 2 + 22;
+        ctx.fillStyle = 'rgba(10,14,20,0.85)';
+        ctx.fillRect(lx - 4, ly - 11, tw + 8, 15);
+        ctx.fillStyle = '#fca5a5';
+        ctx.textAlign = 'left';
+        ctx.fillText(lbl, lx, ly);
+      }
       ctx.strokeStyle = 'rgba(74,222,128,0.9)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -395,8 +435,13 @@ export class ChBottom {
       ctx.fillText('Auge geschlossen', pad.l + (W - pad.l - pad.r) / 2, pad.t + 18);
     }
     const p = ev.params;
-    this.eyeNote.textContent = `PRBS7 · ${fmt(p.rate, 4)} Gbit/s, UI ${fmt(eye.ui, 4)} ps · Höhe ${fmt(eye.height * 100, 3)} % des Sprungs · Breite ${fmt(eye.width, 3)} ps (${fmt((eye.width / eye.ui) * 100, 3)} % UI)`;
-    this.eyeNote.title = 'Ohne Rauschen, Jitter und Entzerrung; Bezug 100 % = einfallender Sprung';
+    const xt = ev.an!.xt;
+    this.eyeNote.textContent =
+      `PRBS7 · ${fmt(p.rate, 4)} Gbit/s, UI ${fmt(eye.ui, 4)} ps · Höhe ${fmt(eye.height * 100, 3)} % des Sprungs · Breite ${fmt(eye.width, 3)} ps (${fmt((eye.width / eye.ui) * 100, 3)} % UI)` +
+      (xt ? ` · Übersprechen −${fmt(xt.x * 100, 3)} %` : '');
+    this.eyeNote.title = xt
+      ? 'Ohne Rauschen, Jitter und Entzerrung; Bezug 100 % = einfallender Sprung. Rot: was die Aggressoren im ungünstigsten Fall (Bitfolge, Phase) vom Auge nehmen.'
+      : 'Ohne Rauschen, Jitter und Entzerrung; Bezug 100 % = einfallender Sprung';
   }
 
   // ---------------------------------------------------------------- CSV

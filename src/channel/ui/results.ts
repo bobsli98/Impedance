@@ -9,7 +9,7 @@ import { riseOf } from './bottom';
 import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el } from '../../ui/dom';
 
-const SIMPLE_ITEMS = new Set(['|S21| bei f_N', '|S11| bei f_N', 'Z min (TDR)', 'Z max (TDR)', 'Laufzeit', 'Länge']);
+const SIMPLE_ITEMS = new Set(['|S21| bei f_N', '|S11| bei f_N', 'Z min (TDR)', 'Z max (TDR)', 'Laufzeit', 'Länge', 'Übersprechen (XT)', 'Auge mit XT']);
 
 /** traffic light of the eye: height as part of the step, width as part of the UI */
 export const eyeClass = (h: number): 'good' | 'warn' | 'bad' => (h >= 0.5 ? 'good' : h >= 0.2 ? 'warn' : 'bad');
@@ -96,8 +96,16 @@ export class ChResults {
       const e = an.eye;
       this.hVal.innerHTML = `${fmt(e.height * 100, 3)}<span class="unit">%</span>`;
       this.wVal.innerHTML = `${fmt((e.width / e.ui) * 100, 3)}<span class="unit">% UI</span>`;
-      this.hSub.textContent = `Pegel ${fmt(e.level * 100, 3)} %`;
-      this.hSub.title = 'Pegel am Ausgang nach dem Einschwingen, bezogen auf den einfallenden Sprung';
+      const hx = an.summary.eyeHX;
+      if (an.xt && hx !== undefined) {
+        this.hSub.textContent = `mit XT ${fmt(hx * 100, 3)} %`;
+        this.hSub.title = 'Augenhöhe mit dem Übersprechen (XT) der Aggressoren im ungünstigsten Fall (Bitfolge und Phase)';
+        this.hSub.className = 'xt-sub xtc-' + eyeClass(hx);
+      } else {
+        this.hSub.textContent = `Pegel ${fmt(e.level * 100, 3)} %`;
+        this.hSub.title = 'Pegel am Ausgang nach dem Einschwingen, bezogen auf den einfallenden Sprung';
+        this.hSub.className = 'xt-sub';
+      }
       this.wSub.textContent = `${fmt(e.width, 3)} ps von ${fmt(e.ui, 4)} ps`;
       const bar = (b: HTMLElement, v: number, cls: string) => {
         (b.firstElementChild as HTMLElement).style.width = `${Math.max(0, Math.min(100, v * 100))}%`;
@@ -122,6 +130,10 @@ export class ChResults {
       items.push([`|S11| bei f_N`, `${fmt(sm.rl, 3)} dB`, `Reflexion |S${dd}11| bei ${fmt(sm.fN, 3)} GHz; unter −15 dB gilt meist als gut angepasst`]);
       items.push(['Z min (TDR)', `${fmt(sm.zmin, 4)} Ω`, 'Kleinste Impedanz im TDR über den Hin- und Rücklauf (mit der eingestellten Anstiegszeit)']);
       items.push(['Z max (TDR)', `${fmt(sm.zmax, 4)} Ω`, 'Größte Impedanz im TDR über den Hin- und Rücklauf']);
+      if (an.xt) {
+        items.push(['Übersprechen (XT)', `${fmt(an.xt.x * 100, 3)} %`, 'Wie weit die Aggressoren das Auge im ungünstigsten Fall schließen: Bandbreite ihres Rauschens bei ungünstigster Bitfolge und Phase, bezogen auf den einfallenden Sprung']);
+        items.push(['Auge mit XT', `${fmt((sm.eyeHX ?? 0) * 100, 3)} %`, 'Augenhöhe abzüglich des Übersprechens (XT)']);
+      }
       items.push(['Laufzeit', `${fmt(sm.delay, 4)} ps`, 'Summe der Laufzeiten aller Elemente']);
       const len = p.elements.reduce((a, e) => a + (e.kind === 'trace' || e.kind === 'line' ? e.len : 0), 0);
       items.push(['Länge', `${fmtLen(len, u, 4)} ${UNIT_LABEL[u]}`, 'Leiterbahnen und Leitungen (ohne Vias)']);
@@ -146,7 +158,7 @@ export class ChResults {
       const state = it.error ? 'err' : it.warn ? 'warn' : it.pending ? 'busy' : '';
       const g = it.gamma;
       const gCls = g === null ? '' : Math.abs(g) >= 0.1 ? 'bad' : Math.abs(g) >= 0.05 ? 'warn' : '';
-      const name = el('td', { class: 'name' }, [el('div', {}, [it.label]), el('div', { class: 'sub' }, [[it.kindLabel, it.layerText].filter(Boolean).join(' · ')])]);
+      const name = el('td', { class: 'name' }, [el('div', {}, [it.label]), el('div', { class: 'sub' }, [[it.kindLabel, it.layerText, it.xtUsed ? 'XT' : ''].filter(Boolean).join(' · ')])]);
       return el('tr', { 'data-id': it.el.id, class: [state, it.el.id === this.hi ? 'hi' : '', it.el.id === this.sel ? 'sel' : ''].join(' '), title: it.error ?? it.warn ?? '' }, [
         el('td', { class: 'idx' }, [String(i + 1)]),
         name,
@@ -164,6 +176,7 @@ export class ChResults {
     ev.items.forEach((it, i) => {
       if (it.error) notes.push(['err', `${it.kindLabel} ${i + 1}: ${it.error}`]);
       else if (it.warn) notes.push(['warn', `${it.kindLabel} ${i + 1}: ${it.warn}`]);
+      if (!it.error && it.xtWarn) notes.push(['warn', `${it.kindLabel} ${i + 1}, Aggressor: ${it.xtWarn}`]);
     });
     ev.items.forEach((it, i) => {
       if (it.el.kind === 'via' && it.layerIn === null && !it.error) notes.push(['info', `Via ${i + 1} nutzt einen eigenen Lagenaufbau: ob es auf den richtigen Lagen liegt, wird nicht geprüft.`]);
@@ -172,6 +185,12 @@ export class ChResults {
     if (Math.abs(worst.g) >= 0.1)
       notes.push(['warn', `Die größte Stoßstelle liegt am Anfang von Element ${worst.i + 1} (${ev.items[worst.i].label}): ${fmt(Math.abs(worst.g) * 100, 3)} % Reflexion.`]);
     if (an && an.eye.height < 0.2) notes.push(['warn', an.eye.height > 0 ? 'Das Auge ist fast geschlossen: Stoßstellen verringern, Leitungen kürzen, Datenrate senken oder Entzerrung vorsehen.' : 'Das Auge ist geschlossen: Stoßstellen verringern, Leitungen kürzen, Datenrate senken oder Entzerrung vorsehen.']);
+    if (an?.xt && an.summary.eyeHX !== undefined && an.eye.height >= 0.2 && an.summary.eyeHX < 0.2) {
+      const worst = an.xt.parts.reduce((a, q) => (q.hi - q.lo > a.hi - a.lo ? q : a));
+      const fext = worst.dir === 'fext';
+      notes.push(['warn', `Mit Übersprechen ist das Auge ${an.summary.eyeHX > 0 ? 'fast ' : ''}geschlossen. Am meisten trägt Element ${ev.items.findIndex((it) => it.el.id === worst.id) + 1} bei: Abstand vergrößern, gekoppelte Länge kürzen${fext ? ', Stripline statt Microstrip (kaum Fernübersprechen)' : ''} oder Schirmleiter vorsehen.`]);
+    }
+    if (an?.xt) notes.push(['info', 'Übersprechen: Aggressoren mit Datenrate, Anstiegszeit und Hub des Kanals, ungünstigste Bitfolge und Phase je Aggressor, ungedämpft bis Port 2 (sicher abgeschätzt).']);
     if (p.diff && ev.items.length) notes.push(['info', 'Differenziell im Gegentakt gerechnet (je Leitung Zdiff/2); Modenkonversion durch Unsymmetrie ist nicht enthalten.']);
     if (ev.items.length && !p.cond) notes.push(['info', 'Leiterverluste sind ausgeschaltet: |S21| und das Auge sind zu günstig, besonders bei langen Leitungen und hohen Datenraten.']);
     this.notes.replaceChildren(...notes.map(([c, t]) => el('div', { class: 'warn-item ' + c }, [c === 'info' ? 'ℹ ' : '⚠ ', t])));

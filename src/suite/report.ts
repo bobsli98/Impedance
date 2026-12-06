@@ -205,12 +205,16 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
         : res
           ? `<td class="num">${fmt(res.delay, 4)}</td><td class="num">${fmt(res.zmin, 3)} – ${fmt(res.zmax, 3)}</td>
              <td class="num"><b>${fmt(res.il, 3)}</b> / ${fmt(res.rl, 3)}<div class="note">bei ${fmt(res.fN, 3)} GHz</div></td>
-             <td class="num ${eyeCls}"><b>${fmt(res.eyeH * 100, 3)} %</b><div class="note">${fmt(res.ui ? (res.eyeW / res.ui) * 100 : 0, 3)} % UI</div></td>`
+             <td class="num ${eyeCls}"><b>${fmt(res.eyeH * 100, 3)} %</b><div class="note">${fmt(res.ui ? (res.eyeW / res.ui) * 100 : 0, 3)} % UI</div>${
+               res.eyeHX !== undefined ? `<div class="note ${res.eyeHX >= 0.5 ? '' : res.eyeHX >= 0.2 ? 'warn' : 'bad'}">mit Übersprechen ${fmt(res.eyeHX * 100, 3)} %</div>` : ''
+             }</td>`
           : `<td class="num pending">${o.pending ? '…' : '–'}</td><td></td><td></td><td></td>`;
       return `<tr>
         <td class="num">K${i + 1}</td>
         <td><b>${esc(r.profile.name || channelAutoName(p, r.items))}</b>${warn.map((w) => `<div class="note warn">${esc(w)}</div>`).join('')}</td>
-        <td class="chain">${esc(chainText(r.items, p.diff, (mm) => `${L(mm)} ${U}`))}<div class="note">${p.cond ? `Leiterverluste: σ ${fmt(p.sigma, 3)} MS/m, R<sub>q</sub> ${fmt(p.rq, 2)} µm` : 'ohne Leiterverluste'}</div></td>
+        <td class="chain">${esc(chainText(r.items, p.diff, (mm) => `${L(mm)} ${U}`))}<div class="note">${p.cond ? `Leiterverluste: σ ${fmt(p.sigma, 3)} MS/m, R<sub>q</sub> ${fmt(p.rq, 2)} µm` : 'ohne Leiterverluste'}</div>${r.items
+          .map((it, k) => (it.el.kind === 'trace' && it.el.xt && it.xt && it.input?.kind === 'trace' && it.input.xt ? `<div class="note">Aggressor an ${k + 1}: ${esc(it.xt.label)}, ${L(it.input.xt.len)} ${U}, ${it.el.xt.dir === 'fext' ? 'gleiche Richtung' : 'Gegenrichtung'}</div>` : ''))
+          .join('')}</td>
         <td class="num">${fmt(zref, 4)} Ω<div class="note">${p.diff ? 'differenziell' : 'single-ended'}</div></td>
         <td class="num">${L(channelLength(p))}<div class="note">${fmt(p.rate, 4)} Gbit/s, t<sub>r</sub> ${fmt(p.rise, 3)} ps</div></td>
         ${resCells}
@@ -226,7 +230,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
         </tr></thead>
         <tbody>${chRows}</tbody>
       </table>
-      <p class="foot">Kaskade der Leiterbahn- und Via-Profile; Leiterbahnen mit dielektrischen Verlusten (tan δ aus dem Lagenaufbau) und Leiterverlusten (Skin-Effekt aus dem Feldlöser, Rauheit nach Groiss), soweit eingeschaltet. Z (TDR): kleinste und größte Impedanz entlang des Kanals bei der eingestellten Anstiegszeit. S-Parameter bei der Nyquist-Frequenz (halbe Datenrate), Paare als Sdd. Augenöffnung: vertikal bezogen auf den Signalhub (PRBS7, NRZ), darunter die horizontale Öffnung.</p>`
+      <p class="foot">Kaskade der Leiterbahn- und Via-Profile; Leiterbahnen mit dielektrischen Verlusten (tan δ aus dem Lagenaufbau) und Leiterverlusten (Skin-Effekt aus dem Feldlöser, Rauheit nach Groiss), soweit eingeschaltet. Z (TDR): kleinste und größte Impedanz entlang des Kanals bei der eingestellten Anstiegszeit. S-Parameter bei der Nyquist-Frequenz (halbe Datenrate), Paare als Sdd. Augenöffnung: vertikal bezogen auf den Signalhub (PRBS7, NRZ), darunter die horizontale Öffnung und, mit Aggressoren, die Höhe nach ihrem Übersprechen im ungünstigsten Fall (Bitfolge und Phase, ungedämpft bis zum Empfänger).</p>`
     : '';
 
   // ------------------------------------------------------------ stackup
@@ -310,6 +314,7 @@ table.grid tr { break-inside: avoid; }
 .small { font-size: 9.5px; }
 .note { color: #6b7785; font-size: 9px; }
 .note.warn { color: #b45309; }
+.note.bad { color: #b91c1c; }
 .muted { color: #8391a0; }
 td.ok { color: #15803d; }
 td.warn { color: #b45309; }

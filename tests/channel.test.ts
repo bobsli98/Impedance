@@ -17,6 +17,12 @@ import { traceEffective } from '../src/suite/effective';
 import { ChStore } from '../src/channel/store';
 import { evaluate } from '../src/channel/evaluate';
 import { fitRow } from '../src/channel/ui/view';
+import { xtSpread } from '../src/channel/xt';
+import { xtSol } from '../src/channel/xtsolve';
+import { DEFAULT_X } from '../src/xtalk/geometry';
+import { analyse } from '../src/xtalk/mtl';
+import { xtalkEffective } from '../src/suite/effective';
+import type { XtalkProfile } from '../src/suite/project';
 
 const line = (z: number, len: number, eeff = 4, tand = 0): Seg => ({ kind: 'line', z, eeff, len, tand });
 const mag = (c: [number, number]) => Math.hypot(c[0], c[1]);
@@ -387,5 +393,99 @@ describe('conductor losses', () => {
     const r = sanitizeChannel({ cond: false, sigma: 1e6, rq: -1, elements: [{ kind: 'line', ac: 1e9 }] });
     expect([r.cond, r.sigma, r.rq]).toEqual([false, 100, 0]);
     expect(r.elements[0]).toMatchObject({ ac: 1000 });
+  });
+});
+
+describe('aggressors', () => {
+  test('peak distortion: the worst case over all bit patterns', () => {
+    // noise of a 0 → 1 aggressor step: a negative lobe, then a small positive one
+    const n = 400, dt = 1, ui = 50;
+    const v = new Float32Array(n);
+    for (let i = 0; i < n; i++) v[i] = -0.1 * Math.exp(-(((i - 100) / 15) ** 2)) + 0.03 * Math.exp(-(((i - 160) / 30) ** 2));
+    const sp = xtSpread(v, dt, ui);
+    expect(sp.lo).toBeLessThan(0);
+    expect(sp.hi).toBeGreaterThan(0);
+    const s = (t: number) => (t <= 0 ? 0 : t >= n - 1 ? v[n - 1] : v[Math.floor(t)] + (t - Math.floor(t)) * (v[Math.floor(t) + 1] - v[Math.floor(t)]));
+    const bits = Math.ceil((n * dt) / ui) + 2;
+    // every pattern of the bits that reach the sampling instant, at every phase
+    let wide = 0;
+    for (let ph = 0; ph < ui; ph += 1) {
+      let lo = Infinity, hi = -Infinity;
+      for (let m = 0; m < 1 << bits; m++) {
+        let x = 0;
+        for (let k = 0; k < bits; k++) if ((m >> k) & 1) x += s(ph + k * ui) - s(ph + (k - 1) * ui);
+        lo = Math.min(lo, x);
+        hi = Math.max(hi, x);
+      }
+      if (Math.abs(ph - sp.phase) < 1e-9) {
+        expect(sp.lo).toBeCloseTo(lo, 6);
+        expect(sp.hi).toBeCloseTo(hi, 6);
+      }
+      wide = Math.max(wide, hi - lo);
+    }
+    expect(sp.hi - sp.lo).toBeCloseTo(wide, 6);
+  });
+
+  const st8 = presetStackup('8l');
+  const link = (layer: number) => ({ id: st8.cu[layer].id, layer, name: st8.cu[layer].name });
+  const t1: TraceProfile = { id: 't1', name: '', params: { ...DEFAULT_PARAMS }, target: 50, targetDiff: 100, link: link(0), overrides: [] };
+  const xp = (id: string, patch: Partial<XtalkProfile> = {}): XtalkProfile => ({ id, name: '', params: { ...DEFAULT_X }, link: link(0), overrides: [], limit: 3, metric: 'max', ...patch });
+  const prj = { traces: [t1], vias: [], xtalks: [xp('x1'), xp('xd', { params: { ...DEFAULT_X, diff: true, vicSame: true } }), xp('x3', { link: link(2) })] };
+  const ch = (els: unknown[], extra = {}) => sanitizeChannel({ ...DEFAULT_CHANNEL, rate: 10, elements: els, ...extra });
+  const summary = { key: '', precise: true, diff: false, z0: 50, eeff: 3.5, zodd: 50, eeffOdd: 3.5, relErr: 0 };
+  const xe = xtalkEffective(prj.xtalks[0], st8).params;
+  const sol = xtSol(xe, [2, 3]);
+  const models = (xt = true) => ({ trace: () => summary, via: () => undefined, xtalk: () => (xt ? sol : undefined), isPending: () => !xt, error: () => undefined });
+
+  test('a channel with an aggressor: its noise is the crosstalk tool’s, it closes the eye', () => {
+    const p = ch([{ kind: 'trace', ref: 't1', len: 100, xt: { ref: 'x1', len: 100, dir: 'fext' } }]);
+    const r = resolveChannel(p, prj, st8);
+    const inp = r.items[0].input!;
+    expect(inp.kind === 'trace' && inp.xt?.key).toMatch(/^xs:/);
+    expect(r.items[0].xtWarn).toBeUndefined();
+    const ev = evaluate(p, prj, st8, models());
+    expect(ev.complete).toBe(true);
+    expect(ev.items[0].xtUsed).toBe(true);
+    const xt = ev.an!.xt!;
+    expect(xt.parts).toHaveLength(1);
+    expect(xt.parts[0].peak).toBeCloseTo(analyse(sol.C, sol.Cv, sol.layout, { ...xe, len: 100, rise: p.rise, term: 'matched' }).fig.fext, 6);
+    const sm = ev.an!.summary;
+    expect(sm.xt).toBeCloseTo(xt.x, 12);
+    expect(sm.eyeHX).toBeCloseTo(Math.max(0, sm.eyeH - xt.x), 12);
+    expect(sm.eyeHX!).toBeLessThan(sm.eyeH);
+    // the report computes the same channel
+    expect(channelRow({ id: 'c', name: '', params: p }, prj, st8).key).toBe(ev.key);
+    expect(evaluate(ch([{ kind: 'trace', ref: 't1', len: 100 }]), prj, st8, models()).key).not.toBe(ev.key);
+    // a shorter coupled length: less far-end crosstalk; against the channel: the near end
+    const half = evaluate(ch([{ kind: 'trace', ref: 't1', len: 100, xt: { ref: 'x1', len: 30, dir: 'fext' } }]), prj, st8, models());
+    expect(half.an!.xt!.parts[0].peak).toBeLessThan(xt.parts[0].peak * 0.6);
+    const next = evaluate(ch([{ kind: 'trace', ref: 't1', len: 100, xt: { ref: 'x1', len: 100, dir: 'next' } }]), prj, st8, models());
+    expect(next.an!.xt!.parts[0].peak).toBeCloseTo(analyse(sol.C, sol.Cv, sol.layout, { ...xe, len: 100, rise: p.rise, term: 'matched' }).fig.next, 6);
+    // coupled no longer than the trace
+    const long = resolveChannel(ch([{ kind: 'trace', ref: 't1', len: 40, xt: { ref: 'x1', len: 100, dir: 'fext' } }]), prj, st8);
+    expect(long.items[0].input?.kind === 'trace' && long.items[0].input.xt?.len).toBe(40);
+    // while the cross-section is solved nothing is shown yet
+    const wait = evaluate(p, prj, st8, models(false));
+    expect(wait.complete).toBe(false);
+    expect(wait.items[0].pending).toBe(true);
+    expect(wait.items[0].xtPending).toBe(true);
+  });
+
+  test('aggressors that do not fit are left out with a note', () => {
+    const one = (xt: unknown) => resolveChannel(ch([{ kind: 'trace', ref: 't1', len: 50, xt }]), prj, st8).items[0];
+    const gone = one({ ref: 'nope', len: 50 });
+    expect(gone.xtWarn).toMatch(/gibt es nicht mehr/);
+    expect(gone.input?.kind === 'trace' && gone.input.xt).toBeFalsy();
+    const pair = one({ ref: 'xd', len: 50 });
+    expect(pair.xtWarn).toMatch(/Opfer.*differenziell.*single-ended/);
+    expect(pair.input?.kind === 'trace' && pair.input.xt).toBeFalsy();
+    const other = one({ ref: 'x3', len: 50 });
+    expect(other.xtWarn).toMatch(/L3.*L1/);
+    expect(other.input?.kind === 'trace' && other.input.xt).toBeTruthy();
+    expect(other.xt?.layerText).toBe('L3');
+    // repaired from storage
+    const p = sanitizeChannel({ elements: [{ kind: 'trace', ref: 't1', len: 10, xt: { ref: 'x1', len: -4, dir: 'x' } }, { kind: 'trace', ref: 't1', len: 10, xt: { len: 3 } }] });
+    expect(p.elements[0]).toMatchObject({ xt: { ref: 'x1', len: 0, dir: 'fext' } });
+    expect('xt' in p.elements[1]).toBe(false);
   });
 });

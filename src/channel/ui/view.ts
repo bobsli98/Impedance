@@ -249,6 +249,15 @@ export class ChannelView {
       if (e.kind === 'trace') {
         g.push(`<rect x="${pl.x0 + 1}" y="${pl.yIn - 7}" width="${pl.x1 - pl.x0 - 2}" height="14" rx="3" class="tube"/>`);
         pathH(pl.yIn, pl.x0, pl.x1);
+        if (e.xt && it.input?.kind === 'trace' && it.input.xt) {
+          // the aggressor alongside, over the coupled length, its direction as an arrow
+          const xa = pl.x0 + 3, xb = pl.x0 + 3 + Math.max(10, (pl.x1 - pl.x0 - 6) * Math.min(1, it.input.xt.len / Math.max(e.len, 1e-9)));
+          const y = pl.yIn + (diff ? 13 : 11);
+          const tip = e.xt.dir === 'fext' ? xb : xa, d = e.xt.dir === 'fext' ? -1 : 1;
+          g.push(`<line x1="${xa}" x2="${xb}" y1="${y}" y2="${y}" class="agg${it.xtUsed ? '' : ' off'}"/>`);
+          g.push(`<path d="M${tip} ${y} l${5 * d} -3.5 v7 z" class="agg-tip${it.xtUsed ? '' : ' off'}"/>`);
+          g.push(`<title>Aggressor ${esc(it.xt?.label ?? '')}: ${e.xt.dir === 'fext' ? 'gleiche Richtung (FEXT)' : 'Gegenrichtung (NEXT)'}, ${L(it.input.xt.len)} gekoppelt</title>`);
+        }
       } else if (e.kind === 'line') {
         g.push(`<rect x="${pl.x0 + 1}" y="${pl.yIn - 7}" width="${pl.x1 - pl.x0 - 2}" height="14" rx="7" class="tube ext"/>`);
         pathH(pl.yIn, pl.x0, pl.x1, true);
@@ -341,6 +350,9 @@ export const SVG_STYLE = `
 .ch-svg .el.hi .hit,.ch-svg .el.sel .hit{fill:rgba(95,212,255,.06)}
 .ch-svg .el.sel .hit{fill:rgba(95,212,255,.1)}
 .ch-svg .tube{fill:rgba(212,146,79,.28);stroke:rgba(212,146,79,.7)}
+.ch-svg .agg{stroke:#f87171;stroke-width:2;stroke-dasharray:6 3;opacity:.9}
+.ch-svg .agg-tip{fill:#f87171;opacity:.9}
+.ch-svg .agg.off,.ch-svg .agg-tip.off{opacity:.35}
 .ch-svg .tube.ext{fill:rgba(192,132,252,.16);stroke:rgba(192,132,252,.6)}
 .ch-svg .path{stroke:#5fd4ff;stroke-width:2.4;stroke-linecap:round}
 .ch-svg .path.dashed{stroke:#c084fc;stroke-dasharray:6 4}

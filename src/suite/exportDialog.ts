@@ -177,6 +177,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
           inputs: r.inputs,
           traceLevels: PRECISION_LEVELS.standard,
           viaLevels: VIA_LEVELS.standard,
+          xtLevels: X_LEVELS.standard,
         });
         if (rep.ok) r.result = rep.summary as typeof r.result;
         else r.error = rep.error;

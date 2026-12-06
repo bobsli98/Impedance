@@ -8,6 +8,7 @@ import type { ChannelParams } from '../channel/types';
 import { chainS, chainTime, eyeOf, segDelay, zOfRho, dB as dBc, type Seg, type ChTime, type Eye } from '../channel/model';
 import type { XSolve } from '../xtalk/types';
 import type { XFigures } from '../xtalk/mtl';
+import { crosstalk, type XtIn, type XtResult } from '../channel/xt';
 
 export function traceSummary(r: ComputeResult, key: string, precise: boolean): TraceSummary {
   const b = r.best;
@@ -70,10 +71,12 @@ export interface ChannelAnalysis {
   time: ChTime;
   eye: Eye;
   summary: ChannelSummary;
+  /** the aggressors' noise at port 2, when there are any */
+  xt?: XtResult;
 }
 
-/** time responses, eye and the figures of a channel */
-export function analyseChannel(segs: Seg[], p: ChannelParams, key: string, precise: boolean): ChannelAnalysis {
+/** time responses, eye and the figures of a channel (with the crosstalk of its aggressors) */
+export function analyseChannel(segs: Seg[], p: ChannelParams, key: string, precise: boolean, xts: XtIn[] = []): ChannelAnalysis {
   const z0 = channelZ0(p);
   const k = p.diff ? 2 : 1;
   const fN = p.rate / 2;
@@ -90,9 +93,10 @@ export function analyseChannel(segs: Seg[], p: ChannelParams, key: string, preci
   });
   if (!isFinite(zmin)) zmin = zmax = z0 * k;
   const eye = eyeOf(time, 1000 / p.rate);
-  return {
-    time,
-    eye,
-    summary: { key, precise, diff: p.diff, il: dBc(s.s21), rl: dBc(s.s11), fN, zmin, zmax, delay, eyeH: eye.height, eyeW: eye.width, ui: eye.ui },
-  };
+  const summary: ChannelSummary = { key, precise, diff: p.diff, il: dBc(s.s21), rl: dBc(s.s11), fN, zmin, zmax, delay, eyeH: eye.height, eyeW: eye.width, ui: eye.ui };
+  if (!xts.length) return { time, eye, summary };
+  const xt = crosstalk(xts, p.rise, eye.ui);
+  summary.xt = xt.x;
+  summary.eyeHX = eye.height > 0 ? Math.max(0, eye.height - xt.x) : 0;
+  return { time, eye, summary, xt };
 }
