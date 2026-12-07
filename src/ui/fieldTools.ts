@@ -48,12 +48,13 @@ export function scalarField(
   else {
     // energy density er*|E|^2 averaged to the nodes
     const et = field.eTri[mode];
+    const ez = field.ezTri?.[mode];
     const tri = field.tri;
     const acc = new Float64Array(N), w = new Float64Array(N);
     const nt = tri.length / 3;
     for (let t = 0; t < nt; t++) {
-      const ex = et[2 * t], ey = et[2 * t + 1];
-      const e2 = (ex * ex + ey * ey) * field.erTri[t];
+      const ex = et[2 * t], ey = et[2 * t + 1], ezt = ez ? ez[t] : 0;
+      const e2 = (ex * ex + ey * ey + ezt * ezt) * field.erTri[t];
       if (e2 === 0) continue;
       const a = tri[3 * t], b = tri[3 * t + 1], c = tri[3 * t + 2];
       const xa = field.xy[2 * a], ya = field.xy[2 * a + 1];
@@ -120,6 +121,8 @@ export class SampleGrid {
   dy: number;
   ex: Float32Array;
   ey: Float32Array;
+  /** the field across the picture (a cut through a 3D solution), else 0 */
+  ez: Float32Array;
   phi: Float32Array;
   er: Float32Array;
   set: Uint8Array;
@@ -139,17 +142,20 @@ export class SampleGrid {
     const n = this.nx * this.ny;
     this.ex = new Float32Array(n);
     this.ey = new Float32Array(n);
+    this.ez = new Float32Array(n);
     this.phi = new Float32Array(n);
     this.er = new Float32Array(n);
     this.set = new Uint8Array(n);
     this.solid = new Uint8Array(n);
     this.rasterize(field, mode);
-    this.markSolids(st);
+    this.markSolids(st, !!field.solidTri);
   }
 
   private rasterize(field: FieldData, mode: number): void {
     const { tri, xy } = field;
     const et = field.eTri[mode];
+    const ezt = field.ezTri?.[mode];
+    const sol = field.solidTri;
     const ph = field.phi[mode];
     const { nx, ny, x0, y0, dx, dy } = this;
     const nt = tri.length / 3;
@@ -166,7 +172,9 @@ export class SampleGrid {
       }
       const det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
       if (det === 0) continue;
-      const exv = et[2 * t], eyv = et[2 * t + 1];
+      const exv = et[2 * t], eyv = et[2 * t + 1], ezv = ezt ? ezt[t] : 0;
+      // a cut through a 3D solution: the grounded parts of the planes come from its cells
+      const gnd = sol && sol[t] === 255 ? 255 : 0;
       const er = field.erTri[t];
       let hit = false;
       i0 = Math.max(0, i0); k0 = Math.max(0, k0);
@@ -182,9 +190,11 @@ export class SampleGrid {
           const n = k * nx + i;
           this.ex[n] = exv;
           this.ey[n] = eyv;
+          this.ez[n] = ezv;
           this.er[n] = er;
           this.phi[n] = l1 * ph[a] + l2 * ph[b] + l3 * ph[c];
           this.set[n] = 1;
+          this.solid[n] = gnd;
           hit = true;
         }
       }
@@ -195,6 +205,8 @@ export class SampleGrid {
           if (!this.set[n]) {
             this.ex[n] = exv;
             this.ey[n] = eyv;
+            this.ez[n] = ezv;
+            this.solid[n] = gnd;
             this.er[n] = er;
             this.phi[n] = (ph[a] + ph[b] + ph[c]) / 3;
             this.set[n] = 2;
@@ -204,9 +216,9 @@ export class SampleGrid {
     }
   }
 
-  private markSolids(st: Structure): void {
+  private markSolids(st: Structure, fromCells: boolean): void {
     const { nx, ny, x0, y0, dx, dy } = this;
-    for (let k = 0; k < ny; k++) {
+    for (let k = 0; !fromCells && k < ny; k++) {
       const y = y0 + (k + 0.5) * dy;
       for (let i = 0; i < nx; i++) {
         const n = k * nx + i;

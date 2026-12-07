@@ -3,10 +3,11 @@ import { DEFAULT_PARAMS } from '../src/app/defaults';
 import { sanitize } from '../src/app/paramDefs';
 import { compute, computeHatched } from '../src/core/compute';
 import { hatchSpec, hatchFill, hatchCopper, hatchCorrection, hatchGrid, hatchParts, solveHatchPart, combineHatch, cellLength } from '../src/core/hatch';
-import { hatchedPlanes, hatchLabel } from '../src/core/structure';
+import { hatchedPlanes, hatchLabel, buildStructure } from '../src/core/structure';
 import { solveTarget } from '../src/core/batch';
 import { condModel } from '../src/channel/loss';
 import { traceSummary } from '../src/suite/summaries';
+import { hatchCut, cellSpan } from '../src/core/hatchField';
 import type { Params } from '../src/core/types';
 
 const P = (o: Partial<Params> = {}): Params => ({ ...DEFAULT_PARAMS, mask: false, hatch: 'bottom', ...o });
@@ -170,5 +171,72 @@ describe('hatch: channel model', () => {
     expect(m.z0 / s.z0).toBeGreaterThan(1.05);
     expect(m.zSolid).toBeCloseTo(s.z0, 8);
     expect(m.cond!.dLdn / condModel(p, [2, 3]).dLdn).toBeGreaterThan(1.05);
+  });
+});
+
+describe('hatch: field picture (cut through the cell)', () => {
+  const p = P({ hatchAngle: 90 });
+  const hs = hatchSpec(p)!;
+  const e = solveHatchPart(p, 'E', 'live', { field: true });
+  const f = e.field!;
+  const Lc = cellSpan(f);
+
+  test('only on request, and the correction does not change', () => {
+    expect(solveHatchPart(p, 'E', 'live').field).toBeUndefined();
+    expect(Lc).toBeCloseTo(cellLength(hs), 12);
+    expect(f.u[0].length).toBe(f.x.length * f.y.length * f.z.length);
+    expect(f.kind.length).toBe((f.x.length - 1) * (f.y.length - 1) * (f.z.length - 1));
+  });
+
+  test('the cut shows the bars it passes through', () => {
+    for (const zf of [0, 0.5, 1]) {
+      const c = hatchCut(f, zf * Lc);
+      expect(c.cutZ).toBeCloseTo(zf * Lc, 12);
+      const nx = f.x.length;
+      // the plane's layer of cells, half way between bottom and top of the copper
+      const j = f.y.findIndex((y, i) => i + 1 < f.y.length && (y + f.y[i + 1]) / 2 > -hs.tp && (y + f.y[i + 1]) / 2 < 0);
+      const k = Math.min(f.z.length - 2, f.z.findIndex((_, i) => i + 1 < f.z.length && f.z[i + 1] > zf * Lc - 1e-12));
+      const zc = (f.z[k] + f.z[k + 1]) / 2;
+      for (let i = 0; i < nx - 1; i++) {
+        const xc = (f.x[i] + f.x[i + 1]) / 2;
+        const t = 2 * (j * (nx - 1) + i);
+        expect(c.solidTri![t] === 255).toBe(hatchCopper(hs, xc, zc));
+      }
+    }
+  });
+
+  test('potentials, the field along the line and the field behind the plane', () => {
+    const at = (c: ReturnType<typeof hatchCut>, x: number, y: number) => {
+      let best = 0, d = Infinity;
+      for (let n = 0; n < c.xy.length / 2; n++) {
+        const dd = Math.hypot(c.xy[2 * n] - x, c.xy[2 * n + 1] - y);
+        if (dd < d) (d = dd), (best = n);
+      }
+      return c.phi[0][best];
+    };
+    const tr = buildStructure(p).traces[0];
+    const z0 = hatchCut(f, 0), z1 = hatchCut(f, Lc), zm = hatchCut(f, Lc / 2);
+    expect(at(zm, tr.cx, tr.yb + tr.t / 2)).toBeCloseTo(1, 6);
+    // on the mirror planes there is no field along the line
+    expect(Math.max(...z0.ezTri![0].map(Math.abs))).toBe(0);
+    expect(Math.max(...z1.ezTri![0].map(Math.abs))).toBe(0);
+    expect(Math.max(...zm.ezTri![0].map(Math.abs))).toBeGreaterThan(0.1);
+    // the cut moves smoothly
+    const a = hatchCut(f, 0.4 * Lc), b = hatchCut(f, 0.41 * Lc);
+    let dmax = 0;
+    for (let n = 0; n < a.phi[0].length; n++) dmax = Math.max(dmax, Math.abs(a.phi[0][n] - b.phi[0][n]));
+    expect(dmax).toBeLessThan(0.02);
+    // through the opening the field reaches behind the plane; z = 0 is a cross bar (90°), z = Lc an opening
+    const behind = (c: ReturnType<typeof hatchCut>) => Math.max(...c.phi[0].filter((_, n) => c.xy[2 * n + 1] < -hs.tp - 0.02));
+    expect(behind(z1)).toBeGreaterThan(2 * behind(z0));
+    expect(behind(z1)).toBeGreaterThan(0.01);
+  });
+
+  test('a pair: the modes of the 2D picture', () => {
+    const q = P({ diff: true, hatchAngle: 90 });
+    const c = hatchCut(solveHatchPart(q, 'E', 'live', { field: true }).field!, 0.2);
+    expect(c.modeNames).toEqual(['Differenziell (odd)', 'Gleichtakt (even)', 'Nur Leiter 1']);
+    expect(Math.min(...c.phi[0])).toBeCloseTo(-0.5, 5);
+    expect(Math.max(...c.phi[0])).toBeCloseTo(0.5, 5);
   });
 });

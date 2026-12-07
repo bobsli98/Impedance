@@ -26,6 +26,8 @@ export interface LiveUpdate<P = Params, R = ComputeResult> {
 export interface HatchJob {
   part: HatchPart;
   level: HatchLevel;
+  /** return the potentials of the cell (field picture) */
+  field?: boolean;
 }
 
 /** how a parameter set becomes a structure, and its excitation results a result */
@@ -49,16 +51,19 @@ function traceModel(): SolveModel<Params, ComputeResult> {
     build: buildStructure,
     hatchJobs: (p, stage) => {
       if (stage === 'drag') return [];
-      return hatchPartsNeeded(p) ? hatchParts(p).map((part) => ({ part, level: stage === 'final' ? 'fine' : 'live' })) : [];
+      return hatchPartsNeeded(p) ? hatchParts(p).map((part) => ({ part, level: stage === 'final' ? 'fine' : 'live', field: part === 'E' })) : [];
     },
     combine: (st, levels, results, t0, p, hatch, hatchError) => {
       const r = combineResults(st, levels, results, t0);
       if (hatchError) return { ...r, hatchError };
       if (hatch.length) {
-        const corr = combineHatch(hatch);
+        // the cell's potentials go to the field picture, not into the correction (kept with every result)
+        const field = hatch.find((h) => h.field)?.field;
+        const corr = combineHatch(hatch.map(({ field: _f, ...h }) => h));
         const level = hatch[0].level ?? 'live';
         last = { corr, level };
-        return withHatch(r, corr, level);
+        const res = withHatch(r, corr, level);
+        return field ? { ...res, hatchField: field } : res;
       }
       if (!hatchPartsNeeded(p)) return r;
       if (last && last.corr.nC === st.nCond) return withHatch(r, last.corr, last.level, true);
@@ -241,7 +246,7 @@ export class LiveSolver<P = Params, R = ComputeResult> {
       const req: WorkerRequest =
         item.t === 'task'
           ? { type: 'task', id: job.id, st: job.st, spec: item.spec }
-          : { type: 'hatch', id: job.id, params: job.params as unknown as Params, part: item.job.part, level: item.job.level };
+          : { type: 'hatch', id: job.id, params: job.params as unknown as Params, part: item.job.part, level: item.job.level, field: item.job.field };
       slot.w.postMessage(req);
     }
   }

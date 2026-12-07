@@ -6,7 +6,8 @@ import { FieldGL } from './fieldGL';
 import { scalarField, contourSegments, SampleGrid, fieldLines, potentialRange, type FieldLine, type ScalarField } from './fieldTools';
 import { cssGradient } from './colormaps';
 import { el } from './dom';
-import { hatchSpec, hatchCopper, hatchFill, cellLength, type HatchSpec } from '../core/hatch';
+import { hatchSpec, hatchCopper, hatchFill, cellLength, type HatchSpec, type HatchCellField } from '../core/hatch';
+import { hatchCut, cellSpan } from '../core/hatchField';
 
 interface Cam {
   cx: number;
@@ -77,6 +78,11 @@ export class CrossSectionView {
 
   /** hatched reference planes, if any */
   private hs: HatchSpec | null = null;
+  /** the electric solution of the hatched cell: the field picture is a cut through it */
+  private cell: HatchCellField | null = null;
+  private cutBox: HTMLElement;
+  private cutInput: HTMLInputElement;
+  private cutText: HTMLElement;
 
   constructor(private store: Store) {
     this.st = buildStructure(store.params);
@@ -86,7 +92,20 @@ export class CrossSectionView {
     this.legend = el('div', { class: 'legend' });
     this.tooltip = el('div', { class: 'tooltip hidden' });
     this.status = el('div', { class: 'view-status' });
-    this.root = el('div', { class: 'view' }, [glCanvas, this.overlay, this.legend, this.tooltip, this.status]);
+    // the cut through a hatched plane (below its top view)
+    this.cutInput = el('input', { type: 'range', class: 'slider', min: '0', max: '1', step: '0.01', 'aria-label': 'Schnittposition entlang der Leitung' }) as HTMLInputElement;
+    this.cutText = el('span', { class: 'hatch-cut-val' });
+    this.cutBox = el('div', { class: 'hatch-cut hidden', title: 'Position des Querschnitts in der Rasterzelle (entlang der Leitung). Das Feldbild ist ein Schnitt durch die 3D-Lösung.' }, [
+      el('span', { class: 'hatch-cut-lbl' }, ['Schnitt']),
+      this.cutInput,
+      this.cutText,
+    ]);
+    this.cutInput.addEventListener('input', () => {
+      this.store.ui.hatchCut = Number(this.cutInput.value);
+      this.applyCut();
+    });
+    for (const ev of ['pointerdown', 'wheel', 'dblclick'] as const) this.cutBox.addEventListener(ev, (e) => e.stopPropagation());
+    this.root = el('div', { class: 'view' }, [glCanvas, this.overlay, this.legend, this.tooltip, this.status, this.cutBox]);
     this.gl = new FieldGL(glCanvas);
     this.ctx = this.overlay.getContext('2d')!;
     new ResizeObserver(() => this.resize()).observe(this.root);
@@ -123,9 +142,37 @@ export class CrossSectionView {
     if (this.autoFit) this.animateTo(this.fitTarget());
   }
 
-  setField(field: FieldData, params: Params): void {
-    this.field = field;
+  /**
+   * A new field. With a hatched plane the picture is a cut through the
+   * solution of its unit cell (`cell`); while that is still being computed
+   * (`waiting`) the last cut stays (marked stale), otherwise the 2D field of
+   * solid planes is shown.
+   */
+  setField(field: FieldData, params: Params, cell?: HatchCellField, waiting = false): void {
+    if (cell) this.cell = cell;
+    else if (waiting && this.cell && this.field?.cutZ !== undefined) {
+      this.stale = JSON.stringify(this.store.params) !== this.fieldKey;
+      this.render();
+      return;
+    } else this.cell = null;
     this.fieldKey = JSON.stringify(params);
+    this.showFieldData(this.cell ? hatchCut(this.cell, this.cutZ()) : field);
+  }
+
+  /** position of the cut along the line (mm) */
+  private cutZ(): number {
+    const f = Math.min(1, Math.max(0, this.store.ui.hatchCut));
+    return f * (this.cell ? cellSpan(this.cell) : this.hs ? cellLength(this.hs) : 0);
+  }
+
+  /** the cut was moved */
+  private applyCut(): void {
+    if (this.cell && this.field?.cutZ !== undefined) this.showFieldData(hatchCut(this.cell, this.cutZ()));
+    else this.render();
+  }
+
+  private showFieldData(field: FieldData): void {
+    this.field = field;
     this.stale = JSON.stringify(this.store.params) !== this.fieldKey;
     const origin: [number, number] = [0, 0];
     this.gl.setMesh(field.xy, field.tri, origin);
@@ -435,6 +482,7 @@ export class CrossSectionView {
     this.drawTraces(sf);
     if (ui.showDims) this.drawDimensions();
     this.drawHatchInset();
+    this.syncCutBox();
     this.drawLens();
     this.drawHover();
   }
@@ -579,10 +627,12 @@ export class CrossSectionView {
     };
     const hs = this.hs;
     const back = this.hatchBack();
+    // the field picture is a cut through the 3D cell: the field behind the plane and in its openings shows
+    const cut3d = this.showField() && this.field?.cutZ !== undefined;
     /**
-     * A hatched plane, cut between the bars across the line: copper only on
-     * the bars, the dielectric behind it in the openings; behind that its
-     * layer and the ground or air.
+     * A hatched plane, cut across the line: copper only on the bars, the
+     * dielectric behind it in the openings; behind that its layer and the
+     * ground or air.
      */
     const hatched = (y0: number, y1: number, up: boolean) => {
       const h = hs!;
@@ -590,19 +640,32 @@ export class CrossSectionView {
       const yPlane = up ? y1 : y0; // outer face of the plane
       const yBack = yPlane + dir * (back - pt);
       const a = this.wy(Math.max(yPlane, yBack)), b = this.wy(Math.min(yPlane, yBack));
-      ctx.fillStyle = h.backH > 0 ? dielectricColor(h.backEr, 1) : '#0d131b';
-      ctx.fillRect(0, a, this.cam.w, b - a);
+      if (!cut3d) {
+        ctx.fillStyle = h.backH > 0 ? dielectricColor(h.backEr, 1) : '#0d131b';
+        ctx.fillRect(0, a, this.cam.w, b - a);
+      } else if (h.backH > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, this.wy(yBack));
+        ctx.lineTo(this.cam.w, this.wy(yBack));
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       if (h.backGnd) draw(Math.min(yBack, yBack + dir * pt), Math.max(yBack, yBack + dir * pt));
-      else {
+      else if (!cut3d) {
         const ya = this.wy(up ? yBack + pt : yBack), yb = this.wy(up ? yBack : yBack - pt);
         ctx.fillStyle = '#0d131b';
         ctx.fillRect(0, Math.min(ya, yb), this.cam.w, Math.abs(yb - ya));
       }
       // the openings: the material behind shows through
-      ctx.fillStyle = h.backH > 0 ? dielectricColor(h.backEr, 1) : '#0d131b';
-      ctx.fillRect(0, this.wy(y1), this.cam.w, this.wy(y0) - this.wy(y1));
-      // the bars in the cut (90°: between the cross bars; 45°: half way between crossings)
-      const zc = h.angle === 90 ? h.pitch / 2 : cellLength(h) / 2;
+      if (!cut3d) {
+        ctx.fillStyle = h.backH > 0 ? dielectricColor(h.backEr, 1) : '#0d131b';
+        ctx.fillRect(0, this.wy(y1), this.cam.w, this.wy(y0) - this.wy(y1));
+      }
+      // the bars in the cut
+      const zc = this.cutZ();
       ctx.save();
       ctx.beginPath();
       let run = -1;
@@ -673,7 +736,7 @@ export class CrossSectionView {
     ctx.save();
     ctx.fillStyle = 'rgba(8,12,18,0.82)';
     const sf = this.showField();
-    roundRect(ctx, x0 - 6, y0 - 6, S + 12, S + (sf ? 42 : 30), 8);
+    roundRect(ctx, x0 - 6, y0 - 6, S + 12, S + (sf ? 42 : 30) + 26, 8);
     ctx.fill();
     ctx.beginPath();
     ctx.rect(x0, y0, S, S);
@@ -697,6 +760,26 @@ export class CrossSectionView {
       ctx.fillRect(cx - w / 2, y0, w, S);
       ctx.strokeRect(cx - w / 2 + 0.5, y0 - 1, w - 1, S + 2);
     }
+    // the unit cell (between two mirror planes) and the cut through it
+    const Lc = cellLength(hs), zc = this.cutZ();
+    const yc = y0 + S / 2 - zc * sc;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.fillRect(x0, y0 + S / 2 - Lc * sc, S, Lc * sc);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.setLineDash([2, 3]);
+    for (const z of [0, Lc]) {
+      ctx.beginPath();
+      ctx.moveTo(x0, Math.round(y0 + S / 2 - z * sc) + 0.5);
+      ctx.lineTo(x0 + S, Math.round(y0 + S / 2 - z * sc) + 0.5);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#ffe066';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x0, yc);
+    ctx.lineTo(x0 + S, yc);
+    ctx.stroke();
     ctx.restore();
     if (this.highlight === 'hatch') {
       ctx.strokeStyle = '#5fd4ff';
@@ -708,8 +791,23 @@ export class CrossSectionView {
     ctx.fillText(`Draufsicht · ${fmt(hatchFill(hs.pitch, hs.bar) * 100, 2)} % Cu`, x0, y0 + S + 16);
     if (sf) {
       ctx.fillStyle = 'rgba(200,210,220,0.5)';
-      ctx.fillText('Feldbild: massive Fläche', x0, y0 + S + 29);
+      ctx.fillText(this.field?.cutZ !== undefined ? 'Feldbild: 3D-Schnitt' : 'Feldbild: massive Fläche', x0, y0 + S + 29);
     }
+  }
+
+  /** the slider of the cut, below the top view of the hatch */
+  private syncCutBox(): void {
+    const hs = this.hs;
+    const on = !!hs && !this.inLens;
+    this.cutBox.classList.toggle('hidden', !on);
+    if (!on) return;
+    const S = 116, y0 = 48;
+    this.cutBox.style.transform = `translate(12px, ${y0 + S + (this.showField() ? 36 : 23)}px)`;
+    const f = Math.min(1, Math.max(0, this.store.ui.hatchCut));
+    if (this.cutInput.value !== String(f)) this.cutInput.value = String(f);
+    this.cutInput.style.setProperty('--pct', `${f * 100}%`);
+    const u = this.store.ui.unit;
+    this.cutText.textContent = `z ${fmtLen(this.cutZ(), u, 3)} ${UNIT_LABEL[u]}`;
   }
 
   private drawMask(sf: boolean): void {
@@ -1224,7 +1322,7 @@ export class CrossSectionView {
     const u = this.store.ui.unit;
     const g = this.grid;
     const solid = g.solid[idx];
-    const em = Math.hypot(g.ex[idx], g.ey[idx]);
+    const em = Math.hypot(g.ex[idx], g.ey[idx], g.ez[idx]);
     const rows: [string, string][] = [
       ['x, y', `${fmtLen(wx, u, 4)}, ${fmtLen(wy, u, 4)} ${UNIT_LABEL[u]}`],
     ];

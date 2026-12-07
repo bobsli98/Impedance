@@ -92,7 +92,7 @@ const solver = new LiveSolver(
       tabs.render();
     }
     results.setResult(u.result, u.params, u.stage);
-    if (u.result.field) view.setField(u.result.field, u.params);
+    if (u.result.field) view.setField(u.result.field, u.params, u.result.hatchField, !!(u.result.hatchPending || u.result.hatch?.approx));
   },
   () => ({ drag: [1, 2], live: [2, 3], final: PRECISION_LEVELS[store.ui.precision] }),
   () => store.interacting,

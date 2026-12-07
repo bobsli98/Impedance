@@ -65,7 +65,11 @@ npm test         # Genauigkeits- und Funktionstests
   eine durchgehende Masse). Die Karte zeigt Kupferanteil und Öffnung und warnt,
   wenn das Raster groß gegen den Abstand zur Fläche ist. Der Querschnitt zeigt
   die Fläche als Schnitt durch die Stege, dazu eine Draufsicht auf Gitter und
-  Leiter. Die Ergebnisse nennen Z über massiven Flächen, die Änderung durch die
+  Leiter mit der Rasterzelle. Wo der Schnitt liegt, stellt der Schieber
+  „Schnitt“ unter der Draufsicht ein (gelbe Linie). Das Feldbild ist dann ein
+  Schnitt durch die 3D-Lösung der Zelle an dieser Stelle: Über einem Steg endet
+  das Feld auf dem Kupfer, über einer Öffnung greift es hindurch bis hinter die
+  Fläche. |E| enthält auch den Anteil entlang der Leitung. Die Ergebnisse nennen Z über massiven Flächen, die Änderung durch die
   Hatch, L′ und C′ gegen massiv und die Faktoren der Leiterverluste von Fläche
   und Leiter. Zielsuche, Sweep und Toleranzanalyse rechnen mit der Hatch, auch
   über P und B selbst.
@@ -188,8 +192,12 @@ P/√2 bei 45°) mit finiter Integration auf einem Rechteckgitter:
 Grenzen: quasi-statisch, also gültig, solange das Raster klein gegen die
 Wellenlänge ist. Angezeigt wird der Mittelwert über die Zelle; ist das Raster
 groß gegen den Abstand zur Fläche, schwankt die Impedanz entlang der Leitung.
-Das Feldbild zeigt die massive Fläche, das Crosstalk-Tool rechnet mit massiven
-Flächen. Die Tests in `tests/hatch.test.ts` prüfen Richtung und Größe der
+Das Feldbild ist ein Schnitt durch die elektrische Lösung der Zelle (Potential
+zwischen den Gitterebenen interpoliert, Ez auf den Spiegelebenen null). Es ist
+so grob wie die Zelle: Leiter erscheinen als Rechteck, live gröber als nach
+„Präzise berechnen“. Bis die Zelle fertig ist, bleibt das letzte Schnittbild als
+veraltet stehen; beim ersten Einschalten zeigt die App solange das Feld der
+massiven Fläche. Das Crosstalk-Tool rechnet mit massiven Flächen. Die Tests in `tests/hatch.test.ts` prüfen Richtung und Größe der
 Wirkung, die Grenzfälle, die Stetigkeit und die Zielsuche.
 
 Die Ansicht folgt der Geometrie mit einem animierten Auto-Zoom. Wer selbst zoomt
@@ -544,7 +552,7 @@ den Strukturen einer Kupferlage liegt das Harz des angrenzenden Prepregs.
 src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt,
               Projekt und Profile, Verknüpfung, Bericht, CSV, Export-Dialog
 src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz,
-              3D-Gitterzelle gehachter Flächen (hatch.ts, fit3d.ts)
+              3D-Gitterzelle gehachter Flächen (hatch.ts, fit3d.ts), Feldschnitt (hatchField.ts)
 src/worker/   Web-Worker-Protokoll und Solver-Worker (Leiterbahn)
 src/app/      Zustand (Undo, URL, Persistenz), Parameterdefinitionen, Einheiten
 src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Diagramm

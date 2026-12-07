@@ -846,6 +846,8 @@ export interface HatchPartResult {
   loss?: HatchLoss;
   /** M, Mh: weight of the bar solved for */
   w?: number;
+  /** E with HatchOptions.field: the potentials of the cell (field picture) */
+  field?: HatchCellField;
   nodes: number;
   cells: number;
   iterations: number;
@@ -861,6 +863,24 @@ export interface HatchOptions {
   /** grid resolution instead of the level's (testing) */
   scale?: number;
   tol?: number;
+  /** E: return the potentials of the cell for the field picture */
+  field?: boolean;
+}
+
+/**
+ * The electric solution of the hatched cell (part E), for the field picture:
+ * node potentials per conductor (conductor c at 1 V, the others at 0 V) on
+ * the grid, node index (k·ny + j)·nx + i, and the cells' materials.
+ */
+export interface HatchCellField {
+  x: Float64Array;
+  y: Float64Array;
+  /** along the line, 0 … Lc (mirror planes at both ends) */
+  z: Float64Array;
+  u: Float32Array[];
+  /** per cell: 0 dielectric, 1 ground, 1 + c conductor c */
+  kind: Uint8Array;
+  er: Float32Array;
 }
 
 /** the layout with the traces as the grid has them */
@@ -906,7 +926,9 @@ export function solveHatchPart(p: Params, part: HatchPart, level: HatchLevel = '
     for (const c of cells3) h.push(electric(g, c, nC, tol, h[h.length - 1]?.sols));
     const s = electric(g2, cells2, nC, tol);
     const iterations = h.reduce((a, r) => a + r.iterations, s.iterations);
-    return { part, level, nC, hatched: blend(vs, h.map((r) => r.M)), solid: s.M, nodes: h[0].nodes, cells, iterations, ms: performance.now() - t0 };
+    const res: HatchPartResult = { part, level, nC, hatched: blend(vs, h.map((r) => r.M)), solid: s.M, nodes: h[0].nodes, cells, iterations, ms: performance.now() - t0 };
+    if (o.field && part === 'E') res.field = cellField(g, vs, h, cells3);
+    return res;
   }
   // trace edges stay where they are
   const keep = L.st.traces.flatMap((tr) => [tr.cx - tr.wb / 2, tr.cx + tr.wb / 2]);
@@ -933,6 +955,22 @@ export function solveHatchPart(p: Params, part: HatchPart, level: HatchLevel = '
     loss.planeOdd = r.loss[3];
   }
   return { part, level, nC, hatched: r.M, solid: s.M, c0: r.c0, loss, w: vs[0].w, nodes: r.nodes, cells, iterations, ms: performance.now() - t0 };
+}
+
+/** the potentials of the variants blended like the results; the materials of the heavier one */
+function cellField(g: HatchGrid, vs: { w: number }[], h: Solved[], cells: Cells[]): HatchCellField {
+  const nC = h[0].sols.length, N = h[0].sols[0].length;
+  const u: Float32Array[] = [];
+  for (let c = 0; c < nC; c++) {
+    const uc = new Float32Array(N);
+    vs.forEach((v, j) => {
+      const s = h[j].sols[c];
+      for (let n = 0; n < N; n++) uc[n] += v.w * s[n];
+    });
+    u.push(uc);
+  }
+  const main = cells[vs.length > 1 && vs[1].w > vs[0].w ? 1 : 0];
+  return { x: Float64Array.from(g.x), y: Float64Array.from(g.y), z: Float64Array.from(g.z), u, kind: main.kind.slice(), er: Float32Array.from(main.er) };
 }
 
 /**

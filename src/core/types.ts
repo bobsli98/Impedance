@@ -147,6 +147,12 @@ export interface FieldData {
   eTri: Float32Array[];
   /** per-element relative permittivity */
   erTri: Float32Array;
+  /** a cut through a 3D solution: per-element Ez of each mode (the field across the cut) */
+  ezTri?: Float32Array[];
+  /** a cut through a 3D solution: per-element conductor (0 none, c conductor c, 255 ground) */
+  solidTri?: Uint8Array;
+  /** a cut through a 3D solution: its position along the line (mm) */
+  cutZ?: number;
   modeNames: string[];
   /** potential range of each mode (the colour scale of the potential view) */
   ranges?: [number, number][];

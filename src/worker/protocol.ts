@@ -7,7 +7,7 @@ import type { HatchPart, HatchPartResult, HatchLevel } from '../core/hatch';
 
 export type WorkerRequest =
   | { type: 'task'; id: number; st: Structure; spec: TaskSpec }
-  | { type: 'hatch'; id: number; params: Params; part: HatchPart; level: HatchLevel }
+  | { type: 'hatch'; id: number; params: Params; part: HatchPart; level: HatchLevel; field?: boolean }
   | { type: 'sweep'; id: number; params: Params; key: NumKey; values: number[]; indices: number[]; levels: [number, number]; quantity: Quantity }
   | { type: 'target'; id: number; params: Params; key: NumKey; quantity: Quantity; target: number; levels: [number, number] }
   | { type: 'sens'; id: number; params: Params; keys: NumKey[]; quantity: Quantity; levels: [number, number]; nominal?: boolean };

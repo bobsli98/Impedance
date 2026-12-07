@@ -500,8 +500,9 @@ const METHOD_HTML = `
     Gitter (Oberflächen verschieben), getrennt für Fläche und Leiter; das Kanal-Tool übernimmt beide Faktoren.</p>
     <p class="muted">Quasi-statisch: gültig, solange das Raster klein gegen die Wellenlänge ist. Angezeigt wird der Mittelwert
     über die Zelle – ist das Raster groß gegen den Abstand zur Fläche, schwankt die Impedanz entlang der Leitung.
-    Live mit grober, präzise mit feinerer Zelle (Unterschied typisch unter 0,3 %). Das Feldbild zeigt die massive Fläche;
-    das Crosstalk-Tool rechnet mit massiven Flächen.</p>
+    Live mit grober, präzise mit feinerer Zelle (Unterschied typisch unter 0,3 %). Das Feldbild ist ein Schnitt durch die
+    elektrische Lösung der Zelle, die Lage des Schnitts stellt der Schieber unter der Draufsicht ein; es ist so grob wie
+    die Zelle. Das Crosstalk-Tool rechnet mit massiven Flächen.</p>
   </div>
   <div>
     <h4>Näherungsformeln zum Vergleich</h4>

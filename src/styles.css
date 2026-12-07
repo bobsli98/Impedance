@@ -751,6 +751,32 @@ input.short {
   font-family: var(--font-num);
   font-weight: 500;
 }
+.hatch-cut {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 116px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 6px;
+  font-size: 10px;
+  color: rgba(200, 210, 220, 0.75);
+  z-index: 3;
+}
+.hatch-cut.hidden {
+  display: none;
+}
+.hatch-cut .slider {
+  margin: 0;
+  height: 14px;
+}
+.hatch-cut-val {
+  grid-column: 2;
+  color: #ffe066;
+  font-variant-numeric: tabular-nums;
+  margin-top: -1px;
+}
 .view-status {
   position: absolute;
   left: 14px;

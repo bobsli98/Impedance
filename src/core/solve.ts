@@ -106,6 +106,8 @@ export interface FieldPart {
   /** 1 for triangles inside a conductor */
   inside: Uint8Array;
   u: Float32Array;
+  /** ∂φ/∂z per node (V/mm), for a cut through a 3D solution */
+  uz?: Float32Array;
   bounds: FieldData['bounds'];
 }
 
@@ -245,13 +247,17 @@ function fieldPart(mesh: Mesh, u: Float64Array): FieldPart {
 
 /** Build display data (modes, |E|) from the per-conductor potentials of the finest level. */
 export function buildFieldData(parts: FieldPart[], nC: number): FieldData {
-  if (nC === 1) return buildFieldModes(parts, [{ name: 'Signal', w: [1] }]);
-  // differential excitation +0.5 V / -0.5 V, common mode +0.5 V / +0.5 V
-  return buildFieldModes(parts, [
+  return buildFieldModes(parts, fieldModes(nC));
+}
+
+/** the excitations shown: the signal, or for a pair differential (+0.5 V / -0.5 V), common mode and one conductor */
+export function fieldModes(nC: number): { name: string; w: number[] }[] {
+  if (nC === 1) return [{ name: 'Signal', w: [1] }];
+  return [
     { name: 'Differenziell (odd)', w: [0.5, -0.5] },
     { name: 'Gleichtakt (even)', w: [0.5, 0.5] },
     { name: 'Nur Leiter 1', w: [1, 0] },
-  ]);
+  ];
 }
 
 /**
@@ -264,15 +270,19 @@ export function buildFieldModes(parts: FieldPart[], spec: { name: string; w: num
   const { xy, tri, inside } = base;
   const N = xy.length / 2;
   const nt = tri.length / 3;
-  const modes: { name: string; u: Float32Array }[] = spec.map((m) => {
-    if (m.w.length === 1 || m.w.every((w, c) => w === (c === 0 ? 1 : 0))) return { name: m.name, u: parts[0].u };
+  const sum = (key: 'u' | 'uz', w: number[]): Float32Array => {
     const u = new Float32Array(N);
-    m.w.forEach((w, c) => {
-      if (!w) return;
-      const uc = parts[c].u;
-      for (let n = 0; n < N; n++) u[n] += w * uc[n];
+    w.forEach((wc, c) => {
+      if (!wc) return;
+      const uc = parts[c][key]!;
+      for (let n = 0; n < N; n++) u[n] += wc * uc[n];
     });
-    return { name: m.name, u };
+    return u;
+  };
+  const hasZ = !!base.uz;
+  const modes: { name: string; u: Float32Array; uz?: Float32Array }[] = spec.map((m) => {
+    if (m.w.length === 1 || m.w.every((w, c) => w === (c === 0 ? 1 : 0))) return { name: m.name, u: parts[0].u, uz: parts[0].uz };
+    return { name: m.name, u: sum('u', m.w), uz: hasZ ? sum('uz', m.w) : undefined };
   });
   const ranges = spec.map((m): [number, number] => [Math.min(0, ...m.w), Math.max(0, ...m.w)]);
   // geometry factors per triangle
@@ -288,10 +298,11 @@ export function buildFieldModes(parts: FieldPart[], spec: { name: string; w: num
     const inv = A2 !== 0 ? 1 / A2 : 0;
     gb.set([b0 * inv, b1 * inv, b2 * inv, c0 * inv, c1 * inv, c2 * inv], t * 6);
   }
-  const phi: Float32Array[] = [], emag: Float32Array[] = [], eTri: Float32Array[] = [];
+  const phi: Float32Array[] = [], emag: Float32Array[] = [], eTri: Float32Array[] = [], ezTri: Float32Array[] = [];
   for (const md of modes) {
-    const u = md.u;
+    const u = md.u, uz = md.uz;
     const et = new Float32Array(nt * 2);
+    const ez = uz ? new Float32Array(nt) : null;
     const en = new Float64Array(N), wsum = new Float64Array(N);
     for (let t = 0; t < nt; t++) {
       const a = tri[3 * t], b = tri[3 * t + 1], c = tri[3 * t + 2];
@@ -300,8 +311,10 @@ export function buildFieldModes(parts: FieldPart[], spec: { name: string; w: num
       const gy = u[a] * gb[o + 3] + u[b] * gb[o + 4] + u[c] * gb[o + 5];
       et[2 * t] = -gx;
       et[2 * t + 1] = -gy;
+      const gz = uz && !inside[t] ? (uz[a] + uz[b] + uz[c]) / 3 : 0;
+      if (ez) ez[t] = -gz;
       if (inside[t]) continue;
-      const m = Math.hypot(gx, gy) * ar[t];
+      const m = Math.hypot(gx, gy, gz) * ar[t];
       en[a] += m; wsum[a] += ar[t];
       en[b] += m; wsum[b] += ar[t];
       en[c] += m; wsum[c] += ar[t];
@@ -311,8 +324,11 @@ export function buildFieldModes(parts: FieldPart[], spec: { name: string; w: num
     phi.push(u);
     emag.push(em);
     eTri.push(et);
+    if (ez) ezTri.push(ez);
   }
-  return { xy, tri, phi, emag, eTri, erTri: base.erTri, modeNames: modes.map((m) => m.name), ranges, bounds: base.bounds };
+  const f: FieldData = { xy, tri, phi, emag, eTri, erTri: base.erTri, modeNames: modes.map((m) => m.name), ranges, bounds: base.bounds };
+  if (hasZ) f.ezTri = ezTri;
+  return f;
 }
 
 export interface SolveOptions extends MeshOptions {

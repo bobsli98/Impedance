@@ -22,7 +22,9 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         break;
       }
       case 'hatch': {
-        post({ type: 'hatch', id: req.id, result: solveHatchPart(req.params, req.part, req.level) });
+        const r = solveHatchPart(req.params, req.part, req.level, { field: req.field });
+        const f = r.field;
+        post({ type: 'hatch', id: req.id, result: r }, f ? [f.x.buffer, f.y.buffer, f.z.buffer, f.kind.buffer, f.er.buffer, ...f.u.map((u) => u.buffer)] : []);
         break;
       }
       case 'sweep': {

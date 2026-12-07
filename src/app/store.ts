@@ -40,6 +40,8 @@ export interface UIState {
   autoPrecise: boolean;
   /** detail lens on the trace flank */
   lens: 'auto' | 'on' | 'off';
+  /** hatched plane: position of the cut across the line in the unit cell (0 … 1) */
+  hatchCut: number;
 }
 
 export const DEFAULT_UI: UIState = {
@@ -62,6 +64,7 @@ export const DEFAULT_UI: UIState = {
   lineDensity: 1,
   autoPrecise: false,
   lens: 'auto',
+  hatchCut: 0.5,
 };
 
 export const PRECISION_LEVELS: Record<Precision, [number, number]> = {

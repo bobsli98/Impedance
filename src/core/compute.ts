@@ -1,7 +1,7 @@
 import type { Params, SolveResult, FieldData, Structure } from './types';
 import { buildStructure, isDiff } from './structure';
 import { lineParams, planTasks, runTask, levelMatrices, buildFieldData, type TaskResult } from './solve';
-import { hatchSpec, hatchCorrection, applyHatch, type HatchCorrection, type HatchLevel } from './hatch';
+import { hatchSpec, hatchCorrection, applyHatch, type HatchCorrection, type HatchLevel, type HatchCellField } from './hatch';
 
 /** a hatched plane: the correction from the unit cell and the solid-plane result it was applied to */
 export interface HatchInfo {
@@ -28,6 +28,8 @@ export interface ComputeResult {
   hatchPending?: boolean;
   /** the unit cell of the hatched plane failed: the result is for solid planes */
   hatchError?: string;
+  /** the electric solution of the hatched cell (field picture, cut across the line) */
+  hatchField?: HatchCellField;
 }
 
 /** Headline impedance of a result (Zdiff for pairs). */
