@@ -3,7 +3,8 @@
 
 import type { XStore, XSweepKey, XBottomTab } from '../store';
 import type { XParams, XSolve } from '../types';
-import { analyse, spectrum, type XAnalysis } from '../mtl';
+import { analyse, spectrum, sMatrix, type XAnalysis } from '../mtl';
+import { touchstone, freqGrid } from '../../suite/touchstone';
 import type { XBatch } from '../client';
 import { LineChart, type Series } from '../../ui/chart';
 import { fmt, toUnit, fromUnit, UNIT_LABEL } from '../../app/units';
@@ -124,9 +125,11 @@ export class XBottom {
     csvT.addEventListener('click', () => this.csvTime());
     const csvF = el('button', { type: 'button', class: 'btn ghost', title: tl('Frequenzgang als CSV') }, [icon('download'), 'CSV']);
     csvF.addEventListener('click', () => this.csvFreq());
+    const tsF = el('button', { type: 'button', class: 'btn ghost', title: tl('S-Parameter der gekoppelten Leitungen als Touchstone-Datei (alle Leitungsenden als Ports)') }, [icon('download'), 'Touchstone']);
+    tsF.addEventListener('click', () => this.touchstoneFreq());
     this.pages = {
       time: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.tNote, el('div', { class: 'tb-spacer' }), this.unitSeg.root, csvT]), this.tChart.root]),
-      freq: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.fNote, el('div', { class: 'tb-spacer' }), csvF]), this.fChart.root]),
+      freq: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.fNote, el('div', { class: 'tb-spacer' }), tsF, csvF]), this.fChart.root]),
       sweep: this.buildSweep(),
       method: el('div', { class: 'page method', html: METHOD_HTML }),
     };
@@ -428,6 +431,31 @@ export class XBottom {
     const lines = ['f_GHz;NEXT_dB;FEXT_dB;thru_dB'];
     sp.f.forEach((f, i) => lines.push(`${fmt(f, 6)};${dB(sp.next[i])};${dB(sp.fext[i])};${dB(sp.thru[i])}`));
     download(tl('crosstalk-frequenzgang.csv'), lines.join('\n'), 'text/csv');
+  }
+
+  private touchstoneFreq(): void {
+    const an = this.an, sol = this.sol, p = this.params;
+    if (!an || !sol || !p) return;
+    const conds = sol.layout.conds, n = conds.length, r0 = 50;
+    const roleName = { a: tl('Aggressor'), v: 'Victim', a2: tl('zweiter Aggressor') };
+    const names = conds.map((c) => roleName[c.role] + (conds.filter((d) => d.role === c.role).length > 1 ? (c.sign > 0 ? ' +' : ' −') : ''));
+    const delayPs = ((p.len * 1e-3) / Math.min(...an.modal.v)) * 1e12;
+    const txt = touchstone({
+      title: tl`Gekoppelte Leitungen, ${fmt(p.len, 4)} mm`,
+      ports: [...names.map((x) => tl`${x}, nahes Ende`), ...names.map((x) => tl`${x}, fernes Ende`)],
+      r0,
+      f: freqGrid(p.fMax, delayPs),
+      S: (f) => {
+        const { re, im } = sMatrix(an.modal, p.len, f, r0);
+        const N = 2 * n;
+        return Array.from({ length: N }, (_, i) => Array.from({ length: N }, (_, j) => [re[i * N + j], im[i * N + j]] as [number, number]));
+      },
+      notes: [
+        tl('Verlustfreies Mehrleitermodell aus dem 2D-Feldlöser; Bezug sind Masse und Schirmleitungen.'),
+        tl`Jedes Leitungsende einzeln an ${r0} Ω; Paare als zwei Ports – differenzielle Größen per Mixed-Mode-Umrechnung im Simulator.`,
+      ],
+    });
+    download(`crosstalk.s${2 * n}p`, txt, 'text/plain');
   }
 
   private csvSweep(): void {

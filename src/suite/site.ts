@@ -12,13 +12,9 @@ const ACK_VERSION = '1';
 /** true when this page is the German copy in the de/ folder of the built site */
 const inDeFolder = (): boolean => /\/de\/[^/]*$/.test(location.pathname);
 
-/** URL of the same page in the other language */
+/** URL of the same page in the other language (German copies lie in de/, on the dev server too) */
 export function pageIn(l: Lang): string {
   const u = new URL(location.href);
-  if (import.meta.env.DEV) {
-    u.searchParams.set('lang', l);
-    return u.toString();
-  }
   u.searchParams.delete('lang');
   const file = u.pathname.split('/').pop() || 'index.html';
   if (l === 'de' && !inDeFolder()) u.pathname = u.pathname.replace(/[^/]*$/, 'de/' + file);
@@ -97,12 +93,24 @@ function analytics(): void {
   document.head.append(s);
 }
 
+/** offline use: the service worker the build writes next to the pages */
+function offline(): void {
+  if (import.meta.env.DEV || !('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  addEventListener('load', () => {
+    navigator.serviceWorker.register((inDeFolder() ? '../' : './') + 'sw.js').catch(() => {
+      /* not offline then */
+    });
+  });
+}
+
 /** set up the shared frame around a tool's app element */
 export function sitePage(app: HTMLElement, title: string): void {
+  // the built pages bring a title for search engines; ?lang=… overrides the page's language
+  if (!document.querySelector('title') || document.documentElement.lang !== lang) document.title = title;
   document.documentElement.lang = lang;
-  document.title = title;
   app.querySelector('.header-tools')?.append(langSwitch());
   app.append(footer());
   firstVisitNotice();
   analytics();
+  offline();
 }

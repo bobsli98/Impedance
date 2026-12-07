@@ -6,7 +6,7 @@ import { ResultsPanel } from './ui/results';
 import { CrossSectionView } from './ui/view';
 import { BottomPanel } from './ui/bottom';
 import { el, icon, segmented, toggle, toast, download } from './ui/dom';
-import { DEFAULT_PARAMS } from './app/defaults';
+import { DEFAULT_PARAMS, topologyDefaults } from './app/defaults';
 import { TOPOLOGY_LABEL } from './app/paramDefs';
 import { isDiff } from './core/structure';
 import { fmt, type LengthUnit } from './app/units';
@@ -47,6 +47,12 @@ function loadProfile(p: TraceProfile): void {
 {
   const a = book.active;
   if (!a) {
+    // a topic page (microstrip.html, stripline.html, …) starts a first visit in its topology
+    const [topo, mode] = (document.querySelector<HTMLMetaElement>('meta[name="tool-preset"]')?.content ?? '').split(':');
+    if (!store.loadedFromHash && topo in TOPOLOGY_LABEL) {
+      const t = topo as keyof typeof TOPOLOGY_LABEL, diff = mode === 'diff';
+      store.setParams({ topology: t, diff, ...topologyDefaults(t, diff) }, { history: false });
+    }
     const p = newProfile();
     book.add(p);
     store.bindHistory(p.id);

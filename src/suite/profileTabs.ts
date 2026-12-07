@@ -35,7 +35,10 @@ export class ProfileTabs {
 
   constructor(private a: TabActions, what: string) {
     this.strip = el('div', { class: 'ptabs-strip', role: 'tablist', 'aria-label': what });
-    const add = el('button', { type: 'button', class: 'ptab-add', title: tl('Neues Profil (Kopie des aktuellen)'), onclick: () => a.add() }, ['+']);
+    const add = el('button', { type: 'button', class: 'ptab-add', title: tl('Neues Profil (Kopie des aktuellen)'), onclick: () => a.add() }, [
+      '+',
+      el('span', { class: 'ptab-add-label' }, [tl('Profil')]),
+    ]);
     const proj = el('button', { type: 'button', class: 'btn ghost small ptab-proj', title: tl('Alle Profile, Bericht (PDF), CSV und Projektdatei'), onclick: () => a.openProject() }, [
       icon('download'),
       el('span', { class: 'btn-label' }, [tl('Profile & Export')]),
@@ -56,6 +59,8 @@ export class ProfileTabs {
     if (this.editing) return;
     const items = this.a.items();
     const active = this.a.active();
+    // with one profile the strip stays quiet: who only calculates sees no tab bar
+    this.root.classList.toggle('single', items.length <= 1);
     // profiles with the same name get a number, so the tabs stay apart
     const seen = new Map<string, number>();
     const shown = items.map((t) => {

@@ -1,5 +1,12 @@
 # Impedance Studio
 
+*English:* a suite of PCB impedance calculators in the browser – traces, vias,
+crosstalk and whole channels – with real field solvers and live field plots.
+The interface is in English and German (root pages English, German copies in
+`de/`); this README is in German. All results are model calculations based on
+the values entered and must be validated (PCB manufacturer, TDR coupons) before
+production.
+
 Eine Suite von Impedanzrechnern für Leiterplatten im Browser, mit echten
 Feldlösern und Live-Darstellung der Felder. Die Navigation oben wechselt
 zwischen den Werkzeugen. Jedes funktioniert für sich allein; wer möchte, legt
@@ -156,8 +163,9 @@ Gegen die exakte konforme Abbildung (Cohn, t=0) liegt die Abweichung bei
 Standardpräzision unter 0.03 %, auf der Stufe „Maximal“ im Bereich von 0.001 %.
 Die Tests in `tests/accuracy.test.ts` prüfen das.
 
-Die Angabe „Rechenfehler ±… Ω“ unter dem Ergebnis ist nur dieser numerische
-Fehler. Was die Fertigungsstreuung (Breite, Dicke, Höhe, εr) ausmacht, zeigt die
+Die Angabe „numerischer Fehler ±… Ω“ unter dem Ergebnis ist nur dieser
+Diskretisierungsfehler, keine Aussage über die Genauigkeit gegenüber der realen
+Leiterplatte. Was die Fertigungsstreuung (Breite, Dicke, Höhe, εr) ausmacht, zeigt die
 **Toleranzanalyse** im unteren Bereich – sie ist in der Praxis viel größer.
 
 ### Validierung gegen Literatur und veröffentlichte Daten
@@ -268,8 +276,9 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
   Einbruch von S21 im Leitungsmodell, genau gesucht; durch die Last von Pads
   und Antipads etwas unter der reinen λ/4-Abschätzung, die im Tooltip steht),
   S21/S11 (Paare: Sdd21/Sdd11, im Expertenmodus auch Scc21) bis zu einer
-  einstellbaren Frequenz mit CSV-Export, und das TDR mit einstellbarer
-  Anstiegszeit.
+  einstellbaren Frequenz mit CSV- und Touchstone-Export (`.s2p`, Paare als
+  `.s4p` mit vier single-ended Ports aus Odd- und Even-Mode), und das TDR mit
+  einstellbarer Anstiegszeit.
 - **Zielimpedanz:** Antipad (im Expertenmodus auch Pad, Masse-Via-Abstand,
   Bohrung oder Pitch) wird automatisch angepasst, bis Z_via bzw. Z_diff
   stimmt.
@@ -397,7 +406,10 @@ Leiterbahn-Tool.
   der Aggressor am Ein- und Ausgang, wahlweise in % oder mV, im Expertenmodus
   auch der Gleichtakt eines Victim-Paars. **Frequenzgang:** |V_Victim/V_Aggressor|
   in dB bis f_max. **Sweep** über D, ℓ, t_r, H₁, W, Hₛ oder X mit
-  Grenzwertlinie; ein Klick übernimmt den Wert. Alle drei Diagramme als CSV.
+  Grenzwertlinie; ein Klick übernimmt den Wert. Alle drei Diagramme als CSV;
+  der Frequenzgang zusätzlich als Touchstone-Datei der gekoppelten Leitungen
+  (`.s4p` bis `.s12p`: jedes Leitungsende ein Port an 50 Ω, verlustfrei, aus der
+  Kettenmatrix des Mehrleitermodells, damit auch bei Leitungsresonanzen endlich).
 - **Feldbild:** |E| oder Potential mit Feldlinien, angeregt wahlweise vom
   Aggressor (Standard), vom Victim oder von einem einzelnen Leiter. Feldlinien,
   die auf dem Victim enden, sind hervorgehoben; ein Zähler oben links zeigt ihren
@@ -489,7 +501,9 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   S-Parameter zeigen |S21| auch ohne Leiterverluste (gestrichelt).
 - **Unten:** TDR (Z entlang des Pfads mit den Bereichen der Elemente und den
   eingegebenen Impedanzen ohne Flanke), S-Parameter (Sdd bei Paaren),
-  Sprungantwort an beiden Ports, Augendiagramm, Methode; jeweils als CSV.
+  Sprungantwort an beiden Ports, Augendiagramm, Methode; jeweils als CSV, die
+  S-Parameter auch als Touchstone-Datei (`.s2p`; Paare im Differenzmodus mit
+  differenzieller Bezugsimpedanz).
 - **Profile, Undo, JSON, SVG der Ansicht, Zusammenfassung** wie in den anderen
   Werkzeugen. Die Profil-Tabs zeigen Augenhöhe und |S21|. Beim ersten Öffnen
   entsteht ein Kanal aus dem, was das Projekt hat: Leiterbahn → Via →
@@ -593,9 +607,10 @@ markiert und zunächst abgewählt.
   * markiert, Abweichungen vom Ziel bzw. Überschreitungen des Grenzwerts farbig.
   Gehachte Bezugsflächen stehen mit Winkel, Raster und Stegbreite beim Bezug,
   daneben Z über massiven Flächen.
-- **CSV:** dieselben Tabellen für die Tabellenkalkulation (Semikolon,
-  Dezimalkomma, UTF-8), mit den Spalten Bezugsfläche, Raster P, Steg B und
-  Z massiv.
+- **CSV:** dieselben Tabellen für die Tabellenkalkulation (deutsch: Semikolon
+  und Dezimalkomma, englisch: Komma und Punkt; UTF-8), mit den Spalten
+  Bezugsfläche, Raster P, Steg B und Z massiv. Die letzte Zeile trägt den
+  Hinweis, dass alle Werte Modellrechnungen sind.
 - **HTML:** der Bericht als Datei.
 - **Projekt speichern / laden:** Lagenaufbau und alle Profile als JSON-Datei,
   z. B. zur Ablage beim Layout oder zur Weitergabe.
@@ -610,11 +625,56 @@ einfügen und entfernen, Kupferlagen als Signal oder Ebene markieren und für
 jedes Dielektrikum Typ (Core/Prepreg), Dicke, εr und tan δ einstellen. Zwischen
 den Strukturen einer Kupferlage liegt das Harz des angrenzenden Prepregs.
 
+## Sprachen
+
+Die Oberfläche gibt es auf Englisch und Deutsch. Im Quelltext ist Deutsch die
+Ausgangssprache: jeder Text läuft durch `tl()` (`tl('Leiterbreite')` oder als
+Template `` tl`Schritt ${n}: …` ``), `src/i18n/en.ts` hält die englischen
+Fassungen, nach dem deutschen Text geschlüsselt (Platzhalter `{0}`, `{1}`, …).
+`tests/i18n.test.ts` findet jeden `tl`-Aufruf im Quelltext und prüft, dass es
+eine englische Fassung mit denselben Platzhaltern gibt und kein Eintrag übrig
+ist. Die Sprache steht beim Laden fest (`<html lang>`, im Entwicklungsserver
+auch `?lang=de`); Web Worker bekommen sie über ihren Namen. Der Umschalter
+DE/EN merkt sich die Wahl.
+
+## Veröffentlichen
+
+`npm run build` legt in `dist/` eine statische Website an, die auf jedem
+Webspace läuft (kein Server-Code). Das Plugin `site/plugin.ts` ergänzt beim
+Build:
+
+- **Sprachen:** die englischen Seiten im Wurzelverzeichnis, deutsche Kopien in
+  `de/` (dieselben Programmdateien). Wer zum ersten Mal mit deutschem Browser
+  kommt oder Deutsch gewählt hat, landet auf `de/`.
+- **Suchmaschinen:** Titel, Beschreibung, Open Graph, eine Überschrift und ein
+  Text ohne JavaScript je Seite; Themenseiten `microstrip.html`,
+  `stripline.html` und `differential-pair.html`, die beim ersten Besuch in der
+  passenden Leitungsart starten; mit Site-Adresse zusätzlich canonical- und
+  hreflang-Links und `sitemap.xml`. Texte in `site/content.ts`.
+- **Info-Seiten:** Methode & Validierung, Haftungsausschluss, Impressum und
+  Datenschutz (`method`, `legal`, `imprint`, `privacy`, je Sprache). Impressum
+  und Datenschutz sind Vorlagen: Platzhalter erscheinen rot, bis `operator`,
+  `hosting` und `logDays` in `src/site.config.ts` ausgefüllt sind. Die Texte
+  sind keine Rechtsberatung.
+- **Offline:** ein Service Worker (`sw.js`) hält Programmdateien und Seiten auf
+  dem Gerät; mit `manifest.webmanifest` lässt sich die Suite als App
+  installieren.
+
+In `src/site.config.ts` stehen außerdem die Site-Adresse (`url`, oder beim
+Build `SITE_URL=https://… npm run build`), ein Feedback-Link für die Fußzeile
+und optional ein cookieloser Seitenzähler (z. B. Plausible), den die
+Datenschutzseite dann nennt. Jede Seite zeigt in der Fußzeile den Hinweis, dass
+alle Ergebnisse Modellrechnungen sind, und beim ersten Besuch den vollständigen
+Haftungsausschluss.
+
 ## Struktur
 
 ```
 src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt,
-              Projekt und Profile, Verknüpfung, Bericht, CSV, Export-Dialog
+              Projekt und Profile, Verknüpfung, Bericht, CSV, Touchstone, Export-Dialog,
+              Seitenrahmen (Sprache, Fußzeile, Hinweis), Haftungsausschluss
+src/i18n/     tl() und die englischen Texte
+site/         Build-Plugin der Website: deutsche Kopien, Themen- und Info-Seiten, SEO, Offline
 src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz,
               3D-Gitterzelle gehachter Flächen (hatch.ts, fit3d.ts), Feldschnitt (hatchField.ts)
 src/worker/   Web-Worker-Protokoll und Solver-Worker (Leiterbahn)

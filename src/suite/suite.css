@@ -656,3 +656,45 @@ a.suite-link:hover {
     padding: 8px 12px;
   }
 }
+
+/* page heading for screen readers and search engines (the tools show it as their layout) */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* one profile: no tab look, the + says what it does */
+.ptab-add-label {
+  display: none;
+}
+.ptabs.single .ptabs-label {
+  display: none;
+}
+.ptabs.single .ptab,
+.ptabs.single .ptab.on {
+  border-color: transparent;
+  background: none;
+  padding-left: 2px;
+  cursor: default;
+}
+.ptabs.single .ptab-dot {
+  display: none;
+}
+.ptabs.single .ptab-add {
+  width: auto;
+  padding: 0 10px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ptabs.single .ptab-add-label {
+  display: inline;
+}

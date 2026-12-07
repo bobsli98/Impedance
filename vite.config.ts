@@ -1,8 +1,11 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
+import { sitePlugin } from './site/plugin';
 
 export default defineConfig({
   base: './',
+  // German copies, landing and info pages, sitemap, offline (see site/plugin.ts)
+  plugins: [sitePlugin()],
   worker: { format: 'es' },
   test: { setupFiles: ['tests/setup.ts'] },
   build: {

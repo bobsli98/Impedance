@@ -3,7 +3,9 @@
 
 import type { ChStore, ChBottomTab } from '../store';
 import type { ChEval } from '../evaluate';
-import { zOfRho } from '../model';
+import { zOfRho, chainABCD, segDelay } from '../model';
+import { touchstone, abcdToS, freqGrid } from '../../suite/touchstone';
+import { chainText } from '../resolve';
 import { LineChart } from '../../ui/chart';
 import { fmt } from '../../app/units';
 import { el, segmented, download, icon } from '../../ui/dom';
@@ -123,7 +125,12 @@ export class ChBottom {
       el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [note, el('div', { class: 'tb-spacer' }), ...tools]), body]);
     this.pages = {
       tdr: page(this.tdrNote, this.tdr.root, csv(tl('TDR als CSV'), () => this.csvTdr())),
-      sparam: page(this.spNote, this.sp.root, csv(tl('S-Parameter als CSV'), () => this.csvS())),
+      sparam: page(
+        this.spNote,
+        this.sp.root,
+        el('button', { type: 'button', class: 'btn ghost', title: tl('S-Parameter als Touchstone-Datei für Schaltungssimulatoren (.s2p)'), onclick: () => this.touchstoneS() }, [icon('download'), 'Touchstone']),
+        csv(tl('S-Parameter als CSV'), () => this.csvS()),
+      ),
       step: page(this.stepNote, this.step.root, csv(tl('Sprungantwort als CSV'), () => this.csvStep())),
       eye: page(this.eyeNote, this.eyeBox),
       method: el('div', { class: 'page method', html: METHOD_HTML }),
@@ -473,6 +480,27 @@ export class ChBottom {
     const lines = [`f_GHz;S${dd}21_dB;S${dd}11_dB${s0 ? tl`;S${dd}21_ohne_Leiterverluste_dB` : ''}`];
     sw.f.forEach((f, i) => lines.push(`${f.toFixed(5)};${sw.s21[i].toFixed(5)};${sw.s11[i].toFixed(5)}${s0 ? `;${s0.s21[i].toFixed(5)}` : ''}`));
     download(tl('kanal-s-parameter.csv'), lines.join('\n'), 'text/csv');
+  }
+
+  private touchstoneS(): void {
+    const ev = this.ev;
+    if (!ev?.complete || !ev.sweep) return;
+    const p = ev.params;
+    const segs = ev.items.map((i) => i.seg!);
+    const delay = segs.reduce((a, s) => a + segDelay(s), 0);
+    const txt = touchstone({
+      title: p.diff ? tl('Kanal, Differenzmodus (Sdd)') : tl('Kanal'),
+      ports: [tl('Anfang der Kette'), tl('Ende der Kette')],
+      r0: p.diff ? 2 * ev.z0 : ev.z0,
+      f: freqGrid(p.fMax, delay),
+      S: (f) => abcdToS(chainABCD(segs, 2 * Math.PI * Math.max(f, 1e-3) * 1e9), ev.z0),
+      notes: [
+        tl`Kette: ${chainText(ev.items, p.diff, (mm) => `${fmt(mm, 4)} mm`)}`,
+        tl('Kettenschaltung der Elemente mit ihren Verlusten; ohne Übersprechen.'),
+        ...(p.diff ? [tl('Nur der Differenzmodus ist modelliert: Bezugsimpedanz differenziell.')] : []),
+      ],
+    });
+    download(tl('kanal.s2p'), txt, 'text/plain');
   }
 
   private csvStep(): void {

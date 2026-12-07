@@ -497,6 +497,82 @@ export function spectrum(m: Modal, s: LineSetup, lenMm: number, fMaxGHz: number,
   return { f, next, fext, thru };
 }
 
+// ------------------------------------------------------------ S-matrix (Touchstone)
+/**
+ * S-matrix of the coupled section (lossless) with all 2n ports at r0 (Ω):
+ * ports 1…n are the near ends of the conductors, n+1…2n their far ends.
+ * Built from the chain matrix of the modal line, which, unlike the admittance
+ * matrix, stays finite at the line resonances:
+ *   V₀ = T·cos θ·T⁻¹·V_ℓ + j·T·sin θ·K⁻¹·I_ℓ,   I₀ = j·K·sin θ·T⁻¹·V_ℓ + K·cos θ·K⁻¹·I_ℓ
+ * with K = C·T·diag(v) (modal to line currents) and θ_q = ω·ℓ/v_q. Returned
+ * row by row (S[i·2n + j] = S_ij), real and imaginary parts apart.
+ */
+export function sMatrix(m: Modal, lenMm: number, fGHz: number, r0: number): { re: Float64Array; im: Float64Array } {
+  const n = m.n, N = 2 * n;
+  const w = 2 * Math.PI * fGHz * 1e9, len = lenMm * 1e-3;
+  const K = mul(m.C, m.T, n);
+  for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) K[i * n + k] *= m.v[k];
+  const Ki = inverse(K, n);
+  const cs = new Float64Array(n), sn = new Float64Array(n);
+  for (let q = 0; q < n; q++) {
+    const th = (w * len) / m.v[q];
+    cs[q] = Math.cos(th);
+    sn[q] = Math.sin(th);
+  }
+  // L·diag(d)·R
+  const ldr = (L: M, d: Float64Array, R: M) => {
+    const out = new Float64Array(n * n);
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < n; j++) {
+        let s = 0;
+        for (let q = 0; q < n; q++) s += L[i * n + q] * d[q] * R[q * n + j];
+        out[i * n + j] = s;
+      }
+    return out;
+  };
+  const A = ldr(m.T, cs, m.Ti), Bim = ldr(m.T, sn, Ki), Cim = ldr(K, sn, m.Ti), D = ldr(K, cs, Ki);
+  // incident and reflected waves at the ports (up to a common factor) from u = [V_ℓ; I_ℓ]:
+  // a = P·u, b = Q·u with the far-end currents into the ports being −I_ℓ
+  const Pr = new Float64Array(N * N), Pi = new Float64Array(N * N), Qr = new Float64Array(N * N), Qi = new Float64Array(N * N);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const a = A[i * n + j], c = r0 * Cim[i * n + j], d = r0 * D[i * n + j], b = Bim[i * n + j];
+      Pr[i * N + j] = a;
+      Pi[i * N + j] = c;
+      Qr[i * N + j] = a;
+      Qi[i * N + j] = -c;
+      Pr[i * N + n + j] = d;
+      Pi[i * N + n + j] = b;
+      Qr[i * N + n + j] = -d;
+      Qi[i * N + n + j] = b;
+    }
+    Pr[(n + i) * N + i] = 1;
+    Qr[(n + i) * N + i] = 1;
+    Pr[(n + i) * N + n + i] = -r0;
+    Qr[(n + i) * N + n + i] = r0;
+  }
+  // S = Q·P⁻¹  ⇔  Pᵀ·(row c of S)ᵀ = (row c of Q)ᵀ
+  const re = new Float64Array(N * N), im = new Float64Array(N * N);
+  const tr = new Float64Array(N * N), ti = new Float64Array(N * N), br = new Float64Array(N), bi = new Float64Array(N);
+  for (let c = 0; c < N; c++) {
+    for (let i = 0; i < N; i++)
+      for (let j = 0; j < N; j++) {
+        tr[i * N + j] = Pr[j * N + i];
+        ti[i * N + j] = Pi[j * N + i];
+      }
+    for (let k = 0; k < N; k++) {
+      br[k] = Qr[c * N + k];
+      bi[k] = Qi[c * N + k];
+    }
+    csolve(tr, ti, br, bi, N);
+    for (let k = 0; k < N; k++) {
+      re[c * N + k] = br[k];
+      im[c * N + k] = bi[k];
+    }
+  }
+  return { re, im };
+}
+
 // ------------------------------------------------------------ coupling figures
 export interface Coupling {
   /** backward (near-end) coupling coefficient: ¼·(Lm/L + Cm/C) */

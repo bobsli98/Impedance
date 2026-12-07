@@ -1,6 +1,7 @@
 import type { ViaStore, ViaBottomTab } from '../store';
 import type { ViaResult } from '../types';
-import { sweep, tdr, sParams, dB } from '../line';
+import { sweep, tdr, sParams, dB, viaABCD } from '../line';
+import { touchstone, abcdToS, pairToSingle, freqGrid } from '../../suite/touchstone';
 import { LineChart, type Series } from '../../ui/chart';
 import { fmt } from '../../app/units';
 import { el, segmented, download, icon } from '../../ui/dom';
@@ -83,8 +84,10 @@ export class ViaBottom {
     );
     const csv = el('button', { type: 'button', class: 'btn ghost', title: tl('S-Parameter als CSV') }, [icon('download'), 'CSV']);
     csv.addEventListener('click', () => this.exportCSV());
+    const ts = el('button', { type: 'button', class: 'btn ghost', title: tl('S-Parameter als Touchstone-Datei für Schaltungssimulatoren (.s2p, Paar: .s4p)') }, [icon('download'), 'Touchstone']);
+    ts.addEventListener('click', () => this.exportTouchstone());
     this.pages = {
-      sparam: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.sNote, el('div', { class: 'tb-spacer' }), csv]), this.sChart.root]),
+      sparam: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.sNote, el('div', { class: 'tb-spacer' }), ts, csv]), this.sChart.root]),
       tdr: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.tNote]), this.tChart.root]),
       method: el('div', { class: 'page method', html: METHOD_HTML }),
     };
@@ -160,5 +163,38 @@ export class ViaBottom {
     const lines = [`f_GHz;${r.diff ? 'Sdd21_dB;Sdd11_dB' : 'S21_dB;S11_dB'}`];
     sw.f.forEach((f, i) => lines.push(`${fmt(f, 6)};${sw.s21[i].toFixed(4)};${sw.s11[i].toFixed(4)}`));
     download(tl('via-sparameter.csv'), lines.join('\n'), 'text/csv');
+  }
+
+  private exportTouchstone(): void {
+    const r = this.res;
+    if (!r) return;
+    const p = this.store.params;
+    const w = (f: number) => Math.max(2 * Math.PI * f * 1e9, 1);
+    const f = freqGrid(p.fMax);
+    const notes = [tl('Quasistatisches Leitungsmodell der Via (Hülse, Pads, Stubs) mit dielektrischen Verlusten, ohne Leiterverluste.')];
+    if (r.diff && r.even) {
+      // the pair as four single-ended ports at half the differential reference each
+      const z = p.zRefDiff / 2;
+      const txt = touchstone({
+        title: tl`Via, differenzielles Paar, Signalpfad L${p.entry + 1} → L${p.exit + 1}`,
+        ports: [tl`P an L${p.entry + 1}`, tl`N an L${p.entry + 1}`, tl`P an L${p.exit + 1}`, tl`N an L${p.exit + 1}`],
+        r0: z,
+        f,
+        S: (fg) => pairToSingle(abcdToS(viaABCD(r.odd, w(fg)), z), abcdToS(viaABCD(r.even!, w(fg)), z)),
+        notes: [...notes, tl`Aus Odd- und Even-Mode zusammengesetzt (symmetrisches Paar, ohne Modenkonversion); differenzielle Bezugsimpedanz ${p.zRefDiff} Ω.`],
+      });
+      download('via.s4p', txt, 'text/plain');
+      return;
+    }
+    const z = r.diff ? p.zRefDiff : p.zRef;
+    const txt = touchstone({
+      title: r.diff ? tl`Via, Differenzmodus (Sdd), Signalpfad L${p.entry + 1} → L${p.exit + 1}` : tl`Via, Signalpfad L${p.entry + 1} → L${p.exit + 1}`,
+      ports: [tl`Einstieg L${p.entry + 1}`, tl`Ausstieg L${p.exit + 1}`],
+      r0: z,
+      f,
+      S: (fg) => abcdToS(viaABCD(r.odd, w(fg)), r.diff ? z / 2 : z),
+      notes,
+    });
+    download('via.s2p', txt, 'text/plain');
   }
 }
