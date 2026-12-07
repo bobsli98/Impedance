@@ -43,6 +43,20 @@ export interface Params {
   c1: number; // over substrate
   c2: number; // over trace (top and sides)
   c3: number; // between the traces of a pair
+  /** hatched reference planes ('top' only where there is an upper plane) */
+  hatch: 'off' | 'bottom' | 'top' | 'both';
+  /** 45: bars at ±45° to the trace, 90: along and across it */
+  hatchAngle: number;
+  /** centre-to-centre distance of the bars */
+  hatchPitch: number;
+  /** bar width */
+  hatchBar: number;
+  /** lateral position of a bar crossing relative to the trace (pair) centre */
+  hatchOffset: number;
+  /** dielectric behind a hatched plane, then air or a solid plane */
+  hatchBackH: number;
+  hatchBackEr: number;
+  hatchBackGnd: boolean;
 }
 
 export interface DielectricLayer {

@@ -1,6 +1,16 @@
 import type { Params, SolveResult, FieldData, Structure } from './types';
 import { buildStructure, isDiff } from './structure';
 import { lineParams, planTasks, runTask, levelMatrices, buildFieldData, type TaskResult } from './solve';
+import { hatchSpec, hatchCorrection, applyHatch, type HatchCorrection, type HatchLevel } from './hatch';
+
+/** a hatched plane: the correction from the unit cell and the solid-plane result it was applied to */
+export interface HatchInfo {
+  solid: SolveResult;
+  corr: HatchCorrection;
+  level: HatchLevel;
+  /** the correction of other parameters (while dragging) */
+  approx?: boolean;
+}
 
 export interface ComputeResult {
   /** Richardson-extrapolated result */
@@ -13,6 +23,11 @@ export interface ComputeResult {
   levels: number[];
   field?: FieldData;
   ms: number;
+  hatch?: HatchInfo;
+  /** a plane is hatched, its correction is still being computed */
+  hatchPending?: boolean;
+  /** the unit cell of the hatched plane failed: the result is for solid planes */
+  hatchError?: string;
 }
 
 /** Headline impedance of a result (Zdiff for pairs). */
@@ -51,6 +66,30 @@ export function compute(p: Params, levels: [number, number] | [number], wantFiel
   const tasks = planTasks(st, levels, wantField);
   const results = tasks.map((t) => runTask(st, t));
   return combineResults(st, levels, results, t0);
+}
+
+/**
+ * Apply a hatch correction. The unit cell is coarser than the 2D solution;
+ * its share of the uncertainty is put at a few percent of the change it makes.
+ */
+export function withHatch(r: ComputeResult, corr: HatchCorrection, level: HatchLevel, approx = false): ComputeResult {
+  const best = applyHatch(r.best, corr);
+  const zs = headline(r.best), zh = headline(best);
+  const rel = (Math.abs(zh - zs) / zh) * (level === 'fine' ? 0.04 : 0.08) * (approx ? 3 : 1);
+  return {
+    ...r,
+    best,
+    fine: applyHatch(r.fine, corr),
+    coarse: r.coarse ? applyHatch(r.coarse, corr) : undefined,
+    relErr: isFinite(r.relErr) ? Math.hypot(r.relErr, rel) : rel,
+    hatch: { solid: r.best, corr, level, approx },
+  };
+}
+
+/** compute() with the hatched planes of the parameter set (sequential). */
+export function computeHatched(p: Params, levels: [number, number] | [number], level: HatchLevel = 'live', wantField = false): ComputeResult {
+  const r = compute(p, levels, wantField);
+  return hatchSpec(p) ? withHatch(r, hatchCorrection(p, level), level) : r;
 }
 
 export type Quantity = 'z0' | 'zdiff' | 'zcomm' | 'zodd' | 'zeven' | 'eeff' | 'eeffOdd' | 'eeffEven';

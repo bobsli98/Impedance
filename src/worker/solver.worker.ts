@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
-import { compute, quantity } from '../core/compute';
+import { computeHatched, quantity } from '../core/compute';
 import { runTask } from '../core/solve';
+import { solveHatchPart } from '../core/hatch';
 import { sweepPoint, solveTarget, sensitivity } from '../core/batch';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
@@ -18,6 +19,10 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
           transfer.push(f.xy.buffer, f.tri.buffer, f.erTri.buffer, f.inside.buffer, f.u.buffer);
         }
         post({ type: 'task', id: req.id, result: r }, transfer);
+        break;
+      }
+      case 'hatch': {
+        post({ type: 'hatch', id: req.id, result: solveHatchPart(req.params, req.part, req.level) });
         break;
       }
       case 'sweep': {
@@ -41,7 +46,7 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         break;
       }
       case 'sens': {
-        if (req.nominal) post({ type: 'nominal', id: req.id, z: quantity(compute(req.params, req.levels).best, req.quantity) });
+        if (req.nominal) post({ type: 'nominal', id: req.id, z: quantity(computeHatched(req.params, req.levels, 'live').best, req.quantity) });
         for (const key of req.keys) {
           const s = sensitivity(req.params, key, req.quantity, req.levels);
           post({ type: 'sens', id: req.id, result: s });

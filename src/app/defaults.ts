@@ -26,6 +26,14 @@ export const DEFAULT_PARAMS: Params = {
   c1: 0.02,
   c2: 0.015,
   c3: 0.02,
+  hatch: 'off',
+  hatchAngle: 45,
+  hatchPitch: 0.6,
+  hatchBar: 0.15,
+  hatchOffset: 0,
+  hatchBackH: 0.05,
+  hatchBackEr: 3.4,
+  hatchBackGnd: false,
 };
 
 /** Sensible starting geometry when switching topology (keeps materials). */

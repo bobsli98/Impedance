@@ -38,6 +38,21 @@ export function trapWidths(p: Params, w: number): { base: number; narrow: number
   return { base, narrow };
 }
 
+/** Can the topology carry a hatched upper plane? */
+export const hasTopPlane = (p: Pick<Params, 'topology'>): boolean => p.topology === 'stripline' || p.topology === 'broadside';
+
+/** Which planes are hatched (the upper one only where there is one). */
+export function hatchedPlanes(p: Pick<Params, 'topology' | 'hatch'>): { bottom: boolean; top: boolean } {
+  const h = p.hatch ?? 'off';
+  return { bottom: h === 'bottom' || h === 'both', top: hasTopPlane(p) && (h === 'top' || h === 'both') };
+}
+
+/** Is a plane hatched (the hatch settings apply)? */
+export const hatchOn = (p: Pick<Params, 'topology' | 'hatch'>): boolean => {
+  const h = hatchedPlanes(p);
+  return h.bottom || h.top;
+};
+
 export function isDiff(p: Params): boolean {
   return p.topology === 'broadside' || p.diff;
 }

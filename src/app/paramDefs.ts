@@ -1,10 +1,11 @@
 import type { Params } from '../core/types';
-import { isDiff } from '../core/structure';
+import { isDiff, hatchOn } from '../core/structure';
 import { DEFAULT_PARAMS } from './defaults';
 
 export type NumKey =
   | 'w' | 's' | 't' | 'etchDelta' | 'etchAngle' | 'etchFactor'
-  | 'h1' | 'er1' | 'h2' | 'er2' | 'hs' | 'ers' | 'offset' | 'maskEr' | 'c1' | 'c2' | 'c3';
+  | 'h1' | 'er1' | 'h2' | 'er2' | 'hs' | 'ers' | 'offset' | 'maskEr' | 'c1' | 'c2' | 'c3'
+  | 'hatchPitch' | 'hatchBar' | 'hatchOffset' | 'hatchBackH' | 'hatchBackEr';
 
 export type ParamKind = 'len' | 'er' | 'angle' | 'factor';
 
@@ -35,6 +36,7 @@ export function isShown(d: NumDef, p: Params, expert: boolean): boolean {
 }
 
 const edge = (p: Params) => isDiff(p) && p.topology !== 'broadside';
+const hatched = (p: Params) => hatchOn(p);
 
 export const NUM_DEFS: NumDef[] = [
   {
@@ -140,6 +142,31 @@ export const NUM_DEFS: NumDef[] = [
     symbol: () => 'C₃', label: () => 'Lack zwischen Leitern',
     visible: (p) => p.topology === 'microstrip' && p.mask && isDiff(p), sweepable: true, dim: 'c3',
   },
+  {
+    key: 'hatchPitch', kind: 'len', min: 0.1, max: 3, log: true, hardMin: 0.02, hardMax: 20,
+    symbol: () => 'P', label: () => 'Raster (Mitte–Mitte)',
+    visible: hatched, sweepable: true, dim: 'hatch',
+  },
+  {
+    key: 'hatchBar', kind: 'len', min: 0.03, max: 1.5, log: true, hardMin: 0.005, hardMax: 20,
+    symbol: () => 'B', label: () => 'Stegbreite',
+    visible: hatched, sweepable: true, dim: 'hatch',
+  },
+  {
+    key: 'hatchOffset', advanced: true, kind: 'len', min: -1, max: 1, hardMin: -20, hardMax: 20,
+    symbol: () => 'Xₕ', label: () => 'Versatz Leiter ↔ Raster',
+    visible: hatched, sweepable: true, dim: 'hatch',
+  },
+  {
+    key: 'hatchBackH', advanced: true, kind: 'len', min: 0, max: 1, hardMin: 0, hardMax: 20,
+    symbol: () => 'Hₕ', label: () => 'Dielektrikum hinter der Fläche',
+    visible: hatched, sweepable: true, dim: 'hatchBack',
+  },
+  {
+    key: 'hatchBackEr', advanced: true, kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
+    symbol: () => 'εr,h', label: () => 'Hinter der Fläche',
+    visible: (p) => hatched(p) && p.hatchBackH > 0, sweepable: true, dim: 'hatchBack',
+  },
 ];
 
 export const DEF_BY_KEY = Object.fromEntries(NUM_DEFS.map((d) => [d.key, d])) as Record<NumKey, NumDef>;
@@ -154,7 +181,8 @@ export const TOPOLOGY_LABEL: Record<Params['topology'], string> = {
 /** Validate and repair parameters in place (shared links and imported files are untrusted). */
 export function sanitize(p: Params): void {
   for (const d of NUM_DEFS) {
-    const v = Number(p[d.key]);
+    // a value missing in older files takes the default
+    const v = p[d.key] === undefined ? DEFAULT_PARAMS[d.key] : Number(p[d.key]);
     p[d.key] = isFinite(v) ? v : d.min;
     p[d.key] = Math.min(d.hardMax, Math.max(d.hardMin, p[d.key]));
   }
@@ -173,6 +201,8 @@ export function sanitize(p: Params): void {
   oneOf('etchMode', ['delta', 'angle', 'factor'], 'delta');
   oneOf('widthRef', ['base', 'mid', 'narrow'], 'base');
   oneOf('traceOn', ['lower', 'upper'], 'lower');
-  for (const k of ['diff', 'symmetric', 'coreBetween', 'mask'] as const) p[k] = !!p[k];
+  oneOf('hatch', ['off', 'bottom', 'top', 'both'], 'off');
+  if (p.hatchAngle !== 90) p.hatchAngle = 45;
+  for (const k of ['diff', 'symmetric', 'coreBetween', 'mask', 'hatchBackGnd'] as const) p[k] = !!p[k];
   if (p.topology === 'broadside') p.diff = true;
 }

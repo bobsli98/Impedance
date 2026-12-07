@@ -11,6 +11,7 @@ import type { Params, Structure } from '../core/types';
 import { buildStructure } from '../core/structure';
 import { planTasks, runTask } from '../core/solve';
 import { combineResults } from '../core/compute';
+import type { HatchLoss } from '../core/hatch';
 
 export const MU0 = 4e-7 * Math.PI;
 /** copper (S/m) */
@@ -20,10 +21,11 @@ const C = 299792458;
 /**
  * The structure in vacuum with every conductor surface moved by d (mm) into
  * the metal (d < 0: out of it). The lower plane recedes by shifting
- * everything above it up by d.
+ * everything above it up by d. With planesOnly the traces keep their size.
  */
-export function recede(st: Structure, d: number): Structure {
+export function recede(st: Structure, d: number, planesOnly = false): Structure {
   const traces = st.traces.map((tr) => {
+    if (planesOnly) return { ...tr, yb: tr.yb + d };
     const t = Math.max(0, tr.t - 2 * d);
     return {
       ...tr,
@@ -67,18 +69,31 @@ export function recedeStep(st: Structure): number {
   return Math.min(0.002, Math.max(0.0002, 0.03 * Math.min(...dims, st.minDim)));
 }
 
-export function condModel(p: Params, levels: number[]): CondModel {
+/**
+ * With hatched planes (the loss ratios of the unit cell) the planes' share
+ * of ∂L/∂n – from receding the planes alone – and the traces' share are
+ * scaled apart: the return current crowds onto the bars.
+ */
+export function condModel(p: Params, levels: number[], hatch?: HatchLoss): CondModel {
   const st = buildStructure(p);
   const d = recedeStep(st);
   const a = inductance(recede(st, -d), levels);
   const b = inductance(recede(st, d), levels);
   const k = 1 / (2 * d * 1e-3);
   const tr = st.traces[0];
-  return {
-    dLdn: (b.se - a.se) * k,
-    dLdnOdd: a.odd !== undefined && b.odd !== undefined ? (b.odd - a.odd) * k : undefined,
-    area: (tr.t * (tr.wb + tr.wt)) / 2,
-  };
+  let dLdn = (b.se - a.se) * k;
+  let dLdnOdd = a.odd !== undefined && b.odd !== undefined ? (b.odd - a.odd) * k : undefined;
+  if (hatch) {
+    const ap = inductance(recede(st, -d, true), levels);
+    const bp = inductance(recede(st, d, true), levels);
+    const plane = (bp.se - ap.se) * k;
+    dLdn = (dLdn - plane) * hatch.traceSe + plane * hatch.planeSe;
+    if (dLdnOdd !== undefined && ap.odd !== undefined && bp.odd !== undefined) {
+      const planeOdd = (bp.odd - ap.odd) * k;
+      dLdnOdd = (dLdnOdd - planeOdd) * (hatch.traceOdd ?? hatch.traceSe) + planeOdd * (hatch.planeOdd ?? hatch.planeSe);
+    }
+  }
+  return { dLdn, dLdnOdd, area: (tr.t * (tr.wb + tr.wt)) / 2 };
 }
 
 /** skin depth (m) */

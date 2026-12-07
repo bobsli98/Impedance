@@ -2,8 +2,20 @@
 import type { Params } from './types';
 import type { NumKey } from '../app/paramDefs';
 import { DEF_BY_KEY } from '../app/paramDefs';
-import { compute, quantity, QUANTITIES, type Quantity } from './compute';
+import { compute, computeHatched, withHatch, quantity, QUANTITIES, type Quantity, type ComputeResult } from './compute';
 import { estimate } from './analytic';
+import { hatchSpec, hatchCorrection, type HatchCorrection } from './hatch';
+
+/** parameters of the hatch itself: the unit cell has to be solved again for each value */
+const HATCH_KEYS = new Set<NumKey>(['hatchPitch', 'hatchBar', 'hatchOffset', 'hatchBackH', 'hatchBackEr']);
+
+/** the hatch correction of the nominal parameters, kept for the steps of one analysis */
+let corrMemo: { key: string; corr: HatchCorrection } | null = null;
+function nominalCorr(p: Params): HatchCorrection {
+  const key = JSON.stringify(p);
+  if (corrMemo?.key !== key) corrMemo = { key, corr: hatchCorrection(p, 'live') };
+  return corrMemo.corr;
+}
 
 export interface SweepPoint {
   x: number;
@@ -15,7 +27,7 @@ export interface SweepPoint {
 export function sweepPoint(p: Params, key: NumKey, x: number, levels: [number, number], q: Quantity): SweepPoint {
   const pp = { ...p, [key]: x } as Params;
   try {
-    const r = compute(pp, levels);
+    const r = computeHatched(pp, levels, 'live');
     const y: SweepPoint['y'] = {};
     for (const k of QUANTITIES) {
       const v = quantity(r.best, k);
@@ -43,13 +55,14 @@ export interface TargetResult {
  * Geometries that become invalid on the way (e.g. touching conductors) are
  * handled by shortening the step.
  */
-export function solveTarget(
+function searchTarget(
   p: Params,
   key: NumKey,
-  q: Quantity,
   target: number,
+  qAt: (pp: Params, levels: [number, number], final: boolean) => number,
   onStep?: (x: number, z: number) => void,
   finalLevels: [number, number] = [3, 4],
+  tol = 2e-5,
 ): TargetResult {
   const def = DEF_BY_KEY[key];
   const lo = def.kind === 'len' ? Math.max(def.hardMin, 1e-4) : def.hardMin;
@@ -60,7 +73,7 @@ export function solveTarget(
   const evalAt = (x: number, levels: [number, number]): number => {
     let z: number;
     try {
-      z = quantity(compute({ ...p, [key]: x } as Params, levels).best, q);
+      z = qAt({ ...p, [key]: x } as Params, levels, levels === finalLevels);
     } catch {
       return NaN; // invalid geometry
     }
@@ -83,12 +96,12 @@ export function solveTarget(
   const fine = finalLevels[0] > coarse[0];
   let it = 0;
   for (; it < 40; it++) {
-    if (Math.abs(f1) < target * 2e-5) {
+    if (Math.abs(f1) < target * tol) {
       if (fine && levels === coarse) {
         levels = finalLevels;
         f1 = evalAt(x1, levels) - target;
         f0 = evalAt(x0, levels) - target;
-        if (Math.abs(f1) < target * 2e-5) break;
+        if (Math.abs(f1) < target * tol) break;
         continue;
       }
       break;
@@ -117,6 +130,49 @@ export function solveTarget(
   return { value: x1, achieved: f1 + target, iterations: it, ok, message: ok ? undefined : 'Ziel nicht exakt erreichbar' };
 }
 
+/**
+ * Target search. With hatched planes the correction of the unit cell changes
+ * slowly with the other parameters: the search runs with it held, then it
+ * is renewed where the search ended, until the value stays (the last round
+ * with the precise cell). A parameter of the hatch itself solves the cell
+ * at every step.
+ */
+export function solveTarget(
+  p: Params,
+  key: NumKey,
+  q: Quantity,
+  target: number,
+  onStep?: (x: number, z: number) => void,
+  finalLevels: [number, number] = [3, 4],
+): TargetResult {
+  const qOf = (r: ComputeResult) => quantity(r.best, q);
+  if (!hatchSpec(p)) return searchTarget(p, key, target, (pp, lv) => qOf(compute(pp, lv)), onStep, finalLevels);
+  // the cell grid follows the hatch in steps: a looser tolerance
+  if (HATCH_KEYS.has(key)) return searchTarget(p, key, target, (pp, lv, fin) => qOf(computeHatched(pp, lv, fin ? 'fine' : 'live')), onStep, finalLevels, 3e-4);
+  let x = p[key];
+  let fine = false;
+  let res: TargetResult = { value: x, achieved: NaN, iterations: 0, ok: false };
+  for (let round = 0; round < 6; round++) {
+    let corr: HatchCorrection;
+    try {
+      corr = hatchCorrection({ ...p, [key]: x } as Params, fine ? 'fine' : 'live');
+    } catch (e) {
+      return { ...res, ok: false, message: String((e as Error).message ?? e) };
+    }
+    const r = searchTarget({ ...p, [key]: x } as Params, key, target, (pp, lv) => qOf(withHatch(compute(pp, lv), corr, 'live')), onStep, finalLevels);
+    // the first round with the live cell, then the precise one; the
+    // correction changes slowly (about 2 % of the hatch effect per 1 % of
+    // the width): held over a step of 0.5 % it is off by about 0.01 %
+    const moved = Math.abs(r.value - x) / Math.max(Math.abs(x), 1e-6);
+    res = { ...r, iterations: res.iterations + r.iterations };
+    x = r.value;
+    if (!r.ok && r.message) return res;
+    if (fine && moved < 5e-3) return res;
+    fine = true;
+  }
+  return res;
+}
+
 export interface Sensitivity {
   key: NumKey;
   base: number;
@@ -139,9 +195,12 @@ export function sensitivity(p: Params, key: NumKey, q: Quantity, levels: [number
   if (xp > def.hardMax) xp = base;
   // a step may produce an invalid geometry (touching conductors): fall back to
   // a one-sided difference
+  // hatched planes: the nominal correction is held, unless the parameter belongs to the hatch
+  const corr = hatchSpec(p) && !HATCH_KEYS.has(key) ? nominalCorr(p) : null;
   const at = (x: number): number => {
     try {
-      return quantity(compute({ ...p, [key]: x } as Params, levels).best, q);
+      const pp = { ...p, [key]: x } as Params;
+      return quantity((corr ? withHatch(compute(pp, levels), corr, 'live') : computeHatched(pp, levels, 'live')).best, q);
     } catch {
       return NaN;
     }

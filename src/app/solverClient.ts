@@ -1,7 +1,8 @@
 import type { Params, Structure } from '../core/types';
-import { combineResults, type ComputeResult } from '../core/compute';
+import { combineResults, withHatch, type ComputeResult } from '../core/compute';
 import { buildStructure } from '../core/structure';
 import { planTasks, type TaskResult, type TaskSpec } from '../core/solve';
+import { hatchParts, hatchSpec, combineHatch, type HatchCorrection, type HatchLevel, type HatchPart, type HatchPartResult } from '../core/hatch';
 import type { WorkerRequest, WorkerResponse } from '../worker/protocol';
 
 function makeWorker(): Worker {
@@ -21,16 +22,52 @@ export interface LiveUpdate<P = Params, R = ComputeResult> {
   params: P;
 }
 
+/** a unit-cell part of a hatched plane, solved alongside the 2D excitations */
+export interface HatchJob {
+  part: HatchPart;
+  level: HatchLevel;
+}
+
 /** how a parameter set becomes a structure, and its excitation results a result */
 export interface SolveModel<P, R> {
   build(p: P): Structure;
-  combine(st: Structure, levels: number[], results: TaskResult[], t0: number, p: P): R;
+  combine(st: Structure, levels: number[], results: TaskResult[], t0: number, p: P, hatch: HatchPartResult[], hatchError?: string): R;
+  /** unit-cell parts for hatched planes at a stage */
+  hatchJobs?(p: P, stage: Stage): HatchJob[];
 }
 
-const TRACE_MODEL: SolveModel<Params, ComputeResult> = {
-  build: buildStructure,
-  combine: (st, levels, results, t0) => combineResults(st, levels, results, t0),
-};
+/**
+ * The trace model. Hatched planes add their unit-cell parts (live and
+ * precise stage); while dragging, the last correction is applied as an
+ * estimate.
+ */
+const hatchPartsNeeded = (p: Params): boolean => hatchSpec(p) !== null;
+
+function traceModel(): SolveModel<Params, ComputeResult> {
+  let last: { corr: HatchCorrection; level: HatchLevel } | null = null;
+  return {
+    build: buildStructure,
+    hatchJobs: (p, stage) => {
+      if (stage === 'drag') return [];
+      return hatchPartsNeeded(p) ? hatchParts(p).map((part) => ({ part, level: stage === 'final' ? 'fine' : 'live' })) : [];
+    },
+    combine: (st, levels, results, t0, p, hatch, hatchError) => {
+      const r = combineResults(st, levels, results, t0);
+      if (hatchError) return { ...r, hatchError };
+      if (hatch.length) {
+        const corr = combineHatch(hatch);
+        const level = hatch[0].level ?? 'live';
+        last = { corr, level };
+        return withHatch(r, corr, level);
+      }
+      if (!hatchPartsNeeded(p)) return r;
+      if (last && last.corr.nC === st.nCond) return withHatch(r, last.corr, last.level, true);
+      return { ...r, hatchPending: true };
+    },
+  };
+}
+
+type Item = { t: 'task'; spec: TaskSpec } | { t: 'hatch'; job: HatchJob };
 
 interface Job<P> {
   id: number;
@@ -38,12 +75,20 @@ interface Job<P> {
   params: P;
   stage: Stage;
   levels: number[];
-  pending: TaskSpec[];
+  pending: Item[];
   running: number;
   results: TaskResult[];
+  hatch: HatchPartResult[];
+  hatchError?: string;
   failed: string | null;
   t0: number;
   cancelled: boolean;
+}
+
+interface Slot<P> {
+  w: Worker;
+  job: Job<P> | null;
+  item?: Item;
 }
 
 /**
@@ -53,7 +98,7 @@ interface Job<P> {
  * stage the high-precision "final" stage follows automatically.
  */
 export class LiveSolver<P = Params, R = ComputeResult> {
-  private workers: { w: Worker; job: Job<P> | null }[] = [];
+  private workers: Slot<P>[] = [];
   private job: Job<P> | null = null;
   private nextId = 1;
   private latestKey = '';
@@ -66,16 +111,16 @@ export class LiveSolver<P = Params, R = ComputeResult> {
     private levels: () => { drag: [number, number]; live: [number, number]; final: [number, number] },
     private isInteracting: () => boolean,
     private autoPrecise: () => boolean = () => false,
-    private model: SolveModel<P, R> = TRACE_MODEL as unknown as SolveModel<P, R>,
+    private model: SolveModel<P, R> = traceModel() as unknown as SolveModel<P, R>,
   ) {
     for (let i = 0; i < CORES; i++) {
-      const slot = { w: null as unknown as Worker, job: null as Job<P> | null };
+      const slot: Slot<P> = { w: null as unknown as Worker, job: null };
       this.spawn(slot);
       this.workers.push(slot);
     }
   }
 
-  private spawn(slot: { w: Worker; job: Job<P> | null }): void {
+  private spawn(slot: Slot<P>): void {
     const w = makeWorker();
     slot.w = w;
     slot.job = null;
@@ -84,6 +129,7 @@ export class LiveSolver<P = Params, R = ComputeResult> {
       console.error(e);
       const j = slot.job;
       slot.job = null;
+      slot.item = undefined;
       if (j) {
         j.running--;
         j.failed = 'Worker-Fehler';
@@ -101,9 +147,9 @@ export class LiveSolver<P = Params, R = ComputeResult> {
   private supersede(job: Job<P>): void {
     job.cancelled = true;
     job.pending = [];
-    if (Math.max(...job.levels) < 4) return;
+    const fine = Math.max(...job.levels) >= 4;
     for (const slot of this.workers) {
-      if (slot.job !== job) continue;
+      if (slot.job !== job || !(fine || slot.item?.t === 'hatch')) continue;
       slot.w.terminate();
       this.spawn(slot);
     }
@@ -153,9 +199,14 @@ export class LiveSolver<P = Params, R = ComputeResult> {
       params,
       stage,
       levels,
-      pending: planTasks(st, levels, true),
+      // the unit-cell parts are the slowest: first
+      pending: [
+        ...(this.model.hatchJobs?.(params, stage) ?? []).map((job): Item => ({ t: 'hatch', job })),
+        ...planTasks(st, levels, true).map((spec): Item => ({ t: 'task', spec })),
+      ],
       running: 0,
       results: [],
+      hatch: [],
       failed: null,
       t0: performance.now(),
       cancelled: false,
@@ -170,21 +221,30 @@ export class LiveSolver<P = Params, R = ComputeResult> {
     if (!job || job.cancelled) return;
     for (const slot of this.workers) {
       if (slot.job) continue;
-      const spec = job.pending.shift();
-      if (!spec) break;
+      const item = job.pending.shift();
+      if (!item) break;
       slot.job = job;
+      slot.item = item;
       job.running++;
-      const req: WorkerRequest = { type: 'task', id: job.id, st: job.st, spec };
+      const req: WorkerRequest =
+        item.t === 'task'
+          ? { type: 'task', id: job.id, st: job.st, spec: item.spec }
+          : { type: 'hatch', id: job.id, params: job.params as unknown as Params, part: item.job.part, level: item.job.level };
       slot.w.postMessage(req);
     }
   }
 
-  private handle(slot: { w: Worker; job: Job<P> | null }, msg: WorkerResponse): void {
+  private handle(slot: Slot<P>, msg: WorkerResponse): void {
     const job = slot.job;
+    const item = slot.item;
     slot.job = null;
+    slot.item = undefined;
     if (job) {
       job.running--;
       if (msg.type === 'task') job.results.push(msg.result);
+      else if (msg.type === 'hatch') job.hatch.push(msg.result);
+      // a failed unit cell leaves the solid-plane result, with the reason
+      else if (msg.type === 'error' && item?.t === 'hatch') job.hatchError = msg.message;
       else if (msg.type === 'error') {
         job.failed = msg.message;
         job.pending = [];
@@ -206,7 +266,7 @@ export class LiveSolver<P = Params, R = ComputeResult> {
     this.job = null;
     let result: R;
     try {
-      result = this.model.combine(job.st, job.levels, job.results, job.t0, job.params);
+      result = this.model.combine(job.st, job.levels, job.results, job.t0, job.params, job.hatch, job.hatchError);
     } catch (e) {
       this.onUpdate({ stage: job.stage, error: String((e as Error).message ?? e), params: job.params });
       this.busyChanged(false, null);
