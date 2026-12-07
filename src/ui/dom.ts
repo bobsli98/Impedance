@@ -76,7 +76,7 @@ export function toggle(label: string, get: () => boolean, set: (v: boolean) => v
   return { root, sync };
 }
 
-export function toast(msg: string, kind: 'ok' | 'err' = 'ok'): void {
+export function toast(msg: string, kind: 'ok' | 'err' = 'ok', ms = 2600): void {
   let host = document.querySelector('.toasts');
   if (!host) {
     host = el('div', { class: 'toasts' });
@@ -84,8 +84,8 @@ export function toast(msg: string, kind: 'ok' | 'err' = 'ok'): void {
   }
   const t = el('div', { class: 'toast ' + kind }, [msg]);
   host.append(t);
-  setTimeout(() => t.classList.add('out'), 2600);
-  setTimeout(() => t.remove(), 3100);
+  setTimeout(() => t.classList.add('out'), ms);
+  setTimeout(() => t.remove(), ms + 500);
 }
 
 export function download(name: string, data: string | Blob, mime = 'text/plain'): void {

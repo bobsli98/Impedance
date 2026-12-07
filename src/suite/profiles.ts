@@ -26,6 +26,15 @@ export class ProfileBook<K extends ProfileKind> {
     this.flush();
   }
 
+  /** show this profile: it replaces the one with its id, or is added after the active one */
+  put(p: ProfileOf<K>): void {
+    const i = this.items.findIndex((x) => x.id === p.id);
+    if (i < 0) return this.add(p);
+    this.items[i] = p;
+    this.activeId = p.id;
+    this.flush();
+  }
+
   remove(id: string): void {
     const i = this.items.findIndex((x) => x.id === id);
     if (i < 0 || this.items.length <= 1) return;

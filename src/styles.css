@@ -865,10 +865,10 @@ body.solving .view-card::after {
   margin-top: -2px;
 }
 .tol-wrap {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 270px;
-  gap: 14px;
-  align-items: start;
+  /* the answer first (nominal, worst case, statistical), the contributions below */
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .tol-table {
   width: 100%;
@@ -931,8 +931,8 @@ body.solving .view-card::after {
   transition: width 0.3s;
 }
 .tol-summary {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 8px;
 }
 .ts-item {
@@ -1376,9 +1376,6 @@ table.mini th {
     height: auto;
     flex-wrap: wrap;
     padding: 8px 12px;
-  }
-  .tol-wrap {
-    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 720px) {

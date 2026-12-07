@@ -114,6 +114,8 @@ export interface ViaProfile {
   ids?: string[];
   target: number;
   targetDiff: number;
+  /** the trace profile it was opened from (the trace tool's "next questions") */
+  from?: string;
   /** in the report and the CSV; not set: yes, unless still the untouched default */
   report?: boolean;
   result?: ViaSummary;
@@ -148,6 +150,8 @@ export interface XtalkProfile {
   /** crosstalk limit in percent and the figure it applies to */
   limit: number;
   metric: XMetricKey;
+  /** the trace profile it was opened from */
+  from?: string;
   report?: boolean;
   result?: XtalkSummary;
 }
@@ -249,6 +253,7 @@ export function sanitizeProject(raw: unknown): Project {
     const pair = isObj(l) ? refOf(l.pair) : null;
     return pair ? { ...r, pair } : r;
   };
+  const fromOf = (v: unknown) => (typeof v === 'string' && v.length > 0 && v.length <= 40 ? { from: v } : {});
   const overridesOf = (link: TraceLink | null, o: unknown): LinkKey[] =>
     link && Array.isArray(o) ? (o.filter((k) => (LINK_KEYS as readonly unknown[]).includes(k)) as LinkKey[]) : [];
   for (const t of Array.isArray(r.traces) ? r.traces : []) {
@@ -277,6 +282,7 @@ export function sanitizeProject(raw: unknown): Project {
       ids: Array.isArray(v.ids) && v.ids.length <= 40 && v.ids.every((x) => typeof x === 'string') ? (v.ids as string[]) : undefined,
       target: target(v.target, 50),
       targetDiff: target(v.targetDiff, 100),
+      ...fromOf(v.from),
       report: typeof v.report === 'boolean' ? v.report : undefined,
       result: cleanSummary<ViaSummary>(v.result),
     });
@@ -292,6 +298,7 @@ export function sanitizeProject(raw: unknown): Project {
       overrides: overridesOf(link, x.overrides),
       limit: typeof x.limit === 'number' && isFinite(x.limit) && x.limit > 0 && x.limit <= 100 ? x.limit : 3,
       metric: x.metric === 'next' || x.metric === 'fext' ? x.metric : 'max',
+      ...fromOf(x.from),
       report: typeof x.report === 'boolean' ? x.report : undefined,
       result: cleanSummary<XtalkSummary>(x.result),
     });

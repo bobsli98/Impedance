@@ -17,6 +17,8 @@ import { ProfileTabs, devStatus } from './suite/profileTabs';
 import { newId, traceName, traceKey, deviation, traceIsDiff, PROJECT_KEY, LINK_LABEL, linkLabel, type TraceProfile } from './suite/project';
 import { traceSummary } from './suite/summaries';
 import { openProjectDialog } from './suite/exportDialog';
+import { NextSteps } from './ui/nextSteps';
+import { handoffHref } from './suite/handoff';
 import { traceEffective } from './suite/reportData';
 import { loadStackup, STACK_STORAGE_KEY } from './suite/stackup';
 import { sanitize } from './app/paramDefs';
@@ -386,6 +388,47 @@ window.addEventListener('storage', (e) => {
   }
 });
 
+// ------------------------------------------------------------------ next questions
+const pair = () => isDiff(store.params);
+const next = new NextSteps(
+  [
+    {
+      glyph: 'xtalk',
+      q: () => (pair() ? tl('Wie viel koppelt ins Nachbarpaar?') : tl('Wie viel koppelt in die Nachbarleitung?')),
+      tool: 'Crosstalk',
+      sub: tl('NEXT, FEXT, Abstand'),
+      href: () => handoffHref('xtalk', 'trace', book.activeId),
+    },
+    {
+      glyph: 'via',
+      q: () => (pair() ? tl('Was macht das Via-Paar beim Lagenwechsel?') : tl('Was macht das Via beim Lagenwechsel?')),
+      tool: 'Via',
+      sub: tl('Impedanz, Stub, S-Parameter'),
+      href: () => handoffHref('via', 'trace', book.activeId),
+    },
+    { glyph: 'channel', q: () => tl('Kommt das Signal sauber an?'), tool: tl('Kanal'), sub: tl('TDR, Dämpfung, Auge'), href: () => handoffHref('channel', 'trace', book.activeId) },
+    {
+      glyph: 'tol',
+      q: () => tl('Hält der Wert die Fertigungstoleranzen?'),
+      tool: tl('Toleranzanalyse'),
+      sub: tl('Streuung von Z'),
+      run: () => {
+        setLevel('expert');
+        store.setUI({ bottomTab: 'tol' });
+        if (bottom.root.getBoundingClientRect().height <= 46) setBottomHeight(lastOpenH);
+        bottom.startTol();
+        requestAnimationFrame(() => bottom.root.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+      },
+    },
+    { glyph: 'report', q: () => tl('Brauchst du das Ergebnis schriftlich?'), tool: tl('Bericht'), sub: tl('PDF, CSV, Projektdatei'), run: () => openProject() },
+  ],
+  tl('Ein Klick öffnet das passende Werkzeug mit dieser Leitung.'),
+  () => {
+    book.updateActive(store.state);
+    book.flush();
+  },
+);
+
 const center = el('main', { class: 'center' }, [
   tabs.root,
   el('div', { class: 'view-card' }, [viewToolbar, view.root]),
@@ -394,7 +437,7 @@ const center = el('main', { class: 'center' }, [
 ]);
 const app = el('div', { class: 'app' }, [
   header,
-  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
+  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root, next.root])]),
 ]);
 document.getElementById('app')!.replaceWith(app);
 sitePage(app, tl('Impedance Studio – Impedanzrechner für Leiterbahnen'));
@@ -436,6 +479,7 @@ store.subscribe(({ params, ui }) => {
     if (a && (a.target !== store.ui.target || a.targetDiff !== store.ui.targetDiff)) book.updateActive({ target: store.ui.target, targetDiff: store.ui.targetDiff });
   }
   tabs.render();
+  next.sync();
   if (params) {
     if (!isDiff(store.params) && store.ui.mode !== 0) store.ui.mode = 0;
     view.setParams(store.params);

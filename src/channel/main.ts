@@ -21,12 +21,16 @@ import { suiteNav } from '../suite/nav';
 import { ProfileBook } from '../suite/profiles';
 import { ProfileTabs } from '../suite/profileTabs';
 import { newId, loadProject, PROJECT_KEY, type ChannelProfile, type Project } from '../suite/project';
+import { takeHandoff } from '../suite/handoff';
+import { isUntouched } from '../suite/reportData';
 import { openProjectDialog } from '../suite/exportDialog';
 import { channelRow } from '../suite/reportData';
 import { loadStackup, STACK_STORAGE_KEY, type Stackup } from '../suite/stackup';
 import { tl } from '../i18n';
 import { sitePage } from '../suite/site';
 
+// opened from another tool with a trace, via or crosstalk profile
+const handed = takeHandoff();
 const store = new ChStore();
 let prj: Project = loadProject();
 let stack: Stackup = loadStackup();
@@ -35,10 +39,10 @@ const models = new ModelCache();
 // ------------------------------------------------------------------ profiles
 const book = new ProfileBook('channels');
 
-/** a first channel from what the project has: a trace, a via to another layer, a trace there */
-function starter(): ChannelParams {
+/** a first channel from what the project has: a trace (the active one), a via to another layer, a trace there */
+function starter(traceId = prj.activeTrace): ChannelParams {
   const cat = catalogOf(prj, stack);
-  const t0 = cat.traces.find((t) => t.id === prj.activeTrace) ?? cat.traces[0];
+  const t0 = cat.traces.find((t) => t.id === traceId) ?? cat.traces[0];
   if (!t0) return sanitizeChannel(DEFAULT_CHANNEL);
   const diff = t0.diff;
   const vias = cat.vias.filter((v) => v.diff === diff);
@@ -49,7 +53,34 @@ function starter(): ChannelParams {
     const t1 = cat.traces.find((x) => x.diff === diff && v.exit !== null && x.layer === v.exit) ?? t0;
     els.push({ kind: 'trace', ref: t1.id, len: 20 });
   }
-  return sanitizeChannel({ ...DEFAULT_CHANNEL, diff, elements: els.map((e) => ({ ...e, id: newId() })) });
+  return chain(diff, els);
+}
+
+const chain = (diff: boolean, els: NewElement[]): ChannelParams =>
+  sanitizeChannel({ ...DEFAULT_CHANNEL, diff, elements: els.map((e) => ({ ...e, id: newId() })) });
+
+/** a channel around a via: a trace on its entry layer (or the one it was made for), the via, a trace on its exit layer */
+function viaStarter(viaId: string): ChannelParams | null {
+  const cat = catalogOf(prj, stack);
+  const v = cat.vias.find((x) => x.id === viaId);
+  if (!v) return null;
+  const traces = cat.traces.filter((t) => t.diff === v.diff);
+  const made = prj.vias.find((x) => x.id === viaId)?.from;
+  const t0 = traces.find((t) => v.entry !== null && t.layer === v.entry) ?? traces.find((t) => t.id === made) ?? traces.find((t) => t.id === prj.activeTrace) ?? traces[0];
+  const t1 = traces.find((t) => v.exit !== null && t.layer === v.exit) ?? t0;
+  return chain(v.diff, [...(t0 ? [{ kind: 'trace', ref: t0.id, len: 30 } as const] : []), { kind: 'via', ref: v.id }, ...(t1 ? [{ kind: 'trace', ref: t1.id, len: 20 } as const] : [])]);
+}
+
+/** a channel with a crosstalk aggressor: the victim's trace over the coupled length, the aggressor alongside (far-end crosstalk at the receiver) */
+function xtalkStarter(xId: string): { params: ChannelParams; trace: string } | null {
+  const cat = catalogOf(prj, stack);
+  const x = cat.xtalks.find((q) => q.id === xId);
+  if (!x) return null;
+  const traces = cat.traces.filter((t) => t.diff === x.diff);
+  const made = prj.xtalks.find((q) => q.id === xId)?.from;
+  const t = traces.find((q) => q.id === made) ?? traces.find((q) => x.layer !== null && q.layer === x.layer) ?? traces.find((q) => q.id === prj.activeTrace) ?? traces[0];
+  if (!t) return null;
+  return { params: chain(x.diff, [{ kind: 'trace', ref: t.id, len: x.len, xt: { ref: x.id, len: x.len, dir: 'fext' } }]), trace: t.name };
 }
 
 const newProfile = (params: ChannelParams = store.params): ChannelProfile => ({ id: newId(), name: '', params: structuredClone(params) });
@@ -60,7 +91,64 @@ function loadProfile(p: ChannelProfile): void {
 }
 
 let selected: string | null = null;
-{
+/**
+ * The channel for a profile another tool opened this page with: a channel that
+ * has it already, else a new one (in place of the untouched default).
+ */
+function openHanded(h: { from: 'trace' | 'via' | 'xtalk'; id: string }): boolean {
+  const cat = catalogOf(prj, stack);
+  const els = (c: ChannelProfile) => sanitizeChannel(c.params).elements;
+  let has: ChannelProfile | undefined;
+  let params: ChannelParams | null = null;
+  let same = '', made = '';
+  if (h.from === 'trace') {
+    const t = cat.traces.find((q) => q.id === h.id);
+    if (!t) return false;
+    has = book.items.find((c) => els(c).some((e) => e.kind === 'trace' && e.ref === h.id));
+    same = tl`Kanal mit „${t.name}“`;
+    params = has ? null : starter(h.id);
+    const v = params?.elements.find((e) => e.kind === 'via');
+    const vname = v ? cat.vias.find((q) => q.id === v.ref)?.name : undefined;
+    made = vname
+      ? tl`Kanal mit „${t.name}“ und dem Via „${vname}“ angelegt. Stecker, Leitungen und Bauteile fügst du in der Kette hinzu.`
+      : tl`Kanal mit „${t.name}“ angelegt. Vias, Stecker und Bauteile fügst du in der Kette hinzu.`;
+  } else if (h.from === 'via') {
+    const v = cat.vias.find((q) => q.id === h.id);
+    if (!v) return false;
+    has = book.items.find((c) => els(c).some((e) => e.kind === 'via' && e.ref === h.id));
+    same = tl`Kanal mit dem Via „${v.name}“`;
+    params = has ? null : viaStarter(h.id);
+    made = params?.elements.some((e) => e.kind === 'trace')
+      ? tl`Kanal um das Via „${v.name}“ angelegt, mit Leiterbahnen aus deinen Profilen davor und danach.`
+      : tl`Kanal mit dem Via „${v.name}“ angelegt. Leiterbahnen, Stecker und Bauteile fügst du in der Kette hinzu.`;
+  } else {
+    const x = cat.xtalks.find((q) => q.id === h.id);
+    if (!x) return false;
+    has = book.items.find((c) => els(c).some((e) => e.kind === 'trace' && e.xt?.ref === h.id));
+    same = tl`Kanal mit dem Aggressor aus „${x.name}“`;
+    const st = has ? null : xtalkStarter(h.id);
+    if (!has && !st) {
+      setTimeout(() => toast(tl('Für dieses Crosstalk-Profil gibt es keine Leiterbahn mit passender Signalart als Victim. Lege sie im Leiterbahn-Tool an.'), 'err', 7000), 400);
+      return false;
+    }
+    params = st?.params ?? null;
+    made = st ? tl`Kanal mit „${st.trace}“ als Victim angelegt; der Aggressor aus „${x.name}“ läuft daneben. Das Augendiagramm zeigt, was das Übersprechen kostet.` : '';
+  }
+  if (has) {
+    book.setActive(has.id);
+    loadProfile(has);
+    setTimeout(() => toast(same, 'ok', 3000), 400);
+    return true;
+  }
+  if (!params) return false;
+  const only = book.items.length === 1 && isUntouched('channels', book.items[0]) ? book.items[0] : null;
+  const p: ChannelProfile = only ? { ...only, params: structuredClone(params), result: undefined } : newProfile(params);
+  book.put(p);
+  loadProfile(p);
+  setTimeout(() => toast(made, 'ok', 7000), 400);
+  return true;
+}
+if (!(handed && openHanded(handed))) {
   const a = book.active;
   if (!a) {
     const p = newProfile(starter());

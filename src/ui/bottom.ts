@@ -269,6 +269,7 @@ export class BottomPanel {
         el('span', { class: 'muted small' }, [tl('Empfindlichkeit per zentraler Differenz (Feldlöser), Worst-Case = Σ|∂Z/∂x·Δx|, RSS = √Σ(∂Z/∂x·Δx)²')]),
       ]),
       el('div', { class: 'tol-wrap' }, [
+        this.tolSummary,
         el('table', { class: 'tol-table' }, [
           el('thead', {}, [
             el('tr', {}, [
@@ -282,7 +283,6 @@ export class BottomPanel {
           ]),
           this.tolBody,
         ]),
-        this.tolSummary,
       ]),
     ]);
   }
@@ -290,6 +290,12 @@ export class BottomPanel {
   private tolKeys(): NumKey[] {
     const p = this.store.params;
     return NUM_DEFS.filter((d) => d.visible(p) && d.sweepable && d.key !== 'offset' && !(d.key === 't' && p.t === 0)).map((d) => d.key);
+  }
+
+  /** the tolerance analysis of the shown geometry: started unless running or already done for it */
+  startTol(): void {
+    if (this.tolRunner.running || (this.tolParams && this.sens.length && sameParams(this.tolParams, this.store.params))) return;
+    this.runTol();
   }
 
   private runTol(): void {

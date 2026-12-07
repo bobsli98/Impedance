@@ -27,6 +27,12 @@ einen gemeinsamen Lagenaufbau an, den alle nutzen können.
   geschaltet: TDR entlang des Pfads, S-Parameter, Sprungantwort und
   Augendiagramm.
 
+Neben dem Ergebnis stehen die **nächsten Fragen**, die man sich nach einer
+Impedanz stellt: „Wie viel koppelt in die Nachbarleitung?“, „Was macht das Via
+beim Lagenwechsel?“, „Kommt das Signal sauber an?“, „Hält der Wert die
+Fertigungstoleranzen?“. Ein Klick öffnet das passende Werkzeug mit der gezeigten
+Leitung (siehe [Werkzeuge verbinden](#werkzeuge-verbinden)).
+
 Alle Werkzeuge führen eine **Profilliste** (z. B. „L3 · 50 Ω SE“, „L6 · 90 Ω
 Diff“, „Via L1→L3“, „L3 · SE→SE · D 0,3 mm“, „L1 → Via → L6 · SE“). „Profile & Export“ fasst alle
 Profile mit dem Lagenaufbau zu einem Bericht zusammen: drucken oder als PDF
@@ -589,6 +595,36 @@ Oberflächen, der Gleichstromanteil nur aus der Leiterbahn (nicht den Ebenen);
 keine Kopplung zwischen den Elementen selbst; Paare ohne Modenkonversion; das
 Auge ohne Rauschen, Jitter und Entzerrung.
 
+## Werkzeuge verbinden
+
+Die Karte „Nächste Fragen“ unter dem Ergebnis führt vom einen Werkzeug ins
+nächste, mit den Werten des gezeigten Profils:
+
+- **Leiterbahn → Crosstalk:** die Leiterbahn als Aggressor (Querschnitt und
+  Verknüpfung mit dem Lagenaufbau übernommen), das Victim gleich gebaut, Abstand
+  D = 2·W als Startwert; „Abstand finden“ sucht den kleinsten für den Grenzwert.
+- **Leiterbahn → Via:** Leiterbreite an den Pads, die Impedanz der Leiterbahn
+  als Port-Impedanz und als Ziel. Eine mit einer Lage verknüpfte Leiterbahn
+  startet das Via auf dieser Lage des Lagenaufbaus, sonst eine Schnell-Platine
+  mit εr und Kupferdicke der Leiterbahn (Microstrip oben, Stripline innen).
+- **Leiterbahn → Kanal:** die Leiterbahn, ein Via zu einer anderen Lage (wenn es
+  eines gibt) und die Leiterbahn dort.
+- **Via → Kanal:** das Via mit Leiterbahnen auf seiner Eingangs- und
+  Ausgangslage.
+- **Crosstalk → Kanal:** die Leiterbahn als Victim über die gekoppelte Länge, der
+  Aggressor des Crosstalk-Profils daneben (gleiche Richtung, FEXT am Empfänger);
+  das Augendiagramm zeigt, was das Übersprechen kostet.
+- **Toleranzanalyse** (Leiterbahn): schaltet auf „Experte“ und startet die
+  Analyse; oben steht die Antwort (Nominal, Worst Case, statistisch), darunter
+  die Beiträge der Maße.
+
+Ein Profil, das schon aus derselben Leiterbahn entstanden ist, wird wieder
+genommen: Der Querschnitt (Crosstalk) bzw. Leiterbreite und Impedanz (Via)
+folgen der Leiterbahn, die eigenen Einstellungen (Abstand, Länge, Bohrung, Pads)
+bleiben. Steht das Werkzeug noch auf seinem unberührten Standardprofil, wird es
+ersetzt statt ergänzt. Die Übergabe läuft über die Adresse
+(`xtalk.html#from=trace:<id>`) und den gemeinsamen Projektspeicher im Browser.
+
 ## Profile & Export
 
 Alle Werkzeuge speichern ihre Profile im selben Projekt im Browser. In
@@ -671,7 +707,8 @@ Haftungsausschluss.
 
 ```
 src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt,
-              Projekt und Profile, Verknüpfung, Bericht, CSV, Touchstone, Export-Dialog,
+              Projekt und Profile, Verknüpfung, Übergabe zwischen den Werkzeugen
+              (handoff.ts), Bericht, CSV, Touchstone, Export-Dialog,
               Seitenrahmen (Sprache, Fußzeile, Hinweis), Haftungsausschluss
 src/i18n/     tl() und die englischen Texte
 site/         Build-Plugin der Website: deutsche Kopien, Themen- und Info-Seiten, SEO, Offline
@@ -679,7 +716,8 @@ src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Zie
               3D-Gitterzelle gehachter Flächen (hatch.ts, fit3d.ts), Feldschnitt (hatchField.ts)
 src/worker/   Web-Worker-Protokoll und Solver-Worker (Leiterbahn)
 src/app/      Zustand (Undo, URL, Persistenz), Parameterdefinitionen, Einheiten
-src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Diagramm
+src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Diagramm,
+              „Nächste Fragen“ (nextSteps.ts)
 src/via/      Via-Tool: r–z-FEM, Randelemente, Leitungsmodell, 3D-Feld, Worker, Zustand, UI
 src/xtalk/    Crosstalk-Tool: Querschnitt mit allen Leitern, Mehrleitermodell (Moden,
               Abschlüsse, Zeit- und Frequenzbereich), Abstandssuche, Worker, Zustand, UI

@@ -10,7 +10,9 @@ import { ViaBottom } from './ui/bottom';
 import { openStackupEditor } from '../suite/stackupEditor';
 import { suiteNav } from '../suite/nav';
 import { DEFAULT_QUICK, layerZ, loadStackup, sanitizeQuick, STACK_STORAGE_KEY } from '../suite/stackup';
-import { newId, viaAutoName, viaKey, deviation, PROJECT_KEY, type ViaProfile } from '../suite/project';
+import { newId, viaAutoName, viaKey, deviation, traceName, loadProject, PROJECT_KEY, type ViaProfile } from '../suite/project';
+import { takeHandoff, viaHandoff, handoffHref } from '../suite/handoff';
+import { NextSteps } from '../ui/nextSteps';
 import { ProfileBook } from '../suite/profiles';
 import { ProfileTabs, devStatus } from '../suite/profileTabs';
 import { openProjectDialog } from '../suite/exportDialog';
@@ -25,6 +27,9 @@ import type { Field3D } from './field3d';
 import { tl } from '../i18n';
 import { sitePage } from '../suite/site';
 
+// opened from the trace page with a trace profile (read before the store looks at the address)
+const handed = takeHandoff();
+const fromTrace = handed?.from === 'trace' ? handed.id : null;
 const store = new ViaStore();
 
 // ------------------------------------------------------------------ profiles
@@ -54,7 +59,21 @@ function stateKey(st: ViaState, shared = loadStackup()): string {
   const q = sanitizeQuick(st.quick);
   return JSON.stringify([st.mode, st.mode === 'quick' ? q : null, viaEffective({ ...st, quick: q }, shared).params]);
 }
-{
+const handoff = fromTrace ? viaHandoff(fromTrace, loadProject(), loadStackup()) : null;
+if (handoff) {
+  book.put(handoff.profile);
+  loadProfile(handoff.profile);
+  const name = traceName(handoff.trace, loadStackup());
+  const msg =
+    handoff.how === 'update'
+      ? tl`Via für „${name}“: Leiterbreite und Impedanz aktualisiert; Bohrung, Pads und Antipad bleiben.`
+      : handoff.how === 'same'
+        ? tl`Via für „${name}“`
+        : handoff.profile.mode === 'shared'
+          ? tl`Via für „${name}“: Lage, Leiterbreite und Impedanz übernommen.`
+          : tl`Via für „${name}“: Leiterbreite, Impedanz und εr übernommen, auf einer Schnell-Platine. Ist die Leiterbahn mit einer Lage verknüpft, startet das Via im echten Lagenaufbau.`;
+  setTimeout(() => toast(msg, 'ok', handoff.how === 'same' ? 3000 : 7000), 400);
+} else {
   const a = book.active;
   if (!a) {
     const p = newProfile();
@@ -314,7 +333,7 @@ const tabs = new ProfileTabs(
     duplicate: (id) => {
       const src = book.items.find((x) => x.id === id);
       if (!src) return;
-      const p: ViaProfile = { ...structuredClone(src), id: newId(), name: src.name ? tl`${src.name} (Kopie)` : '' };
+      const p: ViaProfile = { ...structuredClone(src), id: newId(), name: src.name ? tl`${src.name} (Kopie)` : '', from: undefined };
       book.add(p, id);
       loadProfile(p);
     },
@@ -369,10 +388,27 @@ window.addEventListener('storage', (e) => {
   }
 });
 
+// ------------------------------------------------------------------ next questions
+const next = new NextSteps(
+  [
+    {
+      glyph: 'channel',
+      q: () => (store.params.diff ? tl('Wie wirkt das Via-Paar im ganzen Signalpfad?') : tl('Wie wirkt das Via im ganzen Signalpfad?')),
+      tool: tl('Kanal'),
+      sub: tl('TDR, Dämpfung, Auge'),
+      href: () => handoffHref('channel', 'via', book.activeId),
+    },
+    { glyph: 'trace', q: () => tl('Welche Leiterbreite ergibt die Zielimpedanz?'), tool: tl('Leiterbahn'), sub: tl('Z₀, Zdiff, Breite'), href: () => './index.html' },
+    { glyph: 'report', q: () => tl('Brauchst du das Ergebnis schriftlich?'), tool: tl('Bericht'), sub: tl('PDF, CSV, Projektdatei'), run: () => openProject() },
+  ],
+  tl('Ein Klick öffnet das passende Werkzeug mit diesem Via.'),
+  () => book.flush(),
+);
+
 const center = el('main', { class: 'center' }, [tabs.root, el('div', { class: 'view-card' }, [viewToolbar, viewHost]), splitter, bottom.root]);
 const app = el('div', { class: 'app via-app' }, [
   header,
-  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
+  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root, next.root])]),
 ]);
 document.getElementById('app')!.replaceWith(app);
 sitePage(app, tl('Impedance Studio – Via-Impedanz'));
@@ -405,6 +441,7 @@ store.subscribe(({ params, ui }) => {
     if (a && (a.target !== store.ui.target || a.targetDiff !== store.ui.targetDiff)) book.updateActive({ target: store.ui.target, targetDiff: store.ui.targetDiff });
   }
   tabs.render();
+  next.sync();
   if (params) {
     controls.sync();
     side.update();

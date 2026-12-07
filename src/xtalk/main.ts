@@ -22,7 +22,9 @@ import type { Colormap } from '../app/store';
 import { suiteNav } from '../suite/nav';
 import { ProfileBook } from '../suite/profiles';
 import { ProfileTabs } from '../suite/profileTabs';
-import { newId, xtalkName, xtalkKey, PROJECT_KEY, LINK_LABEL, linkLabel, type XtalkProfile } from '../suite/project';
+import { newId, xtalkName, xtalkKey, traceName, loadProject, PROJECT_KEY, LINK_LABEL, linkLabel, type XtalkProfile } from '../suite/project';
+import { takeHandoff, xtalkHandoff, handoffHref } from '../suite/handoff';
+import { NextSteps } from '../ui/nextSteps';
 import { xtalkSummary } from '../suite/summaries';
 import { openProjectDialog } from '../suite/exportDialog';
 import { xtalkEffective } from '../suite/reportData';
@@ -33,6 +35,9 @@ import { sitePage } from '../suite/site';
 
 type Geom = ReturnType<typeof geomOf>;
 
+// opened from the trace page with a trace profile (read before the store looks at the address)
+const handed = takeHandoff();
+const fromTrace = handed?.from === 'trace' ? handed.id : null;
 const store = new XStore();
 store.onNotice = (m) => toast(m);
 const expert = () => store.ui.level === 'expert';
@@ -53,7 +58,19 @@ function loadProfile(p: XtalkProfile): void {
   store.loadState(p, p.id);
   store.setUI({ limit: p.limit, metric: p.metric });
 }
-{
+const handoff = fromTrace ? xtalkHandoff(fromTrace, loadProject(), loadStackup()) : null;
+if (handoff) {
+  book.put(handoff.profile);
+  loadProfile(handoff.profile);
+  const name = traceName(handoff.trace, loadStackup());
+  const msg =
+    handoff.how === 'update'
+      ? tl`Querschnitt von „${name}“ übernommen; Abstand, Länge und Signal bleiben.`
+      : handoff.how === 'same'
+        ? tl`Crosstalk mit „${name}“`
+        : tl`Crosstalk mit „${name}“ als Aggressor. Abstand D = 2·W als Start – „Abstand finden“ sucht den kleinsten für deinen Grenzwert.`;
+  setTimeout(() => toast(msg, 'ok', handoff.how === 'same' ? 3000 : 7000), 400);
+} else {
   const a = book.active;
   if (!a) {
     const p = newProfile();
@@ -344,7 +361,7 @@ const tabs = new ProfileTabs(
     duplicate: (id) => {
       const src = book.items.find((x) => x.id === id);
       if (!src) return;
-      const p: XtalkProfile = { ...structuredClone(src), id: newId(), name: src.name ? tl`${src.name} (Kopie)` : '' };
+      const p: XtalkProfile = { ...structuredClone(src), id: newId(), name: src.name ? tl`${src.name} (Kopie)` : '', from: undefined };
       book.add(p, id);
       loadProfile(p);
     },
@@ -394,10 +411,27 @@ window.addEventListener('storage', (e) => {
   }
 });
 
+// ------------------------------------------------------------------ next questions
+const next = new NextSteps(
+  [
+    {
+      glyph: 'channel',
+      q: () => tl('Was kostet das Übersprechen im Kanal?'),
+      tool: tl('Kanal'),
+      sub: tl('Augendiagramm mit Aggressor'),
+      href: () => handoffHref('channel', 'xtalk', book.activeId),
+    },
+    { glyph: 'trace', q: () => tl('Welche Impedanz hat die Leitung?'), tool: tl('Leiterbahn'), sub: tl('Z₀, Zdiff, Breite'), href: () => './index.html' },
+    { glyph: 'report', q: () => tl('Brauchst du das Ergebnis schriftlich?'), tool: tl('Bericht'), sub: tl('PDF, CSV, Projektdatei'), run: () => openProject() },
+  ],
+  tl('Ein Klick öffnet das passende Werkzeug mit diesem Profil.'),
+  () => book.flush(),
+);
+
 const center = el('main', { class: 'center' }, [tabs.root, el('div', { class: 'view-card' }, [viewToolbar, view.root]), splitter, bottom.root]);
 const app = el('div', { class: 'app xt-app' }, [
   header,
-  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
+  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root, next.root])]),
 ]);
 document.getElementById('app')!.replaceWith(app);
 sitePage(app, tl('Impedance Studio – Übersprechen (Crosstalk)'));
@@ -457,6 +491,7 @@ store.subscribe(({ params, ui }) => {
     view.uiChanged();
   }
   tabs.render();
+  next.sync();
 });
 
 document.addEventListener('keydown', (e) => {
