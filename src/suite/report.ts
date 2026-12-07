@@ -236,7 +236,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
         </tr></thead>
         <tbody>${chRows}</tbody>
       </table>
-      <p class="foot">Kaskade der Leiterbahn- und Via-Profile; Leiterbahnen mit dielektrischen Verlusten (tan δ aus dem Lagenaufbau) und Leiterverlusten (Skin-Effekt aus dem Feldlöser, Rauheit nach Groiss), soweit eingeschaltet. Z (TDR): kleinste und größte Impedanz entlang des Kanals bei der eingestellten Anstiegszeit. S-Parameter bei der Nyquist-Frequenz (halbe Datenrate), Paare als Sdd. Augenöffnung: vertikal bezogen auf den Signalhub (PRBS7, NRZ), darunter die horizontale Öffnung und, mit Aggressoren, die Höhe nach ihrem Übersprechen im ungünstigsten Fall (Bitfolge und Phase, ungedämpft bis zum Empfänger).</p>`
+      <p class="foot">Kaskade der Leiterbahn- und Via-Profile; Leiterbahnen mit dielektrischen Verlusten (tan δ der Lagen, gewichtet mit dem Anteil der Feldenergie, Luft verlustfrei; kausales Djordjevic-Sarkar-Modell um die Bezugsfrequenz) und Leiterverlusten (Skin-Effekt aus dem Feldlöser, Rauheit nach Groiss), soweit eingeschaltet. Z (TDR): kleinste und größte Impedanz entlang des Kanals bei der eingestellten Anstiegszeit. S-Parameter bei der Nyquist-Frequenz (halbe Datenrate), Paare als Sdd. Augenöffnung: vertikal bezogen auf den Signalhub (PRBS7, NRZ), darunter die horizontale Öffnung und, mit Aggressoren, die Höhe nach ihrem Übersprechen im ungünstigsten Fall (Bitfolge und Phase, ungedämpft bis zum Empfänger).</p>`
     : '';
 
   // ------------------------------------------------------------ stackup

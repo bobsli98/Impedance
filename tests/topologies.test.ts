@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { describe, test, expect } from 'vitest';
 import { compute } from '../src/core/compute';
 import { estimate } from '../src/core/analytic';
 import { DEFAULT_PARAMS, topologyDefaults } from '../src/app/defaults';
@@ -25,3 +25,15 @@ test('all topologies solve', () => {
     expect(z).toBeLessThan(400);
   }
 }, 120000);
+
+describe('invalid geometries say why', () => {
+  test('a trace etched to a point, traces that touch', () => {
+    const base = { ...DEFAULT_PARAMS, etchMode: 'delta' as const, widthRef: 'base' as const, t: 0.035 };
+    expect(() => compute({ ...base, topology: 'stripline', diff: false, w: 0.02, etchDelta: 0.0098 }, [1, 2])).toThrow(/fast dreieckig/);
+    // overlapping traces would mesh as one merged conductor: refuse them outright
+    for (const s of [0, -0.01, -0.05])
+      expect(() => compute({ ...base, topology: 'microstrip', diff: true, w: 0.2, s, etchDelta: 0 }, [1, 2])).toThrow(/überlappen/);
+    // a hair's breadth apart is still a valid (if extreme) pair
+    expect(compute({ ...base, topology: 'microstrip', diff: true, w: 0.2, s: 0.001, etchDelta: 0 }, [1, 2]).best.z0).toBeGreaterThan(0);
+  });
+});

@@ -91,6 +91,11 @@ npm test         # Genauigkeits- und Funktionstests
 - **Zielimpedanz:** Die App passt einen beliebigen Parameter (W, S, H, εr, …)
   automatisch an, bis die Zielimpedanz erreicht ist. Die Suche läuft erst grob,
   dann mit der gewählten Präzision, und hält sich von ungültigen Geometrien fern.
+- **Ungültige Geometrien** werden mit einem Grund abgewiesen: ein fast
+  dreieckiger Leiter (Ätzabtrag zu groß für die Breite), sich berührende oder
+  überlappende Leiter. Ein Zufallstest über 400 Parametersätze im ganzen
+  Schieberegler-Bereich findet sonst keine Rechnung ohne endliches, plausibles
+  Ergebnis (1 ≤ εeff ≤ größtes εr).
 - **Parameter-Sweep** als Diagramm, mit Formelkurve und CSV-Export, auch für die
   modalen εeff. Ein Klick ins Diagramm übernimmt den Wert.
 - **Toleranzanalyse:** Empfindlichkeiten ∂Z/∂x per Feldlöser, daraus Worst Case
@@ -259,7 +264,9 @@ Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
   Bohrung. Unzulässige Geometrien (Pad kleiner als Bohrung, Masse-Via im Antipad,
   Kurzschluss …) werden mit einer Meldung abgewiesen.
 - **Ergebnisse:** Z_via bzw. Z_diff und Z_cm, L, C und Laufzeit des
-  Signalpfads, Z-Profil entlang der Bohrung, C des Stubs, Stub-Resonanz,
+  Signalpfads, Z-Profil entlang der Bohrung, C des Stubs, Stub-Resonanz (der
+  Einbruch von S21 im Leitungsmodell, genau gesucht; durch die Last von Pads
+  und Antipads etwas unter der reinen λ/4-Abschätzung, die im Tooltip steht),
   S21/S11 (Paare: Sdd21/Sdd11, im Expertenmodus auch Scc21) bis zu einer
   einstellbaren Frequenz mit CSV-Export, und das TDR mit einstellbarer
   Anstiegszeit.

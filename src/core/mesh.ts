@@ -267,7 +267,14 @@ export function buildMesh(st: Structure, opts: MeshOptions): Mesh {
         });
     });
   }
-  tracks = organizeTracks(tracks, Y, hEdge * 0.3);
+  // overlapping conductors can still mesh, but would merge into one: refuse
+  const ov = overlapReason(st);
+  if (ov) throw new Error(ov);
+  try {
+    tracks = organizeTracks(tracks, Y, hEdge * 0.3);
+  } catch (e) {
+    throw new Error(invalidReason(st) ?? (e as Error).message);
+  }
 
   // x features from track reference positions
   const refs = tracks.map(trackRef);
@@ -368,6 +375,31 @@ export function mergeClose(v: number[], tol: number): number[] {
   const out: number[] = [];
   for (const x of v) if (!out.length || x - out[out.length - 1] > tol) out.push(x);
   return out;
+}
+
+/** why the tracks of a structure cannot be laid out, in words the user can act on */
+function invalidReason(st: Structure): string | null {
+  const um = (v: number) => `${Math.round(v * 1000 * 10) / 10} µm`;
+  for (const tr of st.traces) {
+    const lo = Math.min(tr.wb, tr.wt), hi = Math.max(tr.wb, tr.wt);
+    if (tr.t > 0 && lo < 0.15 * hi)
+      return `Geometrie ungültig: Der Leiter ist fast dreieckig (schmale Seite ${um(lo)} bei ${um(hi)} Basis) – W vergrößern oder den Ätzabtrag verringern.`;
+  }
+  return overlapReason(st, um);
+}
+
+/** traces that overlap or touch (or, with `um`, come closer than 1 µm side by side) */
+function overlapReason(st: Structure, um?: (v: number) => string): string | null {
+  for (let i = 0; i < st.traces.length; i++)
+    for (let j = i + 1; j < st.traces.length; j++) {
+      const a = st.traces[i], b = st.traces[j];
+      const wa = Math.max(a.wb, a.wt) / 2, wb = Math.max(b.wb, b.wt) / 2;
+      const gapX = Math.abs(a.cx - b.cx) - wa - wb;
+      const gapY = Math.max(a.yb, b.yb) - Math.min(a.yb + a.t, b.yb + b.t);
+      if (gapX <= 0 && gapY <= 0) return 'Geometrie ungültig: Die Leiter überlappen oder berühren sich – Abstand vergrößern.';
+      if (um && gapY <= 0 && gapX < 1e-3) return `Geometrie ungültig: Die Leiter kommen sich an der breiten Seite zu nahe (${um(Math.max(0, gapX))}) – S vergrößern.`;
+    }
+  return null;
 }
 
 /**
