@@ -347,9 +347,15 @@ Leiterbahn-Tool.
   kurzen Leitungen unter K_b bleibt.
 - **Grenzwert:** NEXT, FEXT oder beide ≤ x %. Die Hero-Werte und die
   Profil-Tabs werden grün, gelb (über 80 % des Grenzwerts) oder rot. **Abstand
-  finden** sucht den kleinsten Abstand D (bei Nachbarlage den Versatz X), ab dem
-  der Grenzwert eingehalten bleibt, erst grob, dann mit der gewählten Präzision,
-  und rundet auf den nächsten Mikrometer auf.
+  finden** sucht den kleinsten Abstand D, ab dem der Grenzwert eingehalten
+  bleibt, erst grob, dann mit der gewählten Präzision, und rundet auf den
+  nächsten Mikrometer auf. Bei Nachbarlage wählt ein Feld daneben, was gesucht
+  wird: der **Lagenabstand Hₛ** (wie dick das Dielektrikum zwischen den beiden
+  Signallagen sein muss; H₁ und H₂ zu den Bezugsflächen bleiben) oder der
+  seitliche Versatz X. Ohne Masse zwischen den Lagen fällt das Übersprechen
+  nur etwa mit 1/Hₛ: Beim Standardaufbau (W 0,15 mm, H₁ = H₂ = 0,2 mm,
+  ℓ 50 mm, t_r 100 ps) braucht 3 % schon Hₛ ≈ 0,9 mm. Den Verlauf zeigt der
+  Sweep über Hₛ.
 - **Zeitbereich:** Victim-Spannung am nahen und fernen Ende über der Zeit, dazu
   der Aggressor am Ein- und Ausgang, wahlweise in % oder mV, im Expertenmodus
   auch der Gleichtakt eines Victim-Paars. **Frequenzgang:** |V_Victim/V_Aggressor|

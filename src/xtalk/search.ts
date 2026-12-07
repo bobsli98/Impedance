@@ -12,8 +12,12 @@ export function metricOf(f: Pick<XFigures, 'next' | 'fext'>, m: XMetric): number
   return m === 'next' ? f.next : m === 'fext' ? f.fext : Math.max(f.next, f.fext);
 }
 
-/** the spacing that is searched: D on one layer, the lateral offset X between layers */
-export const spacingKey = (p: Pick<XParams, 'topology'>): 'gap' | 'offset' => (p.topology === 'broadside' ? 'offset' : 'gap');
+export type SpacingKey = 'gap' | 'offset' | 'hs';
+/** what is searched between layers: the lateral offset X or the dielectric Hₛ between them */
+export type StackedSpacing = 'offset' | 'hs';
+
+/** the spacing that is searched: D on one layer; between layers the lateral offset X or the layer distance Hₛ */
+export const spacingKey = (p: Pick<XParams, 'topology'>, stacked: StackedSpacing = 'offset'): SpacingKey => (p.topology === 'broadside' ? stacked : 'gap');
 
 export interface SpacingResult {
   value: number;
@@ -32,8 +36,9 @@ export async function findSpacing(
   solve: Solve,
   levels: { coarse: number[]; fine: number[] },
   onStep: (x: number, v: number) => void,
+  key: SpacingKey = spacingKey(p),
 ): Promise<SpacingResult> {
-  const key = spacingKey(p);
+  // the offset from zero on a linear scale, the distances D and Hₛ on a log scale
   const lin = key === 'offset';
   const known: { x: number; v: number; fine: boolean }[] = [];
   const at = async (x: number, fine: boolean): Promise<number> => {
@@ -68,7 +73,7 @@ export async function findSpacing(
   };
 
   // round 1: a coarse grid around the present spacing
-  const x0 = lin ? Math.abs(p.offset) : p.gap;
+  const x0 = lin ? Math.abs(p.offset) : key === 'hs' ? p.hs : p.gap;
   const step = lin ? Math.max(p.w, p.hs, 0.05) : 0;
   let grid = lin ? [0, 0.5, 1, 2, 4, 8].map((k) => x0 + k * step) : [0.25, 0.5, 1, 2, 4, 8].map((k) => k * x0);
   await round(grid);
@@ -94,7 +99,7 @@ export async function findSpacing(
           value: last?.x ?? x0,
           achieved: last?.v ?? NaN,
           ok: false,
-          message: 'Grenzwert mit dem Abstand allein nicht erreichbar – Länge, Anstiegszeit oder Lagenaufbau ändern',
+          message: `Grenzwert mit ${key === 'hs' ? 'dem Lagenabstand' : key === 'offset' ? 'dem Versatz' : 'dem Abstand'} allein nicht erreichbar – Länge, Anstiegszeit oder Lagenaufbau ändern`,
         };
       }
     }

@@ -7,7 +7,7 @@ import type { XSolve, XParams } from '../types';
 import type { XAnalysis } from '../mtl';
 import { C0 } from '../mtl';
 import type { XBatch } from '../client';
-import { findSpacing, metricOf, spacingKey, type XMetric } from '../search';
+import { findSpacing, metricOf, spacingKey, type XMetric, type SpacingKey } from '../search';
 import { condName } from '../solve';
 import { victimOf } from '../geometry';
 import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
@@ -18,6 +18,7 @@ const SIMPLE_ITEMS = new Set(['Z Aggressor', 'Z Victim', 'Laufzeit t_d', 'L_sat'
 export const METRIC_LABEL: Record<XMetric, string> = { next: 'NEXT', fext: 'FEXT', max: 'NEXT und FEXT' };
 /** the figure compared with the limit, in running text */
 export const METRIC_SHORT: Record<XMetric, string> = { next: 'NEXT', fext: 'FEXT', max: 'Maximum' };
+const SPACING_SYM: Record<SpacingKey, string> = { gap: 'D', offset: 'X', hs: 'Hₛ' };
 
 /** percent with sensible digits */
 export const pct = (v: number): string => {
@@ -48,6 +49,8 @@ export class XResults {
   private findBtn: HTMLButtonElement;
   private progress = el('div', { class: 'target-progress' });
   private findLabel = el('span', { class: 'xt-find-label' });
+  /** neighbouring layers: search the layer distance Hₛ or the lateral offset X */
+  private spacingSel: HTMLSelectElement;
   private last: { sol: XSolve; an: XAnalysis; key: string; stage: Stage } | null = null;
   private error: string | null = null;
   private busy: Stage | null = null;
@@ -77,6 +80,12 @@ export class XResults {
     this.metricSel = el('select', { class: 'target-key xt-metric', title: 'Welcher Wert den Grenzwert einhalten muss' }) as HTMLSelectElement;
     for (const k of ['max', 'next', 'fext'] as XMetric[]) this.metricSel.append(el('option', { value: k }, [METRIC_LABEL[k]]));
     this.metricSel.addEventListener('change', () => store.setUI({ metric: this.metricSel.value as XMetric }));
+    this.spacingSel = el('select', { class: 'target-key xt-spacing', title: 'Was die Suche verändert: den kleinsten Wert, bei dem der Grenzwert eingehalten ist' }) as HTMLSelectElement;
+    this.spacingSel.append(
+      el('option', { value: 'hs', title: 'Kleinste Dicke des Dielektrikums zwischen den beiden Signallagen' }, ['Lagenabstand Hₛ']),
+      el('option', { value: 'offset', title: 'Kleinster seitlicher Versatz der Leiter zwischen den Lagen' }, ['Versatz X']),
+    );
+    this.spacingSel.addEventListener('change', () => store.setUI({ spacingBy: this.spacingSel.value === 'offset' ? 'offset' : 'hs' }));
     this.findBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('target'), 'Abstand finden']) as HTMLButtonElement;
     this.findBtn.addEventListener('click', () => this.runSearch());
     this.setSearching(false);
@@ -84,7 +93,7 @@ export class XResults {
       el('header', { class: 'card-head' }, [el('h3', {}, ['Grenzwert'])]),
       el('div', { class: 'target-row' }, [this.metricSel, el('span', { class: 'xt-le' }, ['≤']), this.limitInput, el('span', { class: 'unit' }, ['%'])]),
       el('div', { class: 'target-row' }, [this.limitDev]),
-      el('div', { class: 'target-row' }, [this.findLabel, this.findBtn]),
+      el('div', { class: 'target-row' }, [this.findLabel, this.spacingSel, this.findBtn]),
       this.progress,
     ]);
     this.matCard = el('section', { class: 'card adv xt-mat-card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Leitungsmatrizen'])]), this.matrices]);
@@ -137,7 +146,9 @@ export class XResults {
 
   private setSearching(on: boolean): void {
     this.findBtn.classList.toggle('busy', on);
-    this.findBtn.replaceChildren(icon(on ? 'stop' : 'target'), on ? 'Abbrechen' : 'Abstand finden');
+    // between layers the choice of what to search stands next to it
+    const stacked = spacingKey(this.store.params) !== 'gap';
+    this.findBtn.replaceChildren(icon(on ? 'stop' : 'target'), on ? 'Abbrechen' : stacked ? 'Finden' : 'Abstand finden');
   }
 
   private runSearch(): void {
@@ -148,8 +159,8 @@ export class XResults {
       return;
     }
     const p = { ...s.params };
-    const key = spacingKey(p);
-    const sym = key === 'gap' ? 'D' : 'X';
+    const key = spacingKey(p, s.ui.spacingBy);
+    const sym = SPACING_SYM[key];
     const u = s.ui.unit;
     const limit = s.ui.limit / 100;
     this.setSearching(true);
@@ -159,7 +170,7 @@ export class XResults {
     findSpacing(p, s.ui.metric, limit, (q, levels) => this.batch.solve(q, levels), { coarse: [2, 3], fine: lv }, (x, v) => {
       n++;
       this.progress.textContent = `Schritt ${n}: ${sym} ${fmtLen(x, u)} ${UNIT_LABEL[u]} → ${pct(v)} %`;
-    })
+    }, key)
       .then((r) => {
         this.setSearching(false);
         this.progress.textContent = '';
@@ -171,7 +182,9 @@ export class XResults {
         const value = key === 'offset' ? Math.sign(p.offset || 1) * r.value : r.value;
         s.setParams({ [key]: value } as Partial<XParams>);
         const xv = `${sym} = ${fmtLen(r.value, u)} ${UNIT_LABEL[u]}`;
-        if (r.ok) toast(`${xv} → ${METRIC_SHORT[s.ui.metric]} ${pct(r.achieved)} %`);
+        // linked to the stackup: the layer distance is now a local value
+        const local = key === 'hs' && s.link && s.overrides.includes('hs') ? ' · weicht vom Lagenaufbau ab' : '';
+        if (r.ok) toast(`${xv} → ${METRIC_SHORT[s.ui.metric]} ${pct(r.achieved)} %${local}`);
         else toast(`${r.message ?? 'Grenzwert nicht genau erreicht'} – ${xv}${isFinite(r.achieved) ? `, ${pct(r.achieved)} %` : ''}`, 'err');
       })
       .catch((e: Error) => {
@@ -190,12 +203,18 @@ export class XResults {
     this.syncStatus();
     if (document.activeElement !== this.limitInput) this.limitInput.value = fmt(s.ui.limit, 3);
     this.metricSel.value = s.ui.metric;
-    const key = spacingKey(p);
-    this.findLabel.textContent = key === 'gap' ? `kleinster Abstand D` : `kleinster Versatz X`;
+    const key = spacingKey(p, s.ui.spacingBy);
+    this.findLabel.textContent = 'kleinster Abstand D';
+    this.findLabel.classList.toggle('hidden', key !== 'gap');
+    this.spacingSel.classList.toggle('hidden', key === 'gap');
+    this.spacingSel.value = s.ui.spacingBy;
+    if (!this.batch.running) this.setSearching(false);
     this.findBtn.title =
       key === 'gap'
         ? 'Sucht den kleinsten Abstand D, bei dem das Übersprechen den Grenzwert einhält (mehrere Querschnitte parallel)'
-        : 'Sucht den kleinsten seitlichen Versatz X zwischen den Lagen, bei dem das Übersprechen den Grenzwert einhält';
+        : key === 'hs'
+          ? 'Sucht die kleinste Dicke Hₛ des Dielektrikums zwischen den Lagen, bei der das Übersprechen den Grenzwert einhält. Die Abstände zu den Bezugsflächen bleiben.'
+          : 'Sucht den kleinsten seitlichen Versatz X zwischen den Lagen, bei dem das Übersprechen den Grenzwert einhält';
 
     if (this.error) {
       this.nextVal.innerHTML = this.fextVal.innerHTML = '<span class="err">—</span>';

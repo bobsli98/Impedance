@@ -38,6 +38,8 @@ export interface XUI {
   sweepKey: XSweepKey;
   /** waveforms in mV of the set swing instead of percent */
   mv: boolean;
+  /** neighbouring layers: the limit search varies the layer distance Hₛ or the lateral offset X */
+  spacingBy: 'hs' | 'offset';
 }
 
 export const DEFAULT_XUI: XUI = {
@@ -55,6 +57,7 @@ export const DEFAULT_XUI: XUI = {
   bottomTab: 'time',
   sweepKey: 'gap',
   mv: false,
+  spacingBy: 'hs',
 };
 
 export const X_LEVELS: Record<XPrecision, [number, number]> = {
@@ -72,6 +75,7 @@ const UI_ENUMS: Partial<Record<keyof XUI, readonly unknown[]>> = {
   metric: ['next', 'fext', 'max'],
   bottomTab: ['time', 'freq', 'sweep', 'method'],
   sweepKey: ['gap', 'len', 'rise', 'h1', 'w', 'offset', 'hs'],
+  spacingBy: ['hs', 'offset'],
 };
 
 export function sanitizeXUI(raw: Partial<XUI>): XUI {

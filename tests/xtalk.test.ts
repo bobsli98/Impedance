@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { solveX } from '../src/xtalk/solve';
 import { DEFAULT_X, sanitizeX, buildXStructure, layoutOf, geomKey, victimOf } from '../src/xtalk/geometry';
 import { modal, setupLines, simulate, spectrum, figures, coupling, analyse, EDGE_10_90 } from '../src/xtalk/mtl';
-import { findSpacing, metricOf } from '../src/xtalk/search';
+import { findSpacing, metricOf, spacingKey } from '../src/xtalk/search';
 import { compute } from '../src/core/compute';
 import type { XParams } from '../src/xtalk/types';
 import { presetStackup } from '../src/suite/stackup';
@@ -223,6 +223,32 @@ describe('spacing search', () => {
     expect(Math.round(res.value * 1000)).toBeCloseTo(res.value * 1000, 9);
     const r = solveX({ ...strip, gap: res.value }, [3, 4]);
     const v = metricOf(analyse(r.C, r.Cv, r.layout, strip).fig, 'next');
+    expect(v).toBeLessThanOrEqual(limit * 1.003);
+    expect(v).toBeGreaterThan(limit * 0.95);
+  }, 120000);
+});
+
+describe('spacing search between layers', () => {
+  test('the layer distance Hₛ: the planes keep their distance to the traces', async () => {
+    const bs = X({ topology: 'broadside', w: 0.15, h1: 0.15, hs: 0.15, h2: 0.15, offset: 0 });
+    expect(spacingKey(bs)).toBe('offset');
+    expect(spacingKey(bs, 'hs')).toBe('hs');
+    expect(spacingKey(strip, 'hs')).toBe('gap');
+    const solve = async (q: XParams, levels: number[]) => {
+      expect(q.h1).toBe(bs.h1);
+      expect(q.h2).toBe(bs.h2);
+      const r = solveX(q, levels);
+      return { id: 0, ok: true as const, C: r.C, Cv: r.Cv, relErr: r.relErr, layout: r.layout };
+    };
+    const limit = 0.05;
+    const steps: number[] = [];
+    const res = await findSpacing(bs, 'next', limit, solve, { coarse: [2, 3], fine: [3, 4] }, (x) => steps.push(x), 'hs');
+    expect(res.ok).toBe(true);
+    expect(res.value).toBeGreaterThan(bs.hs);
+    // searched on a log scale around the present distance
+    expect(steps.slice(0, 6)).toEqual([0.25, 0.5, 1, 2, 4, 8].map((k) => k * bs.hs));
+    const r = solveX({ ...bs, hs: res.value }, [3, 4]);
+    const v = metricOf(analyse(r.C, r.Cv, r.layout, bs).fig, 'next');
     expect(v).toBeLessThanOrEqual(limit * 1.003);
     expect(v).toBeGreaterThan(limit * 0.95);
   }, 120000);
