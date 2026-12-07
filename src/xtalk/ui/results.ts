@@ -15,7 +15,7 @@ import { el, icon, toast } from '../../ui/dom';
 import type { Stage } from '../../app/solverClient';
 
 const SIMPLE_ITEMS = new Set(['Z Aggressor', 'Z Victim', 'Laufzeit t_d', 'L_sat', 'K_b', 'NEXT', 'FEXT']);
-export const METRIC_LABEL: Record<XMetric, string> = { next: 'NEXT', fext: 'FEXT', max: 'NEXT und FEXT' };
+export const METRIC_LABEL: Record<XMetric, string> = { next: 'NEXT', fext: 'FEXT', max: 'NEXT & FEXT' };
 /** the figure compared with the limit, in running text */
 export const METRIC_SHORT: Record<XMetric, string> = { next: 'NEXT', fext: 'FEXT', max: 'Maximum' };
 const SPACING_SYM: Record<SpacingKey, string> = { gap: 'D', offset: 'X', hs: 'Hₛ' };
@@ -45,7 +45,7 @@ export class XResults {
   private info = el('div', { class: 'solver-info adv' });
   private limitInput: HTMLInputElement;
   private metricSel: HTMLSelectElement;
-  private limitDev = el('div', { class: 'target-dev' });
+  private limitDev = el('div', { class: 'target-dev xt-limit-dev' });
   private findBtn: HTMLButtonElement;
   private progress = el('div', { class: 'target-progress' });
   private findLabel = el('span', { class: 'xt-find-label' });
@@ -71,7 +71,7 @@ export class XResults {
     ]);
     this.limitInput = el('input', { type: 'text', inputmode: 'decimal', class: 'target-input' }) as HTMLInputElement;
     const commit = () => {
-      const v = Number(this.limitInput.value.replace(',', '.').replace('%', ''));
+      const v = Number(this.limitInput.value.replace(/,/g, '.').replace('%', ''));
       if (isFinite(v) && v > 0) store.setUI({ limit: v });
       this.sync();
     };
@@ -264,7 +264,7 @@ export class XResults {
     // limit
     const m = metricOf(f, s.ui.metric);
     const ratio = m / lim;
-    this.limitDev.className = 'target-dev ' + (ratio <= 0.8 ? 'good' : ratio <= 1 ? 'warn' : 'bad');
+    this.limitDev.className = 'target-dev xt-limit-dev ' + (ratio <= 0.8 ? 'good' : ratio <= 1 ? 'warn' : 'bad');
     this.limitDev.innerHTML =
       ratio <= 1
         ? `✓ eingehalten <span>· ${METRIC_SHORT[s.ui.metric]} ${pct(m)} % = ${fmt(ratio * 100, 3)} % des Grenzwerts</span>`

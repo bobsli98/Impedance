@@ -77,6 +77,8 @@ export interface ChannelParams {
   fMax: number;
   /** loss tangent of traces whose dielectrics are not known from the stackup */
   tand: number;
+  /** frequency (GHz) at which εr and tan δ hold (data sheet); the dielectrics follow the causal Djordjevic-Sarkar model around it */
+  fRef: number;
   /** conductor losses of the traces (skin effect, roughness) */
   cond: boolean;
   /** conductivity of the copper (MS/m) */
@@ -94,6 +96,7 @@ export const DEFAULT_CHANNEL: ChannelParams = {
   rate: 10,
   fMax: 20,
   tand: 0.02,
+  fRef: 1,
   cond: true,
   sigma: 58,
   rq: 1,

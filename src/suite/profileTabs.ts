@@ -89,7 +89,13 @@ export class ProfileTabs {
         return tab;
       }),
     );
-    this.strip.querySelector('.ptab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // bring the active tab into view within the strip only: scrollIntoView would also scroll the page
+    const on = this.strip.querySelector<HTMLElement>('.ptab.on');
+    if (on) {
+      const l = on.offsetLeft - this.strip.offsetLeft, r = l + on.offsetWidth;
+      if (l < this.strip.scrollLeft) this.strip.scrollLeft = l;
+      else if (r > this.strip.scrollLeft + this.strip.clientWidth) this.strip.scrollLeft = r - this.strip.clientWidth;
+    }
   }
 
   private showMenu(id: string, anchor: HTMLElement, count: number): void {

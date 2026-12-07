@@ -51,6 +51,7 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
     rate: num(r.rate, 0.1, 224, d.rate),
     fMax: num(r.fMax, 0.1, 200, d.fMax),
     tand: num(r.tand, 0, 0.2, d.tand),
+    fRef: num(r.fRef, 0.01, 100, d.fRef),
     cond: r.cond !== false,
     sigma: num(r.sigma, 1, 100, d.sigma),
     rq: num(r.rq, 0, 10, d.rq),
@@ -252,10 +253,10 @@ export interface ElModels {
 }
 
 /** the segment of an element, or null while its model is missing */
-export function segOf(inp: ElInput, m: ElModels, p: Pick<ChannelParams, 'diff' | 'cond' | 'sigma' | 'rq'>): Seg | null {
+export function segOf(inp: ElInput, m: ElModels, p: Pick<ChannelParams, 'diff' | 'cond' | 'sigma' | 'rq'> & Partial<Pick<ChannelParams, 'fRef'>>): Seg | null {
   const sigma = p.sigma * 1e6;
   if (inp.kind === 'line') {
-    const seg: Seg = { kind: 'line', z: inp.z, eeff: inp.eeff, len: inp.len, tand: inp.tand };
+    const seg: Seg = { kind: 'line', z: inp.z, eeff: inp.eeff, len: inp.len, tand: inp.tand, fRef: p.fRef };
     // the given attenuation at 1 GHz: R = 2·Z·α, as from a surface with ∂L/∂n = R·μ0/Rs (smooth, so ∝ √f)
     if (p.cond && inp.ac > 0) seg.cond = { dLdn: (2 * inp.z * (inp.ac / (20 / Math.LN10)) * MU0) / Math.sqrt((Math.PI * 1e9 * MU0) / sigma), area: 0, sigma, rq: 0 };
     return seg;
@@ -270,7 +271,7 @@ export function segOf(inp: ElInput, m: ElModels, p: Pick<ChannelParams, 'diff' |
   const z = p.diff ? s.zodd : s.z0, eeff = p.diff ? s.eeffOdd : s.eeff;
   if (z === undefined || eeff === undefined) return null;
   // the dielectric loss weights each dielectric's tanδ with its share of the field energy; air has none
-  const seg: Seg = { kind: 'line', z, eeff, len: inp.len, tand: s.diel ? effTand(s.diel, inp.tands) : inp.tand };
+  const seg: Seg = { kind: 'line', z, eeff, len: inp.len, tand: s.diel ? effTand(s.diel, inp.tands) : inp.tand, fRef: p.fRef };
   const dLdn = p.diff ? s.cond?.dLdnOdd : s.cond?.dLdn;
   if (p.cond && s.cond && dLdn !== undefined) seg.cond = { dLdn, area: s.cond.area, sigma, rq: p.rq };
   return seg;

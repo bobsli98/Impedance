@@ -129,7 +129,7 @@ export class NumRow {
     const s = this.spec;
     // leaving an untouched field must not write back its rounded display value
     if (this.input.value === this.shownText) return;
-    const txt = this.input.value.trim().replace(',', '.');
+    const txt = this.input.value.trim().replace(/,/g, '.');
     if (!txt) return this.sync(true);
     let v: number;
     try {

@@ -94,8 +94,10 @@ export interface ViaResult {
   L: number;
   C: number;
   delay: number;
-  /** quarter-wave resonance of the longer stub (GHz), Infinity without stub */
+  /** stub resonance (GHz): the notch of S21, else the quarter-wave estimate of the longer stub; Infinity without stub */
   fStub: number;
+  /** quarter-wave estimate from the stub's own delay (GHz) */
+  fStubQW: number;
   /** stub length of the longer stub (mm) */
   stubLen: number;
   /** relative change between the two mesh levels */

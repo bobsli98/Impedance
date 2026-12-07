@@ -1,6 +1,6 @@
 import type { ViaStore, ViaBottomTab } from '../store';
 import type { ViaResult } from '../types';
-import { sweep, tdr } from '../line';
+import { sweep, tdr, sParams, dB } from '../line';
 import { LineChart, type Series } from '../../ui/chart';
 import { fmt } from '../../app/units';
 import { el, segmented, download, icon } from '../../ui/dom';
@@ -129,8 +129,8 @@ export class ViaBottom {
         marker: p.fEval,
         xName: 'f',
       });
-      const i = sw.s21.indexOf(Math.min(...sw.s21));
-      const notch = r.stubLen > 0.02 && i > 0 && i < sw.f.length - 1 ? ` · Einbruch bei ${fmt(sw.f[i], 3)} GHz (${fmt(sw.s21[i], 3)} dB)` : '';
+      // the notch as in the key figures (found exactly, not on the plot's grid)
+      const notch = r.stubLen > 0.02 && isFinite(r.fStub) && r.fStub < p.fMax ? ` · Einbruch bei ${fmt(r.fStub, 3)} GHz (${fmt(dB(sParams(r.odd, r.fStub, zref).s21), 3)} dB)` : '';
       this.sNote.textContent = `Ports ${fmt(zref, 3)} Ω${r.diff ? ' differenziell' : ''}${notch}`;
     } else if (s.ui.bottomTab === 'tdr') {
       const tEnd = Math.max(60, 2 * (r.delay + Math.max(r.odd.tstubTop, r.odd.tstubBot)) * 1e12 + 5 * p.rise);

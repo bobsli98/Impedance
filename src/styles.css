@@ -1152,6 +1152,7 @@ table.mini th {
 }
 .target-dev {
   margin-left: auto;
+  white-space: nowrap;
   font-family: var(--font-num);
   font-size: 12.5px;
   font-weight: 600;
@@ -1332,10 +1333,15 @@ table.mini th {
   }
   .layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: 'view view' 'left right' 'bottom bottom';
+    grid-template-areas: 'tabs tabs' 'view view' 'left right' 'bottom bottom';
   }
   .center {
     display: contents;
+  }
+  /* the profile tabs stay above the picture */
+  .center > .ptabs {
+    grid-area: tabs;
+    margin: 12px 12px 0;
   }
   .view-card {
     grid-area: view;
@@ -1398,7 +1404,7 @@ table.mini th {
   }
   .layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'view' 'right' 'left' 'bottom';
+    grid-template-areas: 'tabs' 'view' 'right' 'left' 'bottom';
   }
   .view-card {
     height: 56vh;

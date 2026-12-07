@@ -77,7 +77,7 @@ export class ResultsPanel {
     const s = this.store;
     this.targetInput = el('input', { type: 'text', inputmode: 'decimal', class: 'target-input' }) as HTMLInputElement;
     const commit = () => {
-      const v = Number(this.targetInput.value.replace(',', '.'));
+      const v = Number(this.targetInput.value.replace(/,/g, '.'));
       if (isFinite(v) && v > 0) s.setUI(isDiff(s.params) ? { targetDiff: v } : { target: v });
       this.sync();
     };

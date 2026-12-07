@@ -321,7 +321,7 @@ export class XBottom {
     }
     const key = this.sKey.value as XSweepKey;
     const d = SWEEP_KEYS.find((k) => k.key === key)!;
-    const parse = (t: string) => Number(t.replace(',', '.'));
+    const parse = (t: string) => Number(t.replace(/,/g, '.'));
     let a = parse(this.sFrom.value), b = parse(this.sTo.value);
     const n = Math.max(3, Math.min(100, Math.round(Number(this.sN.value) || 15)));
     if (!isFinite(a) || !isFinite(b) || a === b) {

@@ -1,5 +1,5 @@
 // The channel as a cascade of two-ports: traces as lines (with the dielectric
-// loss of their tan δ), vias as their slice model from the via tool, parts as
+// loss of their tan δ, causal after Djordjevic-Sarkar), vias as their slice model from the via tool, parts as
 // a T of series R+L and shunt C. Frequency response from the ABCD chain, time
 // responses (TDR, step at the output) by FFT of a Gaussian edge, the eye from
 // superposed step responses of a PRBS7 pattern.
@@ -24,8 +24,12 @@ export interface Cond {
 export const C0 = 0.299792458;
 
 export type Seg =
-  /** a line: impedance per line (Ω), εeff, length (mm), tan δ, its conductors */
-  | { kind: 'line'; z: number; eeff: number; len: number; tand: number; cond?: Cond }
+  /**
+   * a line: impedance per line (Ω), εeff, length (mm), tan δ, its conductors.
+   * With fRef (GHz) z, εeff and tan δ hold there and the dielectric follows the
+   * causal Djordjevic-Sarkar model; without, εr and tan δ are constant.
+   */
+  | { kind: 'line'; z: number; eeff: number; len: number; tand: number; fRef?: number; cond?: Cond }
   /** a via (its odd/single-ended mode) */
   | { kind: 'via'; line: ModeLine }
   /** series R (Ω) and L (H), shunt C (F) */
@@ -45,10 +49,35 @@ export function segZ(s: Seg): number | null {
   return null;
 }
 
+// ---------------------------------------------------------------- dielectric
+/**
+ * Djordjevic-Sarkar (wideband Debye): ε(ω) = ε∞ + Δε·L(ω) with
+ * L(ω) = log₁₀((ω₂ + jω)/(ω₁ + jω))/(m₂ − m₁), ω₁ = 10⁴, ω₂ = 10¹³ rad/s.
+ * A continuum of Debye poles between ω₁ and ω₂: tan δ is nearly flat in
+ * between, ε′ falls by about 1.47·tan δ per decade, and ε″ and ε′ belong
+ * together (Kramers-Kronig), so the line is causal. Fitted to ε′ and tan δ at
+ * ω_ref: ε(ω)/ε′(ω_ref) = 1 − tan δ·D(ω) with D = (L − Re L_ref)/Im L_ref,
+ * D(ω_ref) = j. Linear in tan δ, so a line with several dielectrics takes its
+ * energy-weighted tan δ.
+ */
+const DS_M1 = 4, DS_M2 = 13;
+function dsL(w: number): Cx {
+  const w1 = 10 ** DS_M1, w2 = 10 ** DS_M2, m = DS_M2 - DS_M1;
+  return [Math.log10((w2 * w2 + w * w) / (w1 * w1 + w * w)) / (2 * m), (Math.atan(w / w2) - Math.atan(w / w1)) / (Math.LN10 * m)];
+}
+
+/** ε(ω)/ε′(ω_ref) of a dielectric with tan δ at fRef (GHz): 1 − j·tanδ at fRef */
+export function dielFactor(tand: number, w: number, fRef?: number): Cx {
+  if (fRef === undefined || !(tand > 0)) return [1, -tand];
+  const [lr, li] = dsL(2 * Math.PI * fRef * 1e9);
+  const [l0, l1] = dsL(w);
+  return [1 - (tand * (l0 - lr)) / li, -(tand * l1) / li];
+}
+
 /** characteristic impedance and γ·ℓ of a line at ω > 0 */
-function lineProp(z: number, eeff: number, lenMm: number, tand: number, w: number, cond?: Cond): { Z: Cx; gl: Cx } {
-  // series Z' = jωL·a with a = 1 + (R + jX)/(jωL), shunt Y' = jωC·(1 − j tanδ)
-  const k: Cx = [1, -tand];
+function lineProp(z: number, eeff: number, lenMm: number, tand: number, w: number, cond?: Cond, fRef?: number): { Z: Cx; gl: Cx } {
+  // series Z' = jωL·a with a = 1 + (R + jX)/(jωL), shunt Y' = jωC·k with k = ε(ω)/ε′(ω_ref)
+  const k = dielFactor(tand, w, fRef);
   let a: Cx = [1, 0];
   if (cond) {
     const [r, x] = condZ(w / (2 * Math.PI), cond.dLdn, cond.area, cond.sigma, cond.rq);
@@ -61,14 +90,14 @@ function lineProp(z: number, eeff: number, lenMm: number, tand: number, w: numbe
   };
 }
 
-function lineABCD(z: number, eeff: number, lenMm: number, tand: number, w: number, cond?: Cond): ABCD {
+function lineABCD(z: number, eeff: number, lenMm: number, tand: number, w: number, cond?: Cond, fRef?: number): ABCD {
   if (!(lenMm > 0)) return I2;
   if (!(w > 0)) {
     // DC: the resistance of the conductors only
     const r = cond ? condZ(0, cond.dLdn, cond.area, cond.sigma, cond.rq)[0] : 0;
     return [[1, 0], [r * lenMm * 1e-3, 0], [0, 0], [1, 0]];
   }
-  const { Z, gl } = lineProp(z, eeff, lenMm, tand, w, cond);
+  const { Z, gl } = lineProp(z, eeff, lenMm, tand, w, cond, fRef);
   const ch = cosh(gl), sh = sinh(gl);
   return [ch, mul(Z, sh), div(sh, Z), ch];
 }
@@ -77,8 +106,8 @@ function lineABCD(z: number, eeff: number, lenMm: number, tand: number, w: numbe
 export function lineLoss(s: Extract<Seg, { kind: 'line' }>, fGHz: number): { total: number; cond: number } {
   const w = 2 * Math.PI * Math.max(fGHz, 1e-3) * 1e9;
   const nep = 20 / Math.LN10;
-  const total = lineProp(s.z, s.eeff, s.len, s.tand, w, s.cond).gl[0] * nep;
-  const diel = s.cond ? lineProp(s.z, s.eeff, s.len, s.tand, w).gl[0] * nep : total;
+  const total = lineProp(s.z, s.eeff, s.len, s.tand, w, s.cond, s.fRef).gl[0] * nep;
+  const diel = s.cond ? lineProp(s.z, s.eeff, s.len, s.tand, w, undefined, s.fRef).gl[0] * nep : total;
   return { total, cond: total - diel };
 }
 
@@ -95,7 +124,7 @@ function partABCD(s: Extract<Seg, { kind: 'part' }>, w: number): ABCD {
 }
 
 export function segABCD(s: Seg, w: number): ABCD {
-  if (s.kind === 'line') return lineABCD(s.z, s.eeff, s.len, s.tand, w, s.cond);
+  if (s.kind === 'line') return lineABCD(s.z, s.eeff, s.len, s.tand, w, s.cond, s.fRef);
   if (s.kind === 'via') return viaABCD(s.line, w);
   return partABCD(s, w);
 }

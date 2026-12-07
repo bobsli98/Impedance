@@ -243,7 +243,9 @@
   text-align: left;
   font-family: var(--font-ui);
   white-space: normal;
-  max-width: 110px;
+  /* takes what the number columns leave, the text is cut */
+  width: 100%;
+  max-width: 0;
   overflow: hidden;
 }
 .ch-table td.name div {

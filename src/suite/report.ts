@@ -218,7 +218,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       return `<tr>
         <td class="num">K${i + 1}</td>
         <td><b>${esc(r.profile.name || channelAutoName(p, r.items))}</b>${warn.map((w) => `<div class="note warn">${esc(w)}</div>`).join('')}</td>
-        <td class="chain">${esc(chainText(r.items, p.diff, (mm) => `${L(mm)} ${U}`))}<div class="note">${p.cond ? `Leiterverluste: σ ${fmt(p.sigma, 3)} MS/m, R<sub>q</sub> ${fmt(p.rq, 2)} µm` : 'ohne Leiterverluste'}</div>${r.items
+        <td class="chain">${esc(chainText(r.items, p.diff, (mm) => `${L(mm)} ${U}`))}<div class="note">${p.cond ? `Leiterverluste: σ ${fmt(p.sigma, 3)} MS/m, R<sub>q</sub> ${fmt(p.rq, 2)} µm` : 'ohne Leiterverluste'} · εr/tan δ bei ${fmt(p.fRef, 3)} GHz (kausal)</div>${r.items
           .map((it, k) => (it.el.kind === 'trace' && it.el.xt && it.xt && it.input?.kind === 'trace' && it.input.xt ? `<div class="note">Aggressor an ${k + 1}: ${esc(it.xt.label)}, ${L(it.input.xt.len)} ${U}, ${it.el.xt.dir === 'fext' ? 'gleiche Richtung' : 'Gegenrichtung'}</div>` : ''))
           .join('')}</td>
         <td class="num">${fmt(zref, 4)} Ω<div class="note">${p.diff ? 'differenziell' : 'single-ended'}</div></td>

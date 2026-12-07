@@ -21,7 +21,11 @@ const METHOD_HTML = `
       jedes Dielektrikum (H₁, H₂, Hₛ, Lötstopplack) gewichtet mit seinem Anteil an der
       elektrischen Feldenergie aus dem Feldlöser. Luft ist verlustfrei – eine Microstrip hat
       deshalb weniger dielektrische Verluste als tan δ ihres Substrats. Der Lötstopplack
-      bekommt tan δ des Substrats. Die Leiterverluste kommen aus dem Feld (siehe rechts).</li>
+      bekommt tan δ des Substrats. εr und tan δ gelten bei der Bezugsfrequenz (Experte, Standard
+      1 GHz); um sie herum folgt das Dielektrikum dem kausalen <b>Djordjevic-Sarkar-Modell</b>
+      (Breitband-Debye, Pole von 10⁴ bis 10¹³ rad/s): tan δ bleibt fast gleich, εr sinkt um
+      ≈ 1,47·tan δ je Dekade. Mit konstantem εr und tan δ käme am Ende einer langen Leitung
+      schon vor der Laufzeit Signal an. Die Leiterverluste kommen aus dem Feld (siehe rechts).</li>
       <li><b>Via:</b> das Scheibenmodell des Via-Tools (axialsymmetrisch bzw. 3D-Feld) mit Pads,
       Antipads und Stubs, also auch die Resonanz eines Stubs.</li>
       <li><b>Leitung:</b> eine Leitung mit eigenen Werten, z. B. Kabel oder Steckverbinder;
@@ -69,7 +73,8 @@ const METHOD_HTML = `
     Aggressoren addieren sich. Aggressoren haben Datenrate, Anstiegszeit und Hub des Kanals;
     ihr Rauschen erreicht Port 2 ungedämpft (sicher abgeschätzt).</p>
     <h4>Grenzen</h4>
-    <p>tan δ ist frequenzunabhängig. Die Rauheit wirkt auf alle Oberflächen gleich; die
+    <p>εr und tan δ folgen einem Modell, nicht einer Messung über die Frequenz; Glasgewebe-Effekte
+    (Skew) sind nicht enthalten. Die Rauheit wirkt auf alle Oberflächen gleich; die
     Ebenen bekommen den Gleichstromanteil nicht. Kopplung zwischen den Elementen selbst ist
     nicht enthalten; Übersprechen nur von Aggressoren an Leiterbahnen.</p>
   </div>

@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { solveRZ } from '../src/via/rz';
 import { solveBem, type Body } from '../src/via/bem';
-import { sParams, sweep, tdr, dB } from '../src/via/line';
+import { sParams, sweep, tdr, dB, abs } from '../src/via/line';
 import { computeVia } from '../src/via/compute';
 import { buildViaGeom, GeometryError, type ViaGeom } from '../src/via/geometry';
 import { solveViaTarget } from '../src/via/batch';
@@ -124,11 +124,14 @@ describe('via results', () => {
     expect(r.delay).toBeGreaterThan(0.6 * Math.sqrt(r.L * r.C));
   });
 
-  test('the stub resonance estimate matches the S21 notch', () => {
+  test('the stub resonance is the S21 notch, a bit below the quarter-wave estimate', () => {
     const sw = sweep(r.odd, 50, 50, 501);
     const i = sw.s21.indexOf(Math.min(...sw.s21));
     expect(sw.s21[i]).toBeLessThan(-15);
-    expect(rel(sw.f[i], r.fStub)).toBeLessThan(0.15);
+    expect(Math.abs(sw.f[i] - r.fStub)).toBeLessThan(0.1); // the grid step
+    for (const df of [-0.02, 0.02]) expect(abs(sParams(r.odd, r.fStub + df, 50).s21)).toBeGreaterThan(abs(sParams(r.odd, r.fStub, 50).s21));
+    expect(r.fStub).toBeLessThan(r.fStubQW);
+    expect(r.fStub).toBeGreaterThan(0.6 * r.fStubQW);
   });
 
   test('back-drilling shortens the stub and raises its resonance', () => {

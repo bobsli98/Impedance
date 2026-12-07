@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { chainS, chainSweep, chainTime, segDelay, segWindows, zOfRho, eyeOf, prbs7, dB, C0, lineLoss, withoutCond, type Seg } from '../src/channel/model';
+import { chainS, chainSweep, chainTime, segDelay, segWindows, zOfRho, eyeOf, prbs7, dB, C0, lineLoss, withoutCond, dielFactor, type Seg } from '../src/channel/model';
 import { condModel, condZ, roughness, skinDepth, MU0, SIGMA_CU } from '../src/channel/loss';
 import { sParams } from '../src/via/line';
 import { computeVia } from '../src/via/compute';
@@ -65,6 +65,36 @@ describe('channel model', () => {
     const alpha = (Math.PI * f * 1e9 * Math.sqrt(eeff) * tand) / 299792458; // Np/m
     const expected = -8.686 * alpha * len * 1e-3;
     expect(dB(s.s21)).toBeCloseTo(expected, 1);
+  });
+
+  test('causal dielectric (Djordjevic-Sarkar): data-sheet values at f_ref, εr falling with frequency', () => {
+    const tand = 0.02, w = (f: number) => 2 * Math.PI * f * 1e9;
+    for (const fRef of [1, 10]) {
+      const k = dielFactor(tand, w(fRef), fRef);
+      expect(k[0]).toBeCloseTo(1, 12);
+      expect(k[1]).toBeCloseTo(-tand, 12);
+    }
+    // within the band: tan δ nearly flat, ε′ down by ln10/(π/2)·tan δ ≈ 1.47·tan δ per decade
+    for (const f of [0.1, 1, 10, 50]) {
+      const a = dielFactor(tand, w(f), 1), b = dielFactor(tand, w(10 * f), 1);
+      expect(Math.abs(-a[1] / a[0] / tand - 1)).toBeLessThan(0.06);
+      expect(Math.abs((1 - b[0] / a[0]) / ((Math.LN10 / (Math.PI / 2)) * tand) - 1)).toBeLessThan(0.08);
+    }
+    // the same loss at f_ref as with a constant tan δ
+    const c = line(50, 100, 3.8, tand), d: Seg = { ...c, fRef: 5 } as Seg;
+    expect(lineLoss(d as Extract<Seg, { kind: 'line' }>, 5).total).toBeCloseTo(lineLoss(c as Extract<Seg, { kind: 'line' }>, 5).total, 6);
+  });
+
+  test('causal: nothing arrives before the fastest wave, a constant tan δ is not', () => {
+    // 500 mm of FR-4: the output must stay at zero until the front at the high-frequency limit of εr
+    const seg = (fRef?: number): Seg => ({ kind: 'line', z: 50, eeff: 4, len: 500, tand: 0.02, fRef });
+    const tauInf = segDelay(seg()) * Math.sqrt(dielFactor(0.02, 1e17, 1)[0]);
+    const early = (s: Seg) => {
+      const t = chainTime([s], 50, 20);
+      return Math.max(...t.v2.filter((_, i) => t.t[i] < tauInf - 60).map(Math.abs));
+    };
+    expect(early(seg(1))).toBeLessThan(2e-3);
+    expect(early(seg())).toBeGreaterThan(0.03);
   });
 
   test('a via in the chain is the via tool’s two-port', () => {

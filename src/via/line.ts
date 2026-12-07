@@ -79,6 +79,50 @@ export function sParams(line: ModeLine, fGHz: number, z0: number): SParams {
 
 export const dB = (c: Cx) => 20 * Math.log10(Math.max(abs(c), 1e-12));
 
+/**
+ * Frequency (GHz) of the first transmission notch of a stub, searched around
+ * its quarter-wave estimate `fQW`: the pads and the barrel's capacitance load
+ * the stub, so the notch lies somewhat lower. The notch is where the stub's
+ * input impedance vanishes, independent of the port impedance. null when
+ * there is no clear notch in the range.
+ */
+export function stubNotch(line: ModeLine, fQW: number, z0 = 50): number | null {
+  if (!(fQW > 0) || !isFinite(fQW)) return null;
+  const mag = (f: number) => abs(sParams(line, f, z0).s21);
+  const lo = 0.25 * fQW, hi = 1.3 * fQW, n = 240;
+  let best = -1, bm = Infinity;
+  const fs: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const f = lo + ((hi - lo) * i) / n;
+    fs.push(f);
+    const m = mag(f);
+    if (m < bm) [bm, best] = [m, i];
+  }
+  if (best <= 0 || best >= n) return null;
+  // golden section between the neighbours of the coarse minimum
+  let a = fs[best - 1], b = fs[best + 1];
+  const g = (Math.sqrt(5) - 1) / 2;
+  let c = b - g * (b - a), d = a + g * (b - a);
+  let mc = mag(c), md = mag(d);
+  for (let k = 0; k < 60 && b - a > 1e-9 * fQW; k++) {
+    if (mc < md) {
+      b = d;
+      d = c;
+      md = mc;
+      c = b - g * (b - a);
+      mc = mag(c);
+    } else {
+      a = c;
+      c = d;
+      mc = md;
+      d = a + g * (b - a);
+      md = mag(d);
+    }
+  }
+  const f = (a + b) / 2;
+  return mag(f) < 0.5 ? f : null; // at least 6 dB down
+}
+
 export interface Sweep {
   f: number[];
   s11: number[];

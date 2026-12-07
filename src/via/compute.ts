@@ -6,6 +6,7 @@ import { buildViaGeom, holeRadius, padAt, type ViaGeom, type Band } from './geom
 import { solveRZ, type ModeRadii, type RZSolution } from './rz';
 import { equivalentRadii, checkLayout } from './slices';
 import type { ViaParams, ViaResult, ModeLine, Slice } from './types';
+import { stubNotch } from './line';
 
 const MU0 = 4e-7 * Math.PI;
 
@@ -126,6 +127,7 @@ export function computeVia(stack: Stackup, p: ViaParams, levels: number[]): ViaR
   const zvia = diff ? 2 * odd.zpath : odd.zpath;
   const tStub = Math.max(odd.tstubTop, odd.tstubBot);
   const stubLen = Math.max(g.stubTop, g.stubBot);
+  const fQW = tStub > 0 ? 1 / (4 * tStub) / 1e9 : Infinity;
   let relErr = NaN;
   if (zCoarseFine.length) {
     const zf = zCoarseFine[0][1];
@@ -140,7 +142,8 @@ export function computeVia(stack: Stackup, p: ViaParams, levels: number[]): ViaR
     L: diff ? 2 * odd.Lpath : odd.Lpath,
     C: diff ? odd.Cpath / 2 : odd.Cpath,
     delay: odd.tpath,
-    fStub: tStub > 0 ? 1 / (4 * tStub) / 1e9 : Infinity,
+    fStub: fQW < Infinity && stubLen > 0.02 ? stubNotch(odd, fQW) ?? fQW : fQW,
+    fStubQW: fQW,
     stubLen,
     relErr,
     levels,

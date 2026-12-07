@@ -158,7 +158,7 @@ export class ChResults {
       const state = it.error ? 'err' : it.warn ? 'warn' : it.pending ? 'busy' : '';
       const g = it.gamma;
       const gCls = g === null ? '' : Math.abs(g) >= 0.1 ? 'bad' : Math.abs(g) >= 0.05 ? 'warn' : '';
-      const name = el('td', { class: 'name' }, [el('div', {}, [it.label]), el('div', { class: 'sub' }, [[it.kindLabel, it.layerText, it.xtUsed ? 'XT' : ''].filter(Boolean).join(' · ')])]);
+      const name = el('td', { class: 'name', title: it.label }, [el('div', {}, [it.label]), el('div', { class: 'sub' }, [[it.kindLabel, it.layerText, it.xtUsed ? 'XT' : ''].filter(Boolean).join(' · ')])]);
       return el('tr', { 'data-id': it.el.id, class: [state, it.el.id === this.hi ? 'hi' : '', it.el.id === this.sel ? 'sel' : ''].join(' '), title: it.error ?? it.warn ?? '' }, [
         el('td', { class: 'idx' }, [String(i + 1)]),
         name,

@@ -35,7 +35,7 @@ export class ViaResults {
     this.hero = el('section', { class: 'card hero' }, [el('div', { class: 'hero-top' }, [this.heroLabel, this.status]), this.heroValue, this.heroSub]);
     this.targetInput = el('input', { type: 'text', inputmode: 'decimal', class: 'target-input' }) as HTMLInputElement;
     const commit = () => {
-      const v = Number(this.targetInput.value.replace(',', '.'));
+      const v = Number(this.targetInput.value.replace(/,/g, '.'));
       if (isFinite(v) && v > 0) store.setUI(store.params.diff ? { targetDiff: v } : { target: v });
       this.sync();
     };
@@ -184,7 +184,12 @@ export class ViaResults {
     items.push([pre + '21', `${fmt(dB(sp.s21), 3, true)} dB`, `Transmission bei ${fmt(p.fEval, 3)} GHz (Ports ${fmt(zref, 3)} Ω${r.diff ? ' differenziell' : ''})`]);
     items.push([pre + '11', `${fmt(dB(sp.s11), 3, true)} dB`, `Reflexion bei ${fmt(p.fEval, 3)} GHz (Ports ${fmt(zref, 3)} Ω${r.diff ? ' differenziell' : ''})`]);
     if (r.stubLen > 0.02) {
-      items.push(['Stub-Resonanz', isFinite(r.fStub) ? `${fmt(r.fStub, 3, true)} GHz` : '–', `λ/4-Resonanz des längeren Stubs (${fmtLen(r.stubLen, u, 3)} ${UNIT_LABEL[u]}); dort bricht die Transmission ein`]);
+      items.push([
+        'Stub-Resonanz',
+        isFinite(r.fStub) ? `${fmt(r.fStub, 3, true)} GHz` : '–',
+        `Einbruch der Transmission durch den längeren Stub (${fmtLen(r.stubLen, u, 3)} ${UNIT_LABEL[u]}), aus dem Leitungsmodell des Vias. ` +
+          `Pads und Antipads belasten den Stub, deshalb liegt er unter der reinen λ/4-Abschätzung${isFinite(r.fStubQW) ? ` (${fmt(r.fStubQW, 3, true)} GHz)` : ''}.`,
+      ]);
       items.push(['C Stub', `${fmt(r.odd.Cstub * 1e15 * (r.diff ? 0.5 : 1), 4, true)} fF`, 'Kapazität des ungenutzten Via-Teils']);
     }
     if (r.diff) items.push(['Z_odd', `${fmt(r.zvia / 2, 4, true)} Ω`, 'Gegentaktimpedanz je Via (= Z_diff/2)']);

@@ -503,6 +503,16 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   Luft ist verlustfrei: eine 50-Ω-Microstrip auf FR-4 hat etwa 13 % ihrer
   Feldenergie in der Luft und entsprechend weniger dielektrische Dämpfung als
   tan δ des Substrats. Die Karte der Leiterbahn zeigt dann „tan δ … → wirksam …“.
+- **Kausales Dielektrikum:** εr und tan δ gelten bei der Bezugsfrequenz
+  (Experte, Standard 1 GHz, wie in den meisten Datenblättern). Um sie herum folgt
+  das Dielektrikum dem Djordjevic-Sarkar-Modell (Breitband-Debye),
+  ε(ω) = ε∞ + Δε·log₁₀((ω₂ + jω)/(ω₁ + jω))/(m₂ − m₁) mit ω₁ = 10⁴ und
+  ω₂ = 10¹³ rad/s, an ε′ und tan δ bei der Bezugsfrequenz angepasst. tan δ bleibt
+  im Band fast konstant, ε′ sinkt um ≈ 1,47·tan δ je Dekade, Real- und
+  Imaginärteil gehören nach Kramers-Kronig zusammen. Das Modell ist linear in
+  tan δ, daher nimmt eine Leitung ihr energiegewichtetes tan δ. Mit konstantem εr
+  und tan δ (wie vorher) kämen am Ende von 500 mm FR-4 schon 150 ps vor der
+  Laufzeit 7 % des Sprungs an; kausal ist dort nichts (Test).
 - **Paare:** im Gegentakt gerechnet: jedes Element mit Zdiff/2 und der
   Odd-Mode-Laufzeit, die Ports mit Zdiff/2. Für symmetrische Paare ist das
   Sdd21 bzw. Sdd11.
@@ -551,7 +561,8 @@ Peak-Distortion-Summe gegen eine Brute-Force-Suche über alle Bitfolgen, ein
 Aggressor im Kanal gibt das Rauschen des Crosstalk-Tools, FEXT wächst mit der
 gekoppelten Länge.
 
-**Grenzen:** tan δ frequenzunabhängig; die Rauheit gleich auf allen
+**Grenzen:** εr und tan δ aus dem Djordjevic-Sarkar-Modell, nicht aus
+Messdaten über die Frequenz, ohne Glasgewebe-Effekte; die Rauheit gleich auf allen
 Oberflächen, der Gleichstromanteil nur aus der Leiterbahn (nicht den Ebenen);
 Übersprechen nur von Aggressoren an Leiterbahnen und ohne Dämpfung bis Port 2;
 keine Kopplung zwischen den Elementen selbst; Paare ohne Modenkonversion; das

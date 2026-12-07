@@ -538,7 +538,7 @@ export class ControlsPanel {
   private commitInput(row: Row): void {
     // leaving an untouched field must not write back its rounded display value
     if (row.input.value === row.shown) return;
-    const txt = row.input.value.trim().replace(',', '.');
+    const txt = row.input.value.trim().replace(/,/g, '.');
     if (!txt) return this.syncRow(row, true);
     let v: number;
     try {

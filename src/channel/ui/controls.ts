@@ -156,9 +156,16 @@ export class ChControls {
           get: () => s.params.sigma, set: (v) => s.setParams({ sigma: Math.round(v * 10) / 10 }),
         }),
         this.row({
-          sym: 'tan δ', label: 'Verlustfaktor ohne Lagenaufbau', kind: 'num', min: 0, max: 0.03, hardMin: 0, hardMax: 0.2, advanced: true,
+          sym: 'tan δ', label: 'ohne Lagenaufbau', kind: 'num', min: 0, max: 0.03, hardMin: 0, hardMax: 0.2, advanced: true,
           title: 'Für Leiterbahnen, deren Profil nicht mit dem Lagenaufbau verknüpft ist; verknüpfte nehmen tan δ der Lagen zwischen ihren Bezugsebenen',
           get: () => s.params.tand, set: (v) => s.setParams({ tand: Math.round(v * 10000) / 10000 }),
+        }),
+        this.row({
+          sym: 'f_ref', label: 'Bezugsfrequenz', kind: 'freq', min: 0.1, max: 20, log: true, hardMin: 0.01, hardMax: 100, advanced: true,
+          title:
+            'Frequenz, für die εr und tan δ der Lagen gelten (Datenblatt, meist 1 oder 10 GHz). Das Dielektrikum folgt dem kausalen ' +
+            'Djordjevic-Sarkar-Modell: darüber sinkt εr um etwa 1,5·tan δ je Dekade, darunter steigt es; tan δ bleibt fast gleich.',
+          get: () => s.params.fRef, set: (v) => s.setParams({ fRef: Math.round(v * 1000) / 1000 }),
         }),
       ]),
     ]);

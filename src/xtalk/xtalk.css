@@ -207,3 +207,7 @@
   top: 46px;
   bottom: auto;
 }
+/* the limit check is a sentence: it wraps */
+.target-dev.xt-limit-dev {
+  white-space: normal;
+}
