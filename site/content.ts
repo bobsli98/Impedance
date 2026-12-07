@@ -169,6 +169,7 @@ const operatorBlock = (l: Lang) => {
   }: ${o.email.trim() ? `<a href="mailto:${esc(o.email.trim())}">${esc(o.email.trim())}</a>` : `<span class="ph">[${l === 'en' ? 'e-mail address' : 'E-Mail-Adresse'}]</span>`}</p>`;
 };
 
+/** the imprint needs name, address and e-mail */
 const unfilled = (l: Lang) =>
   !SITE.operator.name.trim() || !SITE.operator.address.trim() || !SITE.operator.email.trim()
     ? `<div class="todo">${
@@ -177,6 +178,29 @@ const unfilled = (l: Lang) =>
           : 'Vorlage: vor der Veröffentlichung <code>operator</code> in <code>src/site.config.ts</code> ausfüllen. Welche Angaben nötig sind, hängt vom Land und davon ab, ob die Seite geschäftlich betrieben wird (z. B. § 5 DDG in Deutschland, Art. 3 UWG in der Schweiz, § 5 ECG in Österreich). Dieser Text ist keine Rechtsberatung.'
       }</div>`
     : '';
+
+/** the privacy page needs the hosting provider */
+const unfilledHost = (l: Lang) =>
+  !SITE.hosting.trim()
+    ? `<div class="todo">${
+        l === 'en'
+          ? 'Template: fill in <code>hosting</code> in <code>src/site.config.ts</code> before publishing.'
+          : 'Vorlage: vor der Veröffentlichung <code>hosting</code> in <code>src/site.config.ts</code> eintragen.'
+      }</div>`
+    : '';
+
+/** who runs the site, as far as given: a private operator may leave out name and address */
+const responsible = (l: Lang) => {
+  const o = SITE.operator;
+  const name = o.name.trim(), addr = o.address.trim(), mail = o.email.trim();
+  const who = name
+    ? `${esc(name)}${addr ? '<br>' + esc(addr).replace(/\n/g, '<br>') : ''}`
+    : l === 'en'
+      ? 'This website is run by a private person, free of charge and without commercial purpose.'
+      : 'Diese Website wird von einer Privatperson betrieben, kostenlos und ohne kommerzielle Absicht.';
+  const contact = mail ? `<br>${l === 'en' ? 'Contact' : 'Kontakt'}: <a href="mailto:${esc(mail)}">${esc(mail)}</a>` : '';
+  return `<p>${who}${contact}</p>`;
+};
 
 const VALIDATION: Record<Lang, string> = {
   en: `<table>
@@ -218,7 +242,7 @@ export interface InfoPage {
   body: (l: Lang, disclaimer: string) => string;
 }
 
-export const INFO_PAGES: InfoPage[] = [
+const ALL_INFO_PAGES: InfoPage[] = [
   {
     name: 'method',
     title: { en: 'Method & validation', de: 'Methode & Validierung' },
@@ -324,7 +348,7 @@ ${REFERENCES}
       const a = SITE.analytics;
       const host = SITE.hosting.trim();
       return l === 'en'
-        ? `${unfilled(l)}<h2>Who is responsible</h2>${operatorBlock(l)}
+        ? `${unfilledHost(l)}<h2>Who is responsible</h2>${responsible(l)}
 <h2>In your browser</h2>
 <p>All calculations run on your device. Inputs, profiles, projects and settings are stored in your browser's local storage (<code>localStorage</code>) so that they are there on your next visit; they are not sent to us or to anyone else. This includes your language choice and whether you have acknowledged the notice on the first visit. You can delete these data at any time through your browser's settings for this site. Project files and exports are created on your device and saved only where you save them.</p>
 <p>Shared links carry the parameters after the <code>#</code> of the address. Browsers do not send this part to the server.</p>
@@ -333,14 +357,20 @@ ${REFERENCES}
 <p>This website sets no cookies${a ? '' : ' and uses no analytics or tracking services'}. No fonts, scripts or other resources are loaded from third parties${a ? ' except the page-view counter below' : ''}.</p>
 ${
   a
-    ? `<h2>Page-view statistics</h2><p>We count page views with ${val(a.name, 'name and address of the service')}. The service sets no cookies, stores no IP addresses and builds no user profiles; it records the page visited, the referring site, browser type, operating system and country, aggregated. The legal basis is our legitimate interest in knowing how the site is used (Art. 6(1)(f) GDPR).</p>`
+    ? `<h2>Page-view statistics</h2><p>We count page views with ${val(a.name, 'name and address of the service')}. The service sets no cookies, stores no IP addresses and builds no user profiles; it records the page visited, the referring site, browser type, operating system and country, aggregated. The basis is our legitimate interest in knowing how the site is used (Art. 31 Swiss FADP; where the GDPR applies, Art. 6(1)(f) GDPR).</p>`
     : ''
 }
 <h2>Hosting and server logs</h2>
-<p>The website is hosted by ${val(host, 'name and address of the hosting provider')}. When you open a page, the server processes the data your browser sends with every request – IP address, date and time, the page requested, the referring page and the browser identification – in order to deliver the page and to keep the service secure. These logs are deleted after ${val(SITE.logDays, 'number')} days at the latest. The legal basis is our legitimate interest in a secure and working website (Art. 6(1)(f) GDPR).</p>
+<p>The website is hosted by ${val(host, 'name and address of the hosting provider')}. When you open a page, the server processes the data your browser sends with every request – IP address, date and time, the page requested, the referring page and the browser identification – in order to deliver the page and to keep the service secure. ${
+            SITE.logDays.trim()
+              ? `These logs are deleted after ${esc(SITE.logDays.trim())} days at the latest.`
+              : 'How long the hosting provider keeps them is set out in its own privacy policy.'
+          } We do not see these logs ourselves and do not combine them with other data. The basis is our legitimate interest in a secure and working website (Art. 31 Swiss FADP; where the GDPR applies, Art. 6(1)(f) GDPR).</p>
 <h2>Your rights</h2>
-<p>You have the right to information about the personal data we process about you, to rectification, erasure and restriction of processing, to object to processing and to data portability, and the right to lodge a complaint with a data-protection supervisory authority. Contact us at the address above.</p>`
-        : `${unfilled(l)}<h2>Verantwortlich</h2>${operatorBlock(l)}
+<p>You have the right to information about the personal data processed about you, to rectification and erasure, to object to processing and to receive your data, and the right to lodge a complaint with the supervisory authority (in Switzerland the Federal Data Protection and Information Commissioner, FDPIC). ${
+            SITE.operator.email.trim() ? 'Contact us at the address above.' : 'We store no data about you ourselves; for the server logs, contact the hosting provider.'
+          }</p>`
+        : `${unfilledHost(l)}<h2>Verantwortlich</h2>${responsible(l)}
 <h2>In deinem Browser</h2>
 <p>Alle Rechnungen laufen auf deinem Gerät. Eingaben, Profile, Projekte und Einstellungen werden im lokalen Speicher deines Browsers (<code>localStorage</code>) abgelegt, damit sie beim nächsten Besuch wieder da sind; sie werden weder an uns noch an Dritte übertragen. Dazu gehören auch die gewählte Sprache und ob du den Hinweis beim ersten Besuch bestätigt hast. Du kannst diese Daten jederzeit über die Website-Einstellungen deines Browsers löschen. Projektdateien und Exporte entstehen auf deinem Gerät und werden nur dort gespeichert, wo du sie speicherst.</p>
 <p>Geteilte Links tragen die Parameter hinter dem <code>#</code> der Adresse. Diesen Teil senden Browser nicht an den Server.</p>
@@ -349,13 +379,22 @@ ${
 <p>Diese Website setzt keine Cookies${a ? '' : ' und nutzt keine Analyse- oder Tracking-Dienste'}. Schriften, Skripte und andere Ressourcen werden nicht von Dritten geladen${a ? ', abgesehen vom unten genannten Seitenzähler' : ''}.</p>
 ${
   a
-    ? `<h2>Seitenaufrufstatistik</h2><p>Wir zählen Seitenaufrufe mit ${val(a.name, 'Name und Anschrift des Dienstes')}. Der Dienst setzt keine Cookies, speichert keine IP-Adressen und bildet keine Nutzerprofile; erfasst werden zusammengefasst die aufgerufene Seite, die verweisende Seite, Browsertyp, Betriebssystem und Land. Rechtsgrundlage ist unser berechtigtes Interesse zu wissen, wie die Seite genutzt wird (Art. 6 Abs. 1 lit. f DSGVO).</p>`
+    ? `<h2>Seitenaufrufstatistik</h2><p>Wir zählen Seitenaufrufe mit ${val(a.name, 'Name und Anschrift des Dienstes')}. Der Dienst setzt keine Cookies, speichert keine IP-Adressen und bildet keine Nutzerprofile; erfasst werden zusammengefasst die aufgerufene Seite, die verweisende Seite, Browsertyp, Betriebssystem und Land. Grundlage ist unser berechtigtes Interesse zu wissen, wie die Seite genutzt wird (Art. 31 DSG; soweit die DSGVO anwendbar ist, Art. 6 Abs. 1 lit. f DSGVO).</p>`
     : ''
 }
 <h2>Hosting und Server-Logs</h2>
-<p>Die Website wird bei ${val(host, 'Name und Anschrift des Hosters')} betrieben. Beim Aufruf einer Seite verarbeitet der Server die Daten, die dein Browser mit jeder Anfrage sendet – IP-Adresse, Datum und Uhrzeit, die aufgerufene Seite, die verweisende Seite und die Browserkennung –, um die Seite auszuliefern und den Dienst sicher zu betreiben. Diese Logs werden spätestens nach ${val(SITE.logDays, 'Anzahl')} Tagen gelöscht. Rechtsgrundlage ist unser berechtigtes Interesse an einer sicheren und funktionierenden Website (Art. 6 Abs. 1 lit. f DSGVO).</p>
+<p>Die Website wird bei ${val(host, 'Name und Anschrift des Hosters')} betrieben. Beim Aufruf einer Seite verarbeitet der Server die Daten, die dein Browser mit jeder Anfrage sendet – IP-Adresse, Datum und Uhrzeit, die aufgerufene Seite, die verweisende Seite und die Browserkennung –, um die Seite auszuliefern und den Dienst sicher zu betreiben. ${
+            SITE.logDays.trim()
+              ? `Diese Logs werden spätestens nach ${esc(SITE.logDays.trim())} Tagen gelöscht.`
+              : 'Wie lange der Hoster sie aufbewahrt, regelt seine eigene Datenschutzerklärung.'
+          } Wir sehen diese Logs selbst nicht ein und führen sie nicht mit anderen Daten zusammen. Grundlage ist unser berechtigtes Interesse an einer sicheren und funktionierenden Website (Art. 31 DSG; soweit die DSGVO anwendbar ist, Art. 6 Abs. 1 lit. f DSGVO).</p>
 <h2>Deine Rechte</h2>
-<p>Du hast das Recht auf Auskunft über die zu dir verarbeiteten personenbezogenen Daten, auf Berichtigung, Löschung und Einschränkung der Verarbeitung, auf Widerspruch gegen die Verarbeitung und auf Datenübertragbarkeit sowie das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren. Kontakt über die oben genannte Adresse.</p>`;
+<p>Du hast das Recht auf Auskunft über die zu dir bearbeiteten Personendaten, auf Berichtigung und Löschung, auf Widerspruch gegen die Bearbeitung und auf Herausgabe deiner Daten sowie das Recht, dich bei der Aufsichtsbehörde zu beschweren (in der Schweiz beim Eidgenössischen Datenschutz- und Öffentlichkeitsbeauftragten, EDÖB). ${
+            SITE.operator.email.trim() ? 'Kontakt über die oben genannte Adresse.' : 'Wir selbst speichern keine Daten über dich; für die Server-Logs wende dich an den Hoster.'
+          }</p>`;
     },
   },
 ];
+
+/** the info pages published: the imprint only when switched on */
+export const INFO_PAGES: InfoPage[] = ALL_INFO_PAGES.filter((p) => p.name !== 'imprint' || SITE.imprint);

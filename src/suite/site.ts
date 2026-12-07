@@ -48,7 +48,12 @@ function langSwitch(): HTMLElement {
 
 function footer(): HTMLElement {
   const link = (name: Parameters<typeof infoHref>[0], label: string) => el('a', { href: infoHref(name) }, [label]);
-  const links: (HTMLElement | string)[] = [link('method', tl('Methode & Validierung')), link('legal', tl('Haftungsausschluss')), link('imprint', tl('Impressum')), link('privacy', tl('Datenschutz'))];
+  const links: (HTMLElement | string)[] = [
+    link('method', tl('Methode & Validierung')),
+    link('legal', tl('Haftungsausschluss')),
+    ...(SITE.imprint ? [link('imprint', tl('Impressum'))] : []),
+    link('privacy', tl('Datenschutz')),
+  ];
   if (SITE.feedbackUrl) links.push(el('a', { href: SITE.feedbackUrl, target: '_blank', rel: 'noopener' }, [tl('Feedback')]));
   return el('footer', { class: 'site-foot' }, [
     el('span', { class: 'sf-warn', title: DISCLAIMER() }, ['⚠ ', DISCLAIMER_SHORT()]),

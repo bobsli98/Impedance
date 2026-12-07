@@ -6,7 +6,18 @@ export const SITE = {
    * Needed for canonical links, hreflang alternates and sitemap.xml; left empty, they are omitted.
    */
   url: '',
-  /** who runs the site: shown on the imprint and privacy pages (placeholders while empty) */
+  /**
+   * Publish an imprint page. Switzerland: a free, non-commercial site of a private
+   * person (no shop, no ads, no paid services) generally needs none; Art. 3 para. 1
+   * lit. s UWG is aimed at electronic commerce. Germany and Austria require one for
+   * almost every public site. Not legal advice.
+   */
+  imprint: false,
+  /**
+   * Who runs the site. With the imprint switched off every field is optional: the
+   * privacy page then says the site is run privately and shows only what is filled
+   * in (e.g. just a contact e-mail; an alias that forwards to you is enough).
+   */
   operator: {
     name: '',
     /** street, postcode, city, country; line breaks are kept */
@@ -15,9 +26,12 @@ export const SITE = {
     /** further lines for the imprint, e.g. a VAT number or a phone number */
     extra: '',
   },
-  /** name and address of the hosting provider, for the privacy page */
+  /**
+   * Name and address of the hosting provider, for the privacy page, e.g. for
+   * Cloudflare Pages 'Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA'.
+   */
   hosting: '',
-  /** after how many days the hosting provider deletes its server logs, for the privacy page */
+  /** after how many days the hosting provider deletes its server logs (left empty: its own privacy policy is referred to) */
   logDays: '',
   /** where users report problems or send measurements to compare with (a URL or mailto:) */
   feedbackUrl: '',

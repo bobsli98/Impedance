@@ -687,11 +687,17 @@ Build:
   `stripline.html` und `differential-pair.html`, die beim ersten Besuch in der
   passenden Leitungsart starten; mit Site-Adresse zusätzlich canonical- und
   hreflang-Links und `sitemap.xml`. Texte in `site/content.ts`.
-- **Info-Seiten:** Methode & Validierung, Haftungsausschluss, Impressum und
-  Datenschutz (`method`, `legal`, `imprint`, `privacy`, je Sprache). Impressum
-  und Datenschutz sind Vorlagen: Platzhalter erscheinen rot, bis `operator`,
-  `hosting` und `logDays` in `src/site.config.ts` ausgefüllt sind. Die Texte
-  sind keine Rechtsberatung.
+- **Info-Seiten:** Methode & Validierung, Haftungsausschluss, Datenschutz und
+  auf Wunsch ein Impressum (`method`, `legal`, `privacy`, `imprint`, je
+  Sprache). Das Impressum ist mit `imprint: false` abgeschaltet: Eine
+  kostenlose, nicht-kommerzielle Seite einer Privatperson in der Schweiz braucht
+  in der Regel keines; in Deutschland und Österreich fast jede öffentliche Seite.
+  Ohne Impressum sind alle `operator`-Angaben freiwillig: Die Datenschutzseite
+  sagt dann, dass die Seite privat betrieben wird, und zeigt nur, was ausgefüllt
+  ist (z. B. nur eine Kontaktadresse). Einzutragen bleibt der Hoster
+  (`hosting`); bis dahin erscheint der Platzhalter rot. Die Datenschutzseite
+  nennt das Schweizer DSG und, soweit anwendbar, die DSGVO. Die Texte sind keine
+  Rechtsberatung.
 - **Offline:** ein Service Worker (`sw.js`) hält Programmdateien und Seiten auf
   dem Gerät; mit `manifest.webmanifest` lässt sich die Suite als App
   installieren.
