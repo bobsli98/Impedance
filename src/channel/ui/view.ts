@@ -7,6 +7,7 @@ import type { ChEval, ElState } from '../evaluate';
 import { C0 } from '../model';
 import { fmt, fmtLen, UNIT_LABEL, type LengthUnit } from '../../app/units';
 import { el } from '../../ui/dom';
+import { tl } from '../../i18n';
 
 const NS = 'http://www.w3.org/2000/svg';
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -119,7 +120,7 @@ export class ChannelView {
     if (!ev || !s) return;
     const items = ev.items;
     if (!items.length) {
-      this.svg.innerHTML = `<text x="${w / 2}" y="${h / 2 - 6}" class="empty">Noch keine Elemente</text><text x="${w / 2}" y="${h / 2 + 14}" class="empty sub">Links mit „+ Leiterbahn“, „+ Via“, „+ Leitung“ oder „+ Bauteil“ anfügen</text>`;
+      this.svg.innerHTML = tl`<text x="${w / 2}" y="${h / 2 - 6}" class="empty">Noch keine Elemente</text><text x="${w / 2}" y="${h / 2 + 14}" class="empty sub">Links mit „+ Leiterbahn“, „+ Via“, „+ Leitung“ oder „+ Bauteil“ anfügen</text>`;
       this.placed = [];
       return;
     }
@@ -256,7 +257,7 @@ export class ChannelView {
           const tip = e.xt.dir === 'fext' ? xb : xa, d = e.xt.dir === 'fext' ? -1 : 1;
           g.push(`<line x1="${xa}" x2="${xb}" y1="${y}" y2="${y}" class="agg${it.xtUsed ? '' : ' off'}"/>`);
           g.push(`<path d="M${tip} ${y} l${5 * d} -3.5 v7 z" class="agg-tip${it.xtUsed ? '' : ' off'}"/>`);
-          g.push(`<title>Aggressor ${esc(it.xt?.label ?? '')}: ${e.xt.dir === 'fext' ? 'gleiche Richtung (FEXT)' : 'Gegenrichtung (NEXT)'}, ${L(it.input.xt.len)} gekoppelt</title>`);
+          g.push(tl`<title>Aggressor ${esc(it.xt?.label ?? '')}: ${e.xt.dir === 'fext' ? tl('gleiche Richtung (FEXT)') : tl('Gegenrichtung (NEXT)')}, ${L(it.input.xt.len)} gekoppelt</title>`);
         }
       } else if (e.kind === 'line') {
         g.push(`<rect x="${pl.x0 + 1}" y="${pl.yIn - 7}" width="${pl.x1 - pl.x0 - 2}" height="14" rx="7" class="tube ext"/>`);
@@ -294,7 +295,7 @@ export class ChannelView {
       g.push(`<text x="${xm}" y="${top - 13}" class="ekind">${esc(kinds[i])}</text>`);
       const yLab = Math.max(pl.yIn, pl.yOut) + (e.kind === 'part' && e.c > 0 ? 44 : 22);
       if (figs[i]) g.push(`<text x="${xm}" y="${Math.min(h - 8, yLab)}" class="efig">${esc(figs[i])}</text>`);
-      if (it.pending) g.push(`<text x="${xm}" y="${top0 - 12}" class="ebusy">rechnet …</text>`);
+      if (it.pending) g.push(tl`<text x="${xm}" y="${top0 - 12}" class="ebusy">rechnet …</text>`);
       else if (it.error) g.push(`<text x="${xm}" y="${top0 - 12}" class="emark err">⚠</text>`);
       else if (it.warn) g.push(`<text x="${xm}" y="${top0 - 12}" class="emark warn">⚠</text>`);
       // separator to the next element
@@ -315,18 +316,18 @@ export class ChannelView {
       }
     }
     // scale note
-    out.push(`<text x="${w - right}" y="${h - 8}" class="note" text-anchor="end">Breite ∝ Laufzeit · Lagen nicht maßstäblich</text>`);
+    out.push(tl`<text x="${w - right}" y="${h - 8}" class="note" text-anchor="end">Breite ∝ Laufzeit · Lagen nicht maßstäblich</text>`);
     this.svg.innerHTML = out.join('');
   }
 
   private tip(it: ElState, i: number): string {
     const lines = [`${i + 1}. ${it.kindLabel}: ${it.label}${it.layerText ? ` (${it.layerText})` : ''}`];
     if (it.z !== null) lines.push(`Z = ${fmt(it.z, 4)} Ω`);
-    if (it.delay !== null) lines.push(`Laufzeit ${fmt(it.delay, 4)} ps`);
-    if (it.gamma !== null) lines.push(`Reflexion am Anfang ${fmt(it.gamma * 100, 3)} %`);
+    if (it.delay !== null) lines.push(tl`Laufzeit ${fmt(it.delay, 4)} ps`);
+    if (it.gamma !== null) lines.push(tl`Reflexion am Anfang ${fmt(it.gamma * 100, 3)} %`);
     if (it.error) lines.push(`⚠ ${it.error}`);
     else if (it.warn) lines.push(`⚠ ${it.warn}`);
-    lines.push('Klicken: Element in der Liste zeigen');
+    lines.push(tl('Klicken: Element in der Liste zeigen'));
     return lines.join('\n');
   }
 }

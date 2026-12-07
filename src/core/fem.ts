@@ -5,6 +5,7 @@
 //   SW=0 S=1 SE=2 / W=3 C=4 E=5 / NW=6 N=7 NE=8
 
 import type { Mesh } from './mesh';
+import { tl } from '../i18n';
 
 export type Stencil = Float64Array; // length 9*N
 
@@ -216,7 +217,7 @@ export function factorIC(A: Stencil, nx: number, ny: number, relax = 0): IC {
     }
     if (attempt === 0) relax = 0;
   }
-  throw new Error('IC-Faktorisierung fehlgeschlagen');
+  throw new Error(tl('IC-Faktorisierung fehlgeschlagen'));
 }
 
 /** z = (L L^T)^-1 r. Coefficients reaching outside the grid are zero. */

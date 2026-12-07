@@ -5,6 +5,7 @@ import { DEF_BY_KEY } from '../app/paramDefs';
 import { compute, computeHatched, withHatch, quantity, QUANTITIES, type Quantity, type ComputeResult } from './compute';
 import { estimate } from './analytic';
 import { hatchSpec, hatchCorrection, type HatchCorrection } from './hatch';
+import { tl } from '../i18n';
 
 /** parameters of the hatch itself: the unit cell has to be solved again for each value */
 const HATCH_KEYS = new Set<NumKey>(['hatchPitch', 'hatchBar', 'hatchOffset', 'hatchBackH', 'hatchBackEr']);
@@ -84,7 +85,7 @@ function searchTarget(
   let x0 = Math.min(hi, Math.max(lo, p[key] || (lo + hi) / 2));
   let levels = coarse;
   let f0 = evalAt(x0, levels) - target;
-  if (!isFinite(f0)) return { value: x0, achieved: NaN, iterations: 0, ok: false, message: 'Ausgangsgeometrie ungültig' };
+  if (!isFinite(f0)) return { value: x0, achieved: NaN, iterations: 0, ok: false, message: tl('Ausgangsgeometrie ungültig') };
   let x1 = Math.min(hi, Math.max(lo, inv(fwd(x0) + (useLog ? 0.1 : (hi - lo) * 0.02))));
   if (x1 === x0) x1 = inv(fwd(x0) - 0.1);
   let f1 = evalAt(x1, levels) - target;
@@ -92,7 +93,7 @@ function searchTarget(
     x1 = inv((fwd(x0) + fwd(x1)) / 2);
     f1 = evalAt(x1, levels) - target;
   }
-  if (!isFinite(f1)) return { value: x0, achieved: f0 + target, iterations: 0, ok: false, message: 'Geometrie wird ungültig' };
+  if (!isFinite(f1)) return { value: x0, achieved: f0 + target, iterations: 0, ok: false, message: tl('Geometrie wird ungültig') };
   const fine = finalLevels[0] > coarse[0];
   let it = 0;
   for (; it < 40; it++) {
@@ -114,7 +115,7 @@ function searchTarget(
     u2 = Math.max(u1 - maxStep, Math.min(u1 + maxStep, u2));
     let x2 = Math.min(hi, Math.max(lo, inv(u2)));
     if (x2 === x1) {
-      return { value: x1, achieved: f1 + target, iterations: it, ok: false, message: 'Grenze des Parameterbereichs erreicht' };
+      return { value: x1, achieved: f1 + target, iterations: it, ok: false, message: tl('Grenze des Parameterbereichs erreicht') };
     }
     let f2 = evalAt(x2, levels) - target;
     // invalid geometry (e.g. conductors touch): back off towards x1
@@ -122,12 +123,12 @@ function searchTarget(
       x2 = inv((fwd(x1) + fwd(x2)) / 2);
       f2 = evalAt(x2, levels) - target;
     }
-    if (!isFinite(f2)) return { value: x1, achieved: f1 + target, iterations: it, ok: false, message: 'Ziel liegt außerhalb gültiger Geometrien' };
+    if (!isFinite(f2)) return { value: x1, achieved: f1 + target, iterations: it, ok: false, message: tl('Ziel liegt außerhalb gültiger Geometrien') };
     x0 = x1; f0 = f1;
     x1 = x2; f1 = f2;
   }
   const ok = Math.abs(f1) < target * 1e-3;
-  return { value: x1, achieved: f1 + target, iterations: it, ok, message: ok ? undefined : 'Ziel nicht exakt erreichbar' };
+  return { value: x1, achieved: f1 + target, iterations: it, ok, message: ok ? undefined : tl('Ziel nicht exakt erreichbar') };
 }
 
 /**

@@ -20,6 +20,8 @@ import { openProjectDialog } from './suite/exportDialog';
 import { traceEffective } from './suite/reportData';
 import { loadStackup, STACK_STORAGE_KEY } from './suite/stackup';
 import { sanitize } from './app/paramDefs';
+import { tl } from './i18n';
+import { sitePage } from './suite/site';
 
 const store = new Store();
 store.onNotice = (m) => toast(m);
@@ -56,7 +58,7 @@ function loadProfile(p: TraceProfile): void {
       const p = newProfile();
       book.add(p);
       store.bindHistory(p.id);
-      setTimeout(() => toast('Geteilter Link als neues Profil geöffnet'), 400);
+      setTimeout(() => toast(tl('Geteilter Link als neues Profil geöffnet')), 400);
     } else loadProfile(a);
   }
 }
@@ -115,8 +117,8 @@ view.onDragEnd = () => solver.request(store.params);
 // ------------------------------------------------------------------ header
 const levelSeg = segmented<Level>(
   [
-    { value: 'simple', label: 'Einfach', title: 'Nur das Wesentliche: Leiter, Dielektrikum, Ergebnis' },
-    { value: 'expert', label: 'Experte', title: 'Alle Einstellungen: Ätzung, Lötstopplack-Dicken, Präzision, Sweeps, Toleranzanalyse, Formelvergleich' },
+    { value: 'simple', label: tl('Einfach'), title: tl('Nur das Wesentliche: Leiter, Dielektrikum, Ergebnis') },
+    { value: 'expert', label: tl('Experte'), title: tl('Alle Einstellungen: Ätzung, Lötstopplack-Dicken, Präzision, Sweeps, Toleranzanalyse, Formelvergleich') },
   ],
   () => store.ui.level,
   (v) => setLevel(v),
@@ -143,9 +145,9 @@ const unitSeg = segmented<LengthUnit>(
 );
 const precSeg = segmented<Precision>(
   [
-    { value: 'standard', label: 'Standard', title: 'Netzstufen 3+4, ca. 0,01 %' },
-    { value: 'high', label: 'Hoch', title: 'Netzstufen 4+5, ca. 0,005 %' },
-    { value: 'max', label: 'Maximal', title: 'Netzstufen 5+6, ca. 0,001 %' },
+    { value: 'standard', label: 'Standard', title: tl('Netzstufen 3+4, ca. 0,01 %') },
+    { value: 'high', label: tl('Hoch'), title: tl('Netzstufen 4+5, ca. 0,005 %') },
+    { value: 'max', label: tl('Maximal'), title: tl('Netzstufen 5+6, ca. 0,001 %') },
   ],
   () => store.ui.precision,
   (v) => {
@@ -156,19 +158,19 @@ const precSeg = segmented<Precision>(
 );
 
 const exportMenu = el('div', { class: 'menu hidden' }, [
-  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), 'Profile & Export (PDF, CSV, Projekt) …']),
-  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
-  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter ins Profil laden (JSON)']),
-  el('button', { type: 'button', onclick: () => download('querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image'), 'Querschnitt als PNG']),
-  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
+  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), tl('Profile & Export (PDF, CSV, Projekt) …')]),
+  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), tl('Parameter & Ergebnis (JSON)')]),
+  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), tl('Parameter ins Profil laden (JSON)')]),
+  el('button', { type: 'button', onclick: () => download(tl('querschnitt.png'), dataURLtoBlob(view.exportPNG())) }, [icon('image'), tl('Querschnitt als PNG')]),
+  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), tl('Zusammenfassung kopieren')]),
   el('button', {
     type: 'button',
     onclick: () => {
       store.unlink();
       store.setParams({ ...DEFAULT_PARAMS });
-      toast('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
+      toast(tl('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig'));
     },
-  }, [icon('reset'), 'Profil zurücksetzen']),
+  }, [icon('reset'), tl('Profil zurücksetzen')]),
 ]);
 const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
@@ -177,21 +179,21 @@ exportBtn.addEventListener('click', (e) => {
 });
 document.addEventListener('click', () => exportMenu.classList.add('hidden'));
 
-const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Rückgängig (Strg+Z)', onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
-const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Wiederholen (Strg+Y)', onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
+const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Rückgängig (Strg+Z)'), onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
+const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Wiederholen (Strg+Y)'), onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
 const header = el('header', { class: 'app-header' }, [
   el('div', { class: 'brand' }, [
     el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 24h26" class="g"/><path d="M10 20l2-7h8l2 7z" class="c"/><path d="M4 9c4 0 4-4 8-4s4 4 8 4 4-4 8-4" class="w"/></svg>` }),
-    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['2D-Feldlöser für Leiterbahnen'])]),
+    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, [tl('2D-Feldlöser für Leiterbahnen')])]),
     suiteNav('trace'),
     levelSeg.root,
   ]),
   el('div', { class: 'header-tools' }, [
     undoBtn,
     redoBtn,
-    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
-    el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
-    el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern kopieren', onclick: () => share() }, [icon('share'), el('span', { class: 'btn-label' }, ['Teilen'])]),
+    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, [tl('Einheit')]), unitSeg.root]),
+    el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, [tl('Präzision')]), precSeg.root]),
+    el('button', { type: 'button', class: 'btn ghost', title: tl('Link mit allen Parametern kopieren'), onclick: () => share() }, [icon('share'), el('span', { class: 'btn-label' }, [tl('Teilen')])]),
     el('div', { class: 'menu-wrap' }, [exportBtn, exportMenu]),
   ]),
 ]);
@@ -199,38 +201,38 @@ const header = el('header', { class: 'app-header' }, [
 // ------------------------------------------------------------------ view toolbar
 const viewSeg = segmented<ViewMode>(
   [
-    { value: 'geometry', label: 'Geometrie' },
-    { value: 'emag', label: '|E|', title: 'Elektrische Feldstärke' },
+    { value: 'geometry', label: tl('Geometrie') },
+    { value: 'emag', label: '|E|', title: tl('Elektrische Feldstärke') },
     { value: 'potential', label: 'Potential', cls: 'adv' },
-    { value: 'energy', label: 'Energie', title: 'Elektrische Energiedichte εr|E|²', cls: 'adv' },
+    { value: 'energy', label: tl('Energie'), title: tl('Elektrische Energiedichte εr|E|²'), cls: 'adv' },
   ],
   () => store.ui.view,
   (v) => store.setUI({ view: v }),
 );
-const modeSel = el('select', { class: 'mode-select', title: 'Anregung' }) as HTMLSelectElement;
+const modeSel = el('select', { class: 'mode-select', title: tl('Anregung') }) as HTMLSelectElement;
 modeSel.addEventListener('change', () => store.setUI({ mode: Number(modeSel.value) }));
-const cmapSel = el('select', { title: 'Farbskala' }) as HTMLSelectElement;
+const cmapSel = el('select', { title: tl('Farbskala') }) as HTMLSelectElement;
 for (const c of ['inferno', 'magma', 'plasma', 'viridis', 'turbo'] as Colormap[]) cmapSel.append(el('option', { value: c }, [c]));
 cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value as Colormap }));
-const tLines = toggle('Feldlinien', () => store.ui.showLines, (v) => store.setUI({ showLines: v }));
+const tLines = toggle(tl('Feldlinien'), () => store.ui.showLines, (v) => store.setUI({ showLines: v }));
 const tAnim = toggle('Animation', () => store.ui.animate, (v) => store.setUI({ animate: v }));
-const tCont = toggle('Äquipotential', () => store.ui.showContours, (v) => store.setUI({ showContours: v }));
-const tMesh = toggle('Netz', () => store.ui.showMesh, (v) => store.setUI({ showMesh: v }));
-const tDims = toggle('Maße', () => store.ui.showDims, (v) => store.setUI({ showDims: v }));
-const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), 'Logarithmische Farbskala');
-const densSel = el('select', { title: 'Feldliniendichte' }) as HTMLSelectElement;
-for (const [l, v] of [['dünn', 0.6], ['normal', 1], ['dicht', 1.7], ['sehr dicht', 2.6]] as [string, number][]) densSel.append(el('option', { value: String(v) }, [l]));
+const tCont = toggle(tl('Äquipotential'), () => store.ui.showContours, (v) => store.setUI({ showContours: v }));
+const tMesh = toggle(tl('Netz'), () => store.ui.showMesh, (v) => store.setUI({ showMesh: v }));
+const tDims = toggle(tl('Maße'), () => store.ui.showDims, (v) => store.setUI({ showDims: v }));
+const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), tl('Logarithmische Farbskala'));
+const densSel = el('select', { title: tl('Feldliniendichte') }) as HTMLSelectElement;
+for (const [l, v] of [[tl('dünn'), 0.6], ['normal', 1], [tl('dicht'), 1.7], ['sehr dicht', 2.6]] as [string, number][]) densSel.append(el('option', { value: String(v) }, [l]));
 densSel.addEventListener('change', () => store.setUI({ lineDensity: Number(densSel.value) }));
-const fitBtn = el('button', { type: 'button', class: 'btn icon-only on', title: 'Auto-Zoom: Ansicht folgt der Geometrie (F / Doppelklick). Zoomen oder Verschieben schaltet ihn ab.', onclick: () => view.fit() }, [icon('fit')]);
+const fitBtn = el('button', { type: 'button', class: 'btn icon-only on', title: tl('Auto-Zoom: Ansicht folgt der Geometrie (F / Doppelklick). Zoomen oder Verschieben schaltet ihn ab.'), onclick: () => view.fit() }, [icon('fit')]);
 view.onAutoFitChange = (on) => fitBtn.classList.toggle('on', on);
-const lensSel = el('select', { title: 'Vergrößerte Ansicht der Leiterflanke' }) as HTMLSelectElement;
-for (const [l, v] of [['automatisch', 'auto'], ['immer', 'on'], ['aus', 'off']]) lensSel.append(el('option', { value: v }, [l]));
+const lensSel = el('select', { title: tl('Vergrößerte Ansicht der Leiterflanke') }) as HTMLSelectElement;
+for (const [l, v] of [[tl('automatisch'), 'auto'], [tl('immer'), 'on'], [tl('aus'), 'off']]) lensSel.append(el('option', { value: v }, [l]));
 lensSel.addEventListener('change', () => store.setUI({ lens: lensSel.value as 'auto' | 'on' | 'off' }));
 const viewTitle = el('div', { class: 'view-title' });
 const dispPanel = el('div', { class: 'menu disp hidden' }, [
-  el('div', { class: 'disp-row' }, [el('span', {}, ['Farbskala']), cmapSel]),
-  el('div', { class: 'disp-row' }, [el('span', {}, ['Feldliniendichte']), densSel]),
-  el('div', { class: 'disp-row' }, [el('span', {}, ['Detail-Lupe']), lensSel]),
+  el('div', { class: 'disp-row' }, [el('span', {}, [tl('Farbskala')]), cmapSel]),
+  el('div', { class: 'disp-row' }, [el('span', {}, [tl('Feldliniendichte')]), densSel]),
+  el('div', { class: 'disp-row' }, [el('span', {}, [tl('Detail-Lupe')]), lensSel]),
   tCont.root,
   tLog.root,
   tAnim.root,
@@ -238,7 +240,7 @@ const dispPanel = el('div', { class: 'menu disp hidden' }, [
   tDims.root,
 ]);
 dispPanel.addEventListener('click', (e) => e.stopPropagation());
-const dispBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Darstellungsoptionen' }, [icon('sliders'), el('span', { class: 'btn-text' }, ['Darstellung'])]);
+const dispBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Darstellungsoptionen') }, [icon('sliders'), el('span', { class: 'btn-text' }, [tl('Darstellung')])]);
 dispBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   dispPanel.classList.toggle('hidden');
@@ -255,7 +257,7 @@ const viewToolbar = el('div', { class: 'view-toolbar' }, [
 view.root.append(viewTitle);
 
 // ------------------------------------------------------------------ layout
-const splitter = el('div', { class: 'splitter adv', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
+const splitter = el('div', { class: 'splitter adv', title: tl('Ziehen zum Anpassen · Doppelklick: ein-/ausklappen') });
 const setBottomHeight = (h: number) => {
   const clamped = Math.max(44, Math.min(window.innerHeight * 0.7, h));
   bottom.root.style.height = clamped + 'px';
@@ -302,9 +304,9 @@ const tabs = new ProfileTabs(
           label: name,
           sub: z !== undefined ? `${fmt(z, 4)} Ω${dev !== null ? ` · ${dev >= 0 ? '+' : ''}${fmt(dev, 2)} %` : ''}` : '–',
           status: devStatus(dev),
-          title: `${name}${p.link ? ` – verknüpft mit ${linkLabel(store.stack, p.link)}${p.overrides.length ? ', lokal überschrieben' : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
-            dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''
-          }${z === undefined ? ' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)' : ''}\nDoppelklick: umbenennen`,
+          title: tl`${name}${p.link ? tl` – verknüpft mit ${linkLabel(store.stack, p.link)}${p.overrides.length ? tl(', lokal überschrieben') : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
+            dev !== null ? tl` – Ziel ${fmt(target, 4)} Ω` : ''
+          }${z === undefined ? tl(' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)') : ''}\nDoppelklick: umbenennen`,
         };
       }),
     active: () => book.activeId,
@@ -318,12 +320,12 @@ const tabs = new ProfileTabs(
       book.add(p);
       store.bindHistory(p.id);
       tabs.render();
-      toast('Neues Profil als Kopie angelegt');
+      toast(tl('Neues Profil als Kopie angelegt'));
     },
     duplicate: (id) => {
       const src = book.items.find((x) => x.id === id);
       if (!src) return;
-      const p: TraceProfile = { ...structuredClone(src), id: newId(), name: src.name ? `${src.name} (Kopie)` : '' };
+      const p: TraceProfile = { ...structuredClone(src), id: newId(), name: src.name ? tl`${src.name} (Kopie)` : '' };
       book.add(p, id);
       loadProfile(p);
     },
@@ -339,7 +341,7 @@ const tabs = new ProfileTabs(
     },
     openProject: () => openProject(),
   },
-  'Leiterbahn-Profile',
+  tl('Leiterbahn-Profile'),
 );
 
 /** a stored result belongs to the profile's current inputs */
@@ -389,6 +391,7 @@ const app = el('div', { class: 'app' }, [
   el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
 ]);
 document.getElementById('app')!.replaceWith(app);
+sitePage(app, tl('Impedance Studio – Impedanzrechner für Leiterbahnen'));
 
 // ------------------------------------------------------------------ syncing
 function syncToolbar(): void {
@@ -408,16 +411,16 @@ function syncToolbar(): void {
   viewToolbar.classList.toggle('geometry', !fieldView);
   const diff = isDiff(store.params);
   modeSel.style.display = diff && fieldView && expert() ? '' : 'none';
-  const names = ['Differenziell (odd)', 'Gleichtakt (even)', 'Nur Leiter 1'];
+  const names = [tl('Differenziell (odd)'), tl('Gleichtakt (even)'), tl('Nur Leiter 1')];
   if (modeSel.options.length !== names.length) {
     modeSel.innerHTML = '';
     names.forEach((n, i) => modeSel.append(el('option', { value: String(i) }, [n])));
   }
   modeSel.value = String(diff ? ui.mode : 0);
   const p = store.params;
-  viewTitle.innerHTML = `<b>${TOPOLOGY_LABEL[p.topology]}</b> · ${diff ? 'differenziell' : 'single-ended'}${
-    p.topology === 'stripline' ? (p.symmetric ? ' · symmetrisch' : ' · asymmetrisch') : ''
-  }${p.topology === 'microstrip' && p.mask ? ' · mit Lötstopplack' : ''}`;
+  viewTitle.innerHTML = `<b>${TOPOLOGY_LABEL[p.topology]}</b> · ${diff ? tl('differenziell') : 'single-ended'}${
+    p.topology === 'stripline' ? (p.symmetric ? tl(' · symmetrisch') : tl(' · asymmetrisch')) : ''
+  }${p.topology === 'microstrip' && p.mask ? tl(' · mit Lötstopplack') : ''}`;
 }
 
 store.subscribe(({ params, ui }) => {
@@ -469,21 +472,21 @@ document.addEventListener('keydown', (e) => {
 function share(): void {
   const url = store.shareURL();
   navigator.clipboard?.writeText(url).then(
-    () => toast('Link in die Zwischenablage kopiert'),
-    () => prompt('Link kopieren:', url),
+    () => toast(tl('Link in die Zwischenablage kopiert')),
+    () => prompt(tl('Link kopieren:'), url),
   );
 }
 
 function summaryText(): string {
   const p = store.params;
   const r = lastResult?.best;
-  const lines = [`Impedance Studio – ${TOPOLOGY_LABEL[p.topology]} (${isDiff(p) ? 'differenziell' : 'single-ended'})`];
+  const lines = [`Impedance Studio – ${TOPOLOGY_LABEL[p.topology]} (${isDiff(p) ? tl('differenziell') : 'single-ended'})`];
   const a = book.active;
   if (a) {
     const li = store.linkInfo();
-    const where = li && !('error' in li) ? (li.idx2 !== undefined ? `, Lagen ${store.stack.cu[li.idx].name}/${store.stack.cu[li.idx2].name}` : `, Lage ${store.stack.cu[li.idx].name}`) : '';
-    const layer = where ? `${where} aus dem Lagenaufbau${store.overrides.length ? ` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
-    lines.push(`Profil ${traceName(a, store.stack)}${layer}`);
+    const where = li && !('error' in li) ? (li.idx2 !== undefined ? tl`, Lagen ${store.stack.cu[li.idx].name}/${store.stack.cu[li.idx2].name}` : tl`, Lage ${store.stack.cu[li.idx].name}`) : '';
+    const layer = where ? tl`${where} aus dem Lagenaufbau${store.overrides.length ? tl` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
+    lines.push(tl`Profil ${traceName(a, store.stack)}${layer}`);
   }
   if (r) {
     if (r.nCond === 2) {
@@ -491,13 +494,13 @@ function summaryText(): string {
       lines.push(`εeff,odd = ${fmt(r.eeffOdd!, 5)}, εeff,even = ${fmt(r.eeffEven!, 5)}`);
     } else lines.push(`Z0 = ${fmt(r.z0, 5)} Ω, εeff = ${fmt(r.eeff, 5)}`);
   }
-  lines.push('Parameter (mm): ' + JSON.stringify(p));
+  lines.push(tl('Parameter (mm): ') + JSON.stringify(p));
   lines.push(store.shareURL());
   return lines.join('\n');
 }
 
 function copySummary(): void {
-  navigator.clipboard?.writeText(summaryText()).then(() => toast('Zusammenfassung kopiert'));
+  navigator.clipboard?.writeText(summaryText()).then(() => toast(tl('Zusammenfassung kopiert')));
 }
 
 function exportJSON(): void {
@@ -509,7 +512,7 @@ function exportJSON(): void {
     params: store.params,
     result: r ? { ...r.best, relErr: r.relErr, levels: r.levels } : null,
   };
-  download('impedanz.json', JSON.stringify(out, null, 2), 'application/json');
+  download(tl('impedanz.json'), JSON.stringify(out, null, 2), 'application/json');
 }
 
 function importJSON(): void {
@@ -520,13 +523,13 @@ function importJSON(): void {
     try {
       const text = await f.text();
       if (JSON.parse(text)?.kind === 'project') {
-        toast('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen', 'err');
+        toast(tl('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen'), 'err');
         return;
       }
       store.importJSON(text);
-      toast('Parameter geladen');
+      toast(tl('Parameter geladen'));
     } catch {
-      toast('Datei konnte nicht gelesen werden', 'err');
+      toast(tl('Datei konnte nicht gelesen werden'), 'err');
     }
   });
   inp.click();

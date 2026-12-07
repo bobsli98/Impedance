@@ -5,6 +5,7 @@ import { canBackdrill, viaSpan } from '../geometry';
 import { fmtLen, UNIT_LABEL, fmt } from '../../app/units';
 import { el, segmented, toggle } from '../../ui/dom';
 import { NumRow, type NumSpec } from './numrow';
+import { tl } from '../../i18n';
 
 const FOLD_KEY = 'via-folded';
 const DEFAULT_FOLDED = new Set(['port']);
@@ -38,9 +39,9 @@ export class ViaControls {
       head.append(h3, extra ?? '');
       return sec;
     }
-    const sum = el('div', { class: 'fold-sum', title: 'Aufklappen' });
+    const sum = el('div', { class: 'fold-sum', title: tl('Aufklappen') });
     const chev = el('span', { class: 'chev', html: '<svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg>' });
-    const btn = el('button', { type: 'button', class: 'fold-btn', title: 'Ein-/ausklappen' }, [chev, h3]);
+    const btn = el('button', { type: 'button', class: 'fold-btn', title: tl('Ein-/ausklappen') }, [chev, h3]);
     head.append(btn, extra ?? '');
     head.after(sum);
     sec.classList.add('foldable');
@@ -94,7 +95,7 @@ export class ViaControls {
       const sig = opts.map((i) => `${i}:${st.cu[i].name}:${st.cu[i].role}`).join('|');
       if (sel.dataset.sig !== sig) {
         sel.dataset.sig = sig;
-        sel.replaceChildren(...opts.map((i) => el('option', { value: String(i) }, [`${st.cu[i].name}${st.cu[i].role === 'plane' ? ' (Ebene)' : ''}`])));
+        sel.replaceChildren(...opts.map((i) => el('option', { value: String(i) }, [`${st.cu[i].name}${st.cu[i].role === 'plane' ? tl(' (Ebene)') : ''}`])));
       }
       sel.value = String(get());
     };
@@ -110,8 +111,8 @@ export class ViaControls {
     // ---------------------------------------------------------------- via type
     const modeSeg = segmented<'se' | 'diff'>(
       [
-        { value: 'se', label: 'Single', title: 'Ein Signal-Via mit Masse-Vias' },
-        { value: 'diff', label: 'Diff', title: 'Differenzielles Via-Paar' },
+        { value: 'se', label: 'Single', title: tl('Ein Signal-Via mit Masse-Vias') },
+        { value: 'diff', label: 'Diff', title: tl('Differenzielles Via-Paar') },
       ],
       () => (P().diff ? 'diff' : 'se'),
       (v) => {
@@ -124,9 +125,9 @@ export class ViaControls {
     );
     const kindSeg = segmented<ViaKind>(
       [
-        { value: 'through', label: 'Durchgehend', title: 'Durchkontaktierung durch die ganze Leiterplatte' },
-        { value: 'blind', label: 'Blind/Buried', title: 'Bohrung nur über einen Teil der Lagen' },
-        { value: 'micro', label: 'Microvia', title: 'Gestapelte lasergebohrte Microvias mit Pads auf jeder Lage' },
+        { value: 'through', label: tl('Durchgehend'), title: tl('Durchkontaktierung durch die ganze Leiterplatte') },
+        { value: 'blind', label: 'Blind/Buried', title: tl('Bohrung nur über einen Teil der Lagen') },
+        { value: 'micro', label: 'Microvia', title: tl('Gestapelte lasergebohrte Microvias mit Pads auf jeder Lage') },
       ],
       () => P().kind,
       (k) => this.setKind(k),
@@ -134,9 +135,9 @@ export class ViaControls {
     );
     const st = () => s.stack;
     const allLayers = () => st().cu.map((_, i) => i);
-    const fromSel = this.layerSelect(() => viaSpan(st(), P()).from, (v) => set({ from: v }), () => allLayers().slice(0, -1), 'Erste Lage der Bohrung');
-    const toSel = this.layerSelect(() => viaSpan(st(), P()).to, (v) => set({ to: v }), () => allLayers().slice(1), 'Letzte Lage der Bohrung');
-    const spanRow = el('div', { class: 'subrow' }, [el('span', {}, ['Bohrung']), fromSel.root, el('span', { class: 'muted' }, ['bis']), toSel.root]);
+    const fromSel = this.layerSelect(() => viaSpan(st(), P()).from, (v) => set({ from: v }), () => allLayers().slice(0, -1), tl('Erste Lage der Bohrung'));
+    const toSel = this.layerSelect(() => viaSpan(st(), P()).to, (v) => set({ to: v }), () => allLayers().slice(1), tl('Letzte Lage der Bohrung'));
+    const spanRow = el('div', { class: 'subrow' }, [el('span', {}, [tl('Bohrung')]), fromSel.root, el('span', { class: 'muted' }, [tl('bis')]), toSel.root]);
     this.syncers.push(() => {
       modeSeg.sync();
       kindSeg.sync();
@@ -147,7 +148,7 @@ export class ViaControls {
     this.root.append(
       this.section('Via', [kindSeg.root, spanRow], modeSeg.root, '', {
         id: 'type',
-        summary: () => `${P().diff ? 'Paar' : 'Single'} · ${{ through: 'durchgehend', blind: 'Blind/Buried', micro: 'Microvia' }[P().kind]}`,
+        summary: () => `${P().diff ? tl('Paar') : 'Single'} · ${{ through: tl('durchgehend'), blind: 'Blind/Buried', micro: 'Microvia' }[P().kind]}`,
       }),
     );
     this.root.append(this.boardCard());
@@ -157,17 +158,17 @@ export class ViaControls {
       const { from, to } = viaSpan(st(), P());
       return signalLayers(st()).filter((i) => i >= from && i <= to);
     };
-    const entrySel = this.layerSelect(() => P().entry, (v) => set(v === P().exit ? { entry: v, exit: P().entry } : { entry: v }), sigIn, 'Lage, auf der die Leitung ankommt');
-    const exitSel = this.layerSelect(() => P().exit, (v) => set(v === P().entry ? { exit: v, entry: P().exit } : { exit: v }), sigIn, 'Lage, auf der die Leitung weitergeht');
-    const pathRow = el('div', { class: 'subrow path-row' }, [el('span', {}, ['Von']), entrySel.root, el('span', { class: 'arrow' }, ['→']), exitSel.root]);
+    const entrySel = this.layerSelect(() => P().entry, (v) => set(v === P().exit ? { entry: v, exit: P().entry } : { entry: v }), sigIn, tl('Lage, auf der die Leitung ankommt'));
+    const exitSel = this.layerSelect(() => P().exit, (v) => set(v === P().entry ? { exit: v, entry: P().exit } : { exit: v }), sigIn, tl('Lage, auf der die Leitung weitergeht'));
+    const pathRow = el('div', { class: 'subrow path-row' }, [el('span', {}, [tl('Von')]), entrySel.root, el('span', { class: 'arrow' }, ['→']), exitSel.root]);
     const stubInfo = el('div', { class: 'info-line' });
-    const bdTop = toggle('Stub oben rückbohren', () => P().bdTop, (v) => set({ bdTop: v }), 'Den ungenutzten Via-Teil oberhalb der oberen Signallage von außen aufbohren');
-    const bdBot = toggle('Stub unten rückbohren', () => P().bdBot, (v) => set({ bdBot: v }), 'Den ungenutzten Via-Teil unterhalb der unteren Signallage von außen aufbohren');
-    const restRow = this.len('stubRest', 'S', 'Reststub nach Rückbohrung', 0.02, 0.5, {
+    const bdTop = toggle(tl('Stub oben rückbohren'), () => P().bdTop, (v) => set({ bdTop: v }), tl('Den ungenutzten Via-Teil oberhalb der oberen Signallage von außen aufbohren'));
+    const bdBot = toggle(tl('Stub unten rückbohren'), () => P().bdBot, (v) => set({ bdBot: v }), tl('Den ungenutzten Via-Teil unterhalb der unteren Signallage von außen aufbohren'));
+    const restRow = this.len('stubRest', 'S', tl('Reststub nach Rückbohrung'), 0.02, 0.5, {
       visible: () => (P().bdTop && canBackdrill(st(), P()).top) || (P().bdBot && canBackdrill(st(), P()).bot),
       hardMin: 0,
     });
-    const bdRow = this.len('bdDia', 'Ø', 'Rückbohrung', 0.2, 1, {
+    const bdRow = this.len('bdDia', 'Ø', tl('Rückbohrung'), 0.2, 1, {
       advanced: true,
       visible: () => (P().bdTop && canBackdrill(st(), P()).top) || (P().bdBot && canBackdrill(st(), P()).bot),
     });
@@ -185,16 +186,16 @@ export class ViaControls {
       const top = (z.cuTop[up] + z.cuBot[up]) / 2 - z.cuTop[from];
       const bot = z.cuBot[to] - (z.cuTop[lo] + z.cuBot[lo]) / 2;
       const parts: string[] = [];
-      if (top > 0.06) parts.push(`oben ${L(top)}${P().bdTop && bd.top ? ' (rückgebohrt)' : ''}`);
-      if (bot > 0.06) parts.push(`unten ${L(bot)}${P().bdBot && bd.bot ? ' (rückgebohrt)' : ''}`);
-      stubInfo.innerHTML = parts.length ? `<span>Stub</span> <b>${parts.join(' · ')}</b>` : '<span>Kein nennenswerter Stub</span>';
+      if (top > 0.06) parts.push(tl`oben ${L(top)}${P().bdTop && bd.top ? tl(' (rückgebohrt)') : ''}`);
+      if (bot > 0.06) parts.push(tl`unten ${L(bot)}${P().bdBot && bd.bot ? tl(' (rückgebohrt)') : ''}`);
+      stubInfo.innerHTML = parts.length ? `<span>Stub</span> <b>${parts.join(' · ')}</b>` : tl('<span>Kein nennenswerter Stub</span>');
     });
     // the traces leading to the pads: only for the field picture (the numbers start at the pads)
-    const traceRow = this.len('traceW', 'W', 'Leiterbreite Anbindung', 0.05, 0.6, {
-      title: 'Breite der Leiterbahnen an Eingang und Ausgang. Sie gehen ins Feldbild ein; die Kennwerte gelten von Pad zu Pad.',
+    const traceRow = this.len('traceW', 'W', tl('Leiterbreite Anbindung'), 0.05, 0.6, {
+      title: tl('Breite der Leiterbahnen an Eingang und Ausgang. Sie gehen ins Feldbild ein; die Kennwerte gelten von Pad zu Pad.'),
     });
     this.root.append(
-      this.section('Signalführung', [pathRow, traceRow, stubInfo, bdTop.root, bdBot.root, restRow, bdRow], undefined, '', {
+      this.section(tl('Signalführung'), [pathRow, traceRow, stubInfo, bdTop.root, bdBot.root, restRow, bdRow], undefined, '', {
         id: 'path',
         summary: () => `${st().cu[P().entry]?.name} → ${st().cu[P().exit]?.name}`,
       }),
@@ -203,15 +204,15 @@ export class ViaControls {
     // ---------------------------------------------------------------- drill & pads
     const shapeSeg = segmented<'round' | 'oval'>(
       [
-        { value: 'oval', label: 'Oval (gemeinsam)', title: 'Ein gemeinsames Langloch-Antipad um beide Vias' },
-        { value: 'round', label: 'Rund je Via', title: 'Ein rundes Antipad um jedes Via' },
+        { value: 'oval', label: tl('Oval (gemeinsam)'), title: tl('Ein gemeinsames Langloch-Antipad um beide Vias') },
+        { value: 'round', label: tl('Rund je Via'), title: tl('Ein rundes Antipad um jedes Via') },
       ],
       () => P().antipadShape,
       (v) => set({ antipadShape: v }),
       'full small',
     );
     const shapeRow = el('div', { class: 'subrow' }, [el('span', {}, ['Antipad']), shapeSeg.root]);
-    const nfp = toggle('Nicht-funktionale Pads', () => P().nfp, (v) => set({ nfp: v }), 'Pads auch auf Lagen ohne Anschluss (sonst entfernt)');
+    const nfp = toggle(tl('Nicht-funktionale Pads'), () => P().nfp, (v) => set({ nfp: v }), tl('Pads auch auf Lagen ohne Anschluss (sonst entfernt)'));
     nfp.root.classList.add('adv');
     this.syncers.push(() => {
       shapeSeg.sync();
@@ -221,12 +222,12 @@ export class ViaControls {
     });
     this.root.append(
       this.section(
-        'Bohrung & Pads',
+        tl('Bohrung & Pads'),
         [
-          this.len('drill', 'd', 'Bohrung (Ø)', 0.05, 1),
-          this.len('pad', 'P', 'Pad (Ø)', 0.1, 1.5),
-          this.len('antipad', 'A', 'Antipad (Ø, Ebenen)', 0.2, 3),
-          this.len('pitch', 'p', 'Pitch (Mitte–Mitte)', 0.3, 3, { visible: () => P().diff }),
+          this.len('drill', 'd', tl('Bohrung (Ø)'), 0.05, 1),
+          this.len('pad', 'P', tl('Pad (Ø)'), 0.1, 1.5),
+          this.len('antipad', 'A', tl('Antipad (Ø, Ebenen)'), 0.2, 3),
+          this.len('pitch', 'p', tl('Pitch (Mitte–Mitte)'), 0.3, 3, { visible: () => P().diff }),
           shapeRow,
           nfp.root,
         ],
@@ -255,21 +256,21 @@ export class ViaControls {
       const g = P().gnd;
       gndInfo.innerHTML =
         g === 0
-          ? '<span>Ohne Masse-Vias: nur das Gegentaktsignal hat einen definierten Rückweg</span>'
-          : `<span>${g} Via${g > 1 ? 's' : ''} ${P().diff ? 'um das Paar' : 'im Kreis'}, Abstand Mitte–Mitte</span>`;
+          ? tl('<span>Ohne Masse-Vias: nur das Gegentaktsignal hat einen definierten Rückweg</span>')
+          : tl`<span>${g} Via${g > 1 ? 's' : ''} ${P().diff ? tl('um das Paar') : tl('im Kreis')}, Abstand Mitte–Mitte</span>`;
     });
     this.root.append(
       this.section(
-        'Masse-Vias',
+        tl('Masse-Vias'),
         [
-          el('div', { class: 'subrow' }, [el('span', {}, ['Anzahl']), chips]),
+          el('div', { class: 'subrow' }, [el('span', {}, [tl('Anzahl')]), chips]),
           gndInfo,
-          this.len('gndDist', 'R', 'Abstand zum Signal-Via', 0.3, 3, { visible: () => P().gnd > 0 }),
-          this.len('gndDrill', 'd', 'Bohrung Masse-Vias', 0.05, 1, { visible: () => P().gnd > 0, advanced: true }),
+          this.len('gndDist', 'R', tl('Abstand zum Signal-Via'), 0.3, 3, { visible: () => P().gnd > 0 }),
+          this.len('gndDrill', 'd', tl('Bohrung Masse-Vias'), 0.05, 1, { visible: () => P().gnd > 0, advanced: true }),
         ],
         undefined,
         '',
-        { id: 'gnd', summary: () => (P().gnd ? `${P().gnd} × im Abstand ${L(P().gndDist)}` : 'keine') },
+        { id: 'gnd', summary: () => (P().gnd ? tl`${P().gnd} × im Abstand ${L(P().gndDist)}` : tl('keine')) },
       ),
     );
 
@@ -283,13 +284,13 @@ export class ViaControls {
       });
     this.root.append(
       this.section(
-        'Anschluss & Frequenz',
+        tl('Anschluss & Frequenz'),
         [
-          num('Z', 'Bezugsimpedanz der Ports', 'ohm', 'zRef', 20, 120, { visible: () => !P().diff }),
-          num('Z', 'Bezugsimpedanz (differenziell)', 'ohm', 'zRefDiff', 40, 200, { visible: () => P().diff }),
-          num('f', 'Bewertungsfrequenz', 'freq', 'fEval', 0.5, 60, { log: true }),
-          num('f', 'Diagramm bis', 'freq', 'fMax', 5, 120, { log: true }),
-          num('t', 'Anstiegszeit (TDR, 10–90 %)', 'ps', 'rise', 5, 100, { log: true }),
+          num('Z', tl('Bezugsimpedanz der Ports'), 'ohm', 'zRef', 20, 120, { visible: () => !P().diff }),
+          num('Z', tl('Bezugsimpedanz (differenziell)'), 'ohm', 'zRefDiff', 40, 200, { visible: () => P().diff }),
+          num('f', tl('Bewertungsfrequenz'), 'freq', 'fEval', 0.5, 60, { log: true }),
+          num('f', tl('Diagramm bis'), 'freq', 'fMax', 5, 120, { log: true }),
+          num('t', tl('Anstiegszeit (TDR, 10–90 %)'), 'ps', 'rise', 5, 100, { log: true }),
         ],
         undefined,
         'adv',
@@ -309,8 +310,8 @@ export class ViaControls {
     const quick = () => s.stackMode === 'quick';
     const modeSeg = segmented<StackMode>(
       [
-        { value: 'quick', label: 'Schnell', title: 'Leiterplatte mit Lagenzahl, Dicke und εr – gleichmäßige Lagenabstände, nur für diese Rechnung' },
-        { value: 'shared', label: 'Lagenaufbau', title: 'Der gemeinsame, detaillierte Lagenaufbau der Suite (auch im Leiterbahn-Tool)' },
+        { value: 'quick', label: tl('Schnell'), title: tl('Leiterplatte mit Lagenzahl, Dicke und εr – gleichmäßige Lagenabstände, nur für diese Rechnung') },
+        { value: 'shared', label: tl('Lagenaufbau'), title: tl('Der gemeinsame, detaillierte Lagenaufbau der Suite (auch im Leiterbahn-Tool)') },
       ],
       () => s.stackMode,
       (m) => s.setStackMode(m),
@@ -320,15 +321,15 @@ export class ViaControls {
     // quick board
     const qrow = (spec: Omit<NumSpec, 'visible'>) => this.row({ ...spec, visible: quick });
     const roleChips = el('div', { class: 'chips role-chips' });
-    const roleRow = el('div', { class: 'subrow role-row' }, [el('span', {}, ['Ebenen']), roleChips]);
+    const roleRow = el('div', { class: 'subrow role-row' }, [el('span', {}, [tl('Ebenen')]), roleChips]);
     const quickInfo = el('div', { class: 'info-line' });
-    const toDetail = el('button', { type: 'button', class: 'link-btn adv', title: 'Diesen Aufbau im Editor verfeinern (wird damit zum gemeinsamen Lagenaufbau)', onclick: () => this.onEditStack() }, ['Detailliert bearbeiten →']);
+    const toDetail = el('button', { type: 'button', class: 'link-btn adv', title: tl('Diesen Aufbau im Editor verfeinern (wird damit zum gemeinsamen Lagenaufbau)'), onclick: () => this.onEditStack() }, [tl('Detailliert bearbeiten →')]);
     const quickBody = el('div', { class: 'quick-body' }, [
-      qrow({ sym: 'n', label: 'Lagen', kind: 'int', min: 2, max: 16, hardMin: 2, hardMax: 24, get: () => Q().n, set: (v) => this.setLayers(v) }),
-      qrow({ sym: 'H', label: 'Leiterplattendicke', kind: 'len', min: 0.2, max: 4, log: true, hardMin: 0.05, hardMax: 10, get: () => Q().H, set: (v) => s.setQuick({ H: v }) }),
-      qrow({ sym: 'εr', label: 'Dielektrikum', kind: 'num', min: 2, max: 10, hardMin: 1, hardMax: 20, get: () => Q().er, set: (v) => s.setQuick({ er: v }) }),
-      qrow({ sym: 'tan δ', label: 'Verlustfaktor', kind: 'num', min: 0.001, max: 0.05, log: true, hardMin: 0, hardMax: 0.2, get: () => Q().tand, set: (v) => s.setQuick({ tand: v }), advanced: true }),
-      qrow({ sym: 'T', label: 'Kupferdicke', kind: 'len', min: 0.009, max: 0.105, log: true, hardMin: 0.005, hardMax: 0.2, get: () => Q().t, set: (v) => s.setQuick({ t: v }), advanced: true }),
+      qrow({ sym: 'n', label: tl('Lagen'), kind: 'int', min: 2, max: 16, hardMin: 2, hardMax: 24, get: () => Q().n, set: (v) => this.setLayers(v) }),
+      qrow({ sym: 'H', label: tl('Leiterplattendicke'), kind: 'len', min: 0.2, max: 4, log: true, hardMin: 0.05, hardMax: 10, get: () => Q().H, set: (v) => s.setQuick({ H: v }) }),
+      qrow({ sym: 'εr', label: tl('Dielektrikum'), kind: 'num', min: 2, max: 10, hardMin: 1, hardMax: 20, get: () => Q().er, set: (v) => s.setQuick({ er: v }) }),
+      qrow({ sym: 'tan δ', label: tl('Verlustfaktor'), kind: 'num', min: 0.001, max: 0.05, log: true, hardMin: 0, hardMax: 0.2, get: () => Q().tand, set: (v) => s.setQuick({ tand: v }), advanced: true }),
+      qrow({ sym: 'T', label: tl('Kupferdicke'), kind: 'len', min: 0.009, max: 0.105, log: true, hardMin: 0.005, hardMax: 0.2, get: () => Q().t, set: (v) => s.setQuick({ t: v }), advanced: true }),
       roleRow,
       el('div', { class: 'subrow quick-info' }, [quickInfo, toDetail]),
     ]);
@@ -343,7 +344,7 @@ export class ViaControls {
             const b = el('button', {
               type: 'button',
               class: 'chip role ' + r,
-              title: `L${i + 1}: ${r === 'plane' ? 'Ebene' : 'Signallage'} – klicken für ${r === 'plane' ? 'Signallage' : 'Ebene'}`,
+              title: tl`L${i + 1}: ${r === 'plane' ? tl('Ebene') : tl('Signallage')} – klicken für ${r === 'plane' ? tl('Signallage') : tl('Ebene')}`,
               onclick: () => {
                 const roles = Q().roles.slice();
                 roles[i] = roles[i] === 'plane' ? 'signal' : 'plane';
@@ -355,23 +356,23 @@ export class ViaControls {
         );
       }
       const planes = q.roles.filter((r) => r === 'plane').length;
-      quickInfo.innerHTML = `<span>${planes} Ebenen · Abstand je</span> <b>${L(quickDielH(q))}</b>`;
+      quickInfo.innerHTML = tl`<span>${planes} Ebenen · Abstand je</span> <b>${L(quickDielH(q))}</b>`;
     });
 
     // shared stackup
-    const presetSel = el('select', { class: 'stack-preset', title: 'Vorlage für den Lagenaufbau' }) as HTMLSelectElement;
-    presetSel.append(el('option', { value: 'custom' }, ['Eigener Aufbau']));
+    const presetSel = el('select', { class: 'stack-preset', title: tl('Vorlage für den Lagenaufbau') }) as HTMLSelectElement;
+    presetSel.append(el('option', { value: 'custom' }, [tl('Eigener Aufbau')]));
     for (const pr of STACK_PRESETS) presetSel.append(el('option', { value: pr.id }, [pr.label]));
     presetSel.addEventListener('change', () => {
       if (presetSel.value === 'custom') return;
       s.setStack(presetStackup(presetSel.value));
     });
     const stackInfo = el('div', { class: 'info-line' });
-    const editBtn = el('button', { type: 'button', class: 'btn small', onclick: () => this.onEditStack() }, ['Bearbeiten …']);
+    const editBtn = el('button', { type: 'button', class: 'btn small', onclick: () => this.onEditStack() }, [tl('Bearbeiten …')]);
     const sharedBody = el('div', { class: 'shared-body' }, [
       el('div', { class: 'subrow' }, [presetSel, editBtn]),
       stackInfo,
-      el('div', { class: 'hint-line' }, ['Gilt auch im Leiterbahn-Tool (Lage übernehmen).']),
+      el('div', { class: 'hint-line' }, [tl('Gilt auch im Leiterbahn-Tool (Lage übernehmen).')]),
     ]);
     this.syncers.push(() => {
       modeSeg.sync();
@@ -380,14 +381,14 @@ export class ViaControls {
       const stk = s.shared;
       presetSel.value = STACK_PRESETS.some((p) => p.id === stk.preset) ? stk.preset : 'custom';
       const planes = stk.cu.filter((c) => c.role === 'plane').length;
-      stackInfo.innerHTML = `<span>${stk.cu.length} Lagen, davon ${planes} Ebenen</span> <b>${L(layerZ(stk).H)}</b>`;
+      stackInfo.innerHTML = tl`<span>${stk.cu.length} Lagen, davon ${planes} Ebenen</span> <b>${L(layerZ(stk).H)}</b>`;
     });
-    return this.section('Leiterplatte', [modeSeg.root, quickBody, sharedBody], undefined, 'stack-card', {
+    return this.section(tl('Leiterplatte'), [modeSeg.root, quickBody, sharedBody], undefined, 'stack-card', {
       id: 'stack',
       summary: () => {
         const st = s.stack;
         const H = L(layerZ(st).H);
-        return quick() ? `${Q().n} Lagen · ${H} · εr ${fmt(Q().er, 3)}` : `Lagenaufbau · ${st.cu.length} Lagen · ${H}`;
+        return quick() ? tl`${Q().n} Lagen · ${H} · εr ${fmt(Q().er, 3)}` : tl`Lagenaufbau · ${st.cu.length} Lagen · ${H}`;
       },
     });
   }

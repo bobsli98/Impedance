@@ -7,6 +7,7 @@
 // line ends on one of the conductors), which also fixes φ∞. The same form
 // covers the open slice between the planes (exterior of all circles) and the
 // slice through a plane (interior of the antipad holes).
+import { tl } from '../i18n';
 
 export type Curve =
   | { kind: 'circle'; cx: number; cy: number; r: number }
@@ -153,7 +154,7 @@ function luSolve(A: Float64Array, n: number, rhs: Float64Array[]): Float64Array[
       }
     }
     const akk = A[k * n + k];
-    if (akk === 0) throw new Error('Randelementsystem singulär');
+    if (akk === 0) throw new Error(tl('Randelementsystem singulär'));
     for (let i = k + 1; i < n; i++) {
       const f = (A[i * n + k] /= akk);
       if (f === 0) continue;

@@ -4,6 +4,7 @@ import { DEFAULT_PARAMS } from './defaults';
 import { sanitize } from './paramDefs';
 import { loadStackup, type Stackup } from '../suite/stackup';
 import { applyLink, followLink, linkedValues, makeLink, relink, type LinkKey, type LinkedValues, type TraceLink } from '../suite/project';
+import { tl } from '../i18n';
 
 /** the editable state of one profile (undoable as a whole) */
 export interface TraceState {
@@ -77,7 +78,7 @@ type Listener = (what: { params: boolean; ui: boolean }) => void;
 
 const UI_PERSIST: (keyof UIState)[] = ['level', 'unit', 'view', 'showLines', 'showContours', 'showMesh', 'showDims', 'logScale', 'colormap', 'precision', 'targetOn', 'target', 'targetDiff', 'animate', 'lineDensity', 'autoPrecise', 'lens'];
 
-const TOPO_NAME = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Broadside-Stripline' } as const;
+const TOPO_NAME = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: tl('Broadside-Stripline') } as const;
 
 export class Store {
   params: Params;

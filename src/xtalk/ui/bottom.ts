@@ -8,8 +8,9 @@ import type { XBatch } from '../client';
 import { LineChart, type Series } from '../../ui/chart';
 import { fmt, toUnit, fromUnit, UNIT_LABEL } from '../../app/units';
 import { el, segmented, download, icon, toast } from '../../ui/dom';
+import { tl } from '../../i18n';
 
-const METHOD_HTML = `
+const METHOD_HTML = tl`
 <div class="method-grid">
   <div>
     <h4>Querschnitt</h4>
@@ -56,13 +57,13 @@ const METHOD_HTML = `
 </div>`;
 
 const SWEEP_KEYS: { key: XSweepKey; label: string; len: boolean; signal?: boolean; stacked?: boolean; same?: boolean }[] = [
-  { key: 'gap', label: 'D Abstand', len: true, same: true },
-  { key: 'len', label: 'ℓ gekoppelte Länge', len: true, signal: true },
-  { key: 'rise', label: 't_r Anstiegszeit (ps)', len: false, signal: true },
-  { key: 'h1', label: 'H₁ Höhe über der Ebene', len: true },
-  { key: 'w', label: 'W Leiterbreite', len: true },
-  { key: 'offset', label: 'X seitlicher Versatz', len: true, stacked: true },
-  { key: 'hs', label: 'Hₛ Abstand der Lagen', len: true, stacked: true },
+  { key: 'gap', label: tl('D Abstand'), len: true, same: true },
+  { key: 'len', label: tl('ℓ gekoppelte Länge'), len: true, signal: true },
+  { key: 'rise', label: tl('t_r Anstiegszeit (ps)'), len: false, signal: true },
+  { key: 'h1', label: tl('H₁ Höhe über der Ebene'), len: true },
+  { key: 'w', label: tl('W Leiterbreite'), len: true },
+  { key: 'offset', label: tl('X seitlicher Versatz'), len: true, stacked: true },
+  { key: 'hs', label: tl('Hₛ Abstand der Lagen'), len: true, stacked: true },
 ];
 
 interface SweepRow {
@@ -93,7 +94,7 @@ export class XBottom {
   private sN!: HTMLInputElement;
   private sBtn!: HTMLButtonElement;
   private sStatus = el('span', { class: 'muted small' });
-  private sStale = el('span', { class: 'stale-badge', title: 'Die Eingaben wurden seit dem Sweep geändert' }, ['veraltet']);
+  private sStale = el('span', { class: 'stale-badge', title: tl('Die Eingaben wurden seit dem Sweep geändert') }, [tl('veraltet')]);
   private sData: SweepRow[] = [];
   private sMeta: { key: XSweepKey; params: XParams } | null = null;
   private sRun = 0;
@@ -101,10 +102,10 @@ export class XBottom {
   constructor(private store: XStore, private batch: XBatch) {
     this.tabSeg = segmented<XBottomTab>(
       [
-        { value: 'time', label: 'Zeitbereich' },
-        { value: 'freq', label: 'Frequenzgang' },
+        { value: 'time', label: tl('Zeitbereich') },
+        { value: 'freq', label: tl('Frequenzgang') },
         { value: 'sweep', label: 'Sweep' },
-        { value: 'method', label: 'Methode' },
+        { value: 'method', label: tl('Methode') },
       ],
       () => store.ui.bottomTab,
       (v) => store.setUI({ bottomTab: v }),
@@ -112,16 +113,16 @@ export class XBottom {
     );
     this.unitSeg = segmented<'pct' | 'mv'>(
       [
-        { value: 'pct', label: '%', title: 'Bezogen auf den Aggressor-Sprung' },
-        { value: 'mv', label: 'mV', title: 'Bei dem eingestellten Signalhub' },
+        { value: 'pct', label: '%', title: tl('Bezogen auf den Aggressor-Sprung') },
+        { value: 'mv', label: 'mV', title: tl('Bei dem eingestellten Signalhub') },
       ],
       () => (store.ui.mv ? 'mv' : 'pct'),
       (v) => store.setUI({ mv: v === 'mv' }),
       'small',
     );
-    const csvT = el('button', { type: 'button', class: 'btn ghost', title: 'Spannungsverläufe als CSV' }, [icon('download'), 'CSV']);
+    const csvT = el('button', { type: 'button', class: 'btn ghost', title: tl('Spannungsverläufe als CSV') }, [icon('download'), 'CSV']);
     csvT.addEventListener('click', () => this.csvTime());
-    const csvF = el('button', { type: 'button', class: 'btn ghost', title: 'Frequenzgang als CSV' }, [icon('download'), 'CSV']);
+    const csvF = el('button', { type: 'button', class: 'btn ghost', title: tl('Frequenzgang als CSV') }, [icon('download'), 'CSV']);
     csvF.addEventListener('click', () => this.csvFreq());
     this.pages = {
       time: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.tNote, el('div', { class: 'tb-spacer' }), this.unitSeg.root, csvT]), this.tChart.root]),
@@ -162,21 +163,21 @@ export class XBottom {
     const mv = s.ui.mv;
     const unit = mv ? 'mV' : '%';
     if (!an || !p) {
-      this.tChart.set([], { xLabel: 't (ps)', yLabel: unit, xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: ['Noch kein Ergebnis', ''] });
+      this.tChart.set([], { xLabel: 't (ps)', yLabel: unit, xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: [tl('Noch kein Ergebnis'), ''] });
       return;
     }
     const w = an.waves;
     const k = mv ? p.swing : 100;
     const series: Series[] = [
-      { name: 'Victim nahes Ende (NEXT)', color: '#5fd4ff', points: decimate(w.vNear, w.dt, k) },
-      { name: 'Victim fernes Ende (FEXT)', color: '#c084fc', points: decimate(w.vFar, w.dt, k) },
+      { name: tl('Victim nahes Ende (NEXT)'), color: '#5fd4ff', points: decimate(w.vNear, w.dt, k) },
+      { name: tl('Victim fernes Ende (FEXT)'), color: '#c084fc', points: decimate(w.vFar, w.dt, k) },
     ];
     if (w.cmNear && s.ui.level === 'expert') {
-      series.push({ name: 'Gleichtakt nah', color: '#5fd4ff', dashed: true, points: decimate(w.cmNear, w.dt, k) });
-      series.push({ name: 'Gleichtakt fern', color: '#c084fc', dashed: true, points: decimate(w.cmFar!, w.dt, k) });
+      series.push({ name: tl('Gleichtakt nah'), color: '#5fd4ff', dashed: true, points: decimate(w.cmNear, w.dt, k) });
+      series.push({ name: tl('Gleichtakt fern'), color: '#c084fc', dashed: true, points: decimate(w.cmFar!, w.dt, k) });
     }
-    series.push({ name: 'Aggressor Eingang', color: 'rgba(255,138,92,0.75)', dashed: true, axis: 'right', points: decimate(w.aNear, w.dt, k) });
-    series.push({ name: 'Aggressor Ende', color: 'rgba(255,190,140,0.6)', dashed: true, axis: 'right', points: decimate(w.aFar, w.dt, k) });
+    series.push({ name: tl('Aggressor Eingang'), color: 'rgba(255,138,92,0.75)', dashed: true, axis: 'right', points: decimate(w.aNear, w.dt, k) });
+    series.push({ name: tl('Aggressor Ende'), color: 'rgba(255,190,140,0.6)', dashed: true, axis: 'right', points: decimate(w.aFar, w.dt, k) });
     const lim = s.ui.limitOn ? (s.ui.limit / 100) * k : undefined;
     this.tChart.set(series, {
       xLabel: 't (ps)',
@@ -185,19 +186,19 @@ export class XBottom {
       xFormat: (v) => fmt(v, 4),
       yFormat: (v) => fmt(v, 3),
       // on the side of the larger signal
-      hline: lim !== undefined ? { y: Math.sign((an.fig.next >= an.fig.fext ? an.fig.nextSigned : an.fig.fextSigned) || 1) * lim, label: `Grenzwert ${fmt(s.ui.limit, 3)} %` } : undefined,
+      hline: lim !== undefined ? { y: Math.sign((an.fig.next >= an.fig.fext ? an.fig.nextSigned : an.fig.fextSigned) || 1) * lim, label: tl`Grenzwert ${fmt(s.ui.limit, 3)} %` } : undefined,
       crossings: false,
     });
     const f = an.fig;
-    this.tNote.textContent = `Laufzeit t_d ${fmt(f.td, 4)} ps · NEXT dauert 2·t_d · FEXT kommt nach t_d`;
-    this.tNote.title = 'Sprung am Aggressor-Eingang zur Zeit 0; Bezug 100 % = Sprung am Leitungseingang';
+    this.tNote.textContent = tl`Laufzeit t_d ${fmt(f.td, 4)} ps · NEXT dauert 2·t_d · FEXT kommt nach t_d`;
+    this.tNote.title = tl('Sprung am Aggressor-Eingang zur Zeit 0; Bezug 100 % = Sprung am Leitungseingang');
   }
 
   // ---------------------------------------------------------------- frequency
   private drawFreq(): void {
     const an = this.an, p = this.params;
     if (!an || !p) {
-      this.fChart.set([], { xLabel: 'f (GHz)', yLabel: 'dB', xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: ['Noch kein Ergebnis', ''] });
+      this.fChart.set([], { xLabel: 'f (GHz)', yLabel: 'dB', xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: [tl('Noch kein Ergebnis'), ''] });
       return;
     }
     const key = `${p.len}|${p.fMax}`;
@@ -212,22 +213,22 @@ export class XBottom {
       [
         { name: 'NEXT', color: '#5fd4ff', points: pts(sp.next) },
         { name: 'FEXT', color: '#c084fc', points: pts(sp.fext) },
-        { name: 'Durchgang Aggressor', color: 'rgba(255,138,92,0.75)', dashed: true, axis: 'right', points: pts(sp.thru) },
+        { name: tl('Durchgang Aggressor'), color: 'rgba(255,138,92,0.75)', dashed: true, axis: 'right', points: pts(sp.thru) },
       ],
       {
         xLabel: 'f (GHz)',
-        yLabel: 'Übersprechen [dB]',
-        y2Label: 'Durchgang [dB]',
+        yLabel: tl('Übersprechen [dB]'),
+        y2Label: tl('Durchgang [dB]'),
         xFormat: (v) => fmt(v, 3),
         yFormat: (v) => fmt(v, 3),
-        hline: this.store.ui.limitOn ? { y: dB(this.store.ui.limit / 100), label: `Grenzwert ${fmt(this.store.ui.limit, 3)} %` } : undefined,
+        hline: this.store.ui.limitOn ? { y: dB(this.store.ui.limit / 100), label: tl`Grenzwert ${fmt(this.store.ui.limit, 3)} %` } : undefined,
         crossings: false,
       },
     );
     let mx = 0, at = 0;
     sp.next.forEach((v, i) => v > mx && ((mx = v), (at = sp.f[i])));
-    this.fNote.textContent = `NEXT höchstens ${fmt(dB(mx), 3)} dB bei ${fmt(at, 3)} GHz · Welligkeit alle ${fmt(500 / an.fig.td, 3)} GHz`;
-    this.fNote.title = '|V_Victim / V_Aggressor| bei Sinusanregung. Die Maxima liegen im Abstand 1/(2·t_d).';
+    this.fNote.textContent = tl`NEXT höchstens ${fmt(dB(mx), 3)} dB bei ${fmt(at, 3)} GHz · Welligkeit alle ${fmt(500 / an.fig.td, 3)} GHz`;
+    this.fNote.title = tl('|V_Victim / V_Aggressor| bei Sinusanregung. Die Maxima liegen im Abstand 1/(2·t_d).');
   }
 
   // ---------------------------------------------------------------- sweep
@@ -237,8 +238,8 @@ export class XBottom {
     this.sFrom = el('input', { type: 'text', inputmode: 'decimal', class: 'short' }) as HTMLInputElement;
     this.sTo = el('input', { type: 'text', inputmode: 'decimal', class: 'short' }) as HTMLInputElement;
     this.sN = el('input', { type: 'number', min: '3', max: '100', value: '15', class: 'short' }) as HTMLInputElement;
-    this.sBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), 'Sweep starten']) as HTMLButtonElement;
-    const csv = el('button', { type: 'button', class: 'btn ghost', title: 'CSV exportieren' }, [icon('download'), 'CSV']);
+    this.sBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), tl('Sweep starten')]) as HTMLButtonElement;
+    const csv = el('button', { type: 'button', class: 'btn ghost', title: tl('CSV exportieren') }, [icon('download'), 'CSV']);
     this.sKey.addEventListener('change', () => {
       s.setUI({ sweepKey: this.sKey.value as XSweepKey });
       this.defaultRange();
@@ -253,9 +254,9 @@ export class XBottom {
     return el('div', { class: 'page sweep' }, [
       el('div', { class: 'toolbar-row' }, [
         el('label', {}, ['Parameter ', this.sKey]),
-        el('label', {}, ['von ', this.sFrom]),
-        el('label', {}, ['bis ', this.sTo, el('span', { class: 'unit sweep-unit' })]),
-        el('label', {}, ['Punkte ', this.sN]),
+        el('label', {}, [tl('von '), this.sFrom]),
+        el('label', {}, [tl('bis '), this.sTo, el('span', { class: 'unit sweep-unit' })]),
+        el('label', {}, [tl('Punkte '), this.sN]),
         this.sBtn,
         csv,
         this.sStatus,
@@ -316,7 +317,7 @@ export class XBottom {
       this.sRun++;
       this.batch.cancel();
       this.setBusy(false);
-      this.sStatus.textContent = 'Abgebrochen';
+      this.sStatus.textContent = tl('Abgebrochen');
       return;
     }
     const key = this.sKey.value as XSweepKey;
@@ -325,7 +326,7 @@ export class XBottom {
     let a = parse(this.sFrom.value), b = parse(this.sTo.value);
     const n = Math.max(3, Math.min(100, Math.round(Number(this.sN.value) || 15)));
     if (!isFinite(a) || !isFinite(b) || a === b) {
-      toast('Ungültiger Bereich', 'err');
+      toast(tl('Ungültiger Bereich'), 'err');
       return;
     }
     if (d.len) (a = fromUnit(a, s.ui.unit)), (b = fromUnit(b, s.ui.unit));
@@ -350,7 +351,7 @@ export class XBottom {
       const sol = this.sol;
       if (!sol) return;
       for (const x of values) add(x, analyse(sol.C, sol.Cv, sol.layout, { ...p0, [key]: x }));
-      this.sStatus.textContent = `${n} Punkte · ${fmt(performance.now() - t0, 3)} ms`;
+      this.sStatus.textContent = tl`${n} Punkte · ${fmt(performance.now() - t0, 3)} ms`;
       this.sChart.root.classList.remove('busy');
       return;
     }
@@ -365,21 +366,21 @@ export class XBottom {
         else errs++;
         if (--open === 0) {
           this.setBusy(false);
-          this.sStatus.textContent = `${n - errs} Punkte · ${fmt((performance.now() - t0) / 1000, 2)} s${errs ? ` · ${errs} nicht lösbar` : ''}`;
+          this.sStatus.textContent = tl`${n - errs} Punkte · ${fmt((performance.now() - t0) / 1000, 2)} s${errs ? tl` · ${errs} nicht lösbar` : ''}`;
         }
       });
     }
   }
 
   private setBusy(b: boolean): void {
-    this.sBtn.replaceChildren(icon(b ? 'stop' : 'play'), b ? 'Stopp' : 'Sweep starten');
+    this.sBtn.replaceChildren(icon(b ? 'stop' : 'play'), b ? tl('Stopp') : tl('Sweep starten'));
     this.sBtn.classList.toggle('busy', b);
   }
 
   private drawSweep(): void {
     const s = this.store;
     if (!this.sMeta) {
-      this.sChart.set([], { xLabel: '', yLabel: '', xFormat: String, yFormat: String, empty: ['Parameter wählen und Sweep starten', 'NEXT und FEXT über einem Parameter'] });
+      this.sChart.set([], { xLabel: '', yLabel: '', xFormat: String, yFormat: String, empty: [tl('Parameter wählen und Sweep starten'), tl('NEXT und FEXT über einem Parameter')] });
       return;
     }
     const d = SWEEP_KEYS.find((k) => k.key === this.sMeta!.key)!;
@@ -394,12 +395,12 @@ export class XBottom {
       ],
       {
         xLabel: `${d.label}${d.len ? ` [${UNIT_LABEL[s.ui.unit]}]` : ''}`,
-        yLabel: `Übersprechen [${unit}]`,
+        yLabel: tl`Übersprechen [${unit}]`,
         xFormat: (v) => fmt(v, 4),
         yFormat: (v) => fmt(v, 3),
         xName: d.label.split(' ')[0],
         marker: conv(s.params[d.key] as number),
-        hline: s.ui.limitOn ? { y: (s.ui.limit / 100) * k, label: `Grenzwert ${fmt(s.ui.limit, 3)} %` } : undefined,
+        hline: s.ui.limitOn ? { y: (s.ui.limit / 100) * k, label: tl`Grenzwert ${fmt(s.ui.limit, 3)} %` } : undefined,
       },
     );
   }
@@ -416,7 +417,7 @@ export class XBottom {
       if (w.cmNear) row.push(w.cmNear[i] * 100, w.cmFar![i] * 100);
       lines.push(row.map((v, j) => (j ? v.toFixed(5) : v.toFixed(3))).join(';'));
     }
-    download('crosstalk-zeitbereich.csv', lines.join('\n'), 'text/csv');
+    download(tl('crosstalk-zeitbereich.csv'), lines.join('\n'), 'text/csv');
   }
 
   private csvFreq(): void {
@@ -426,7 +427,7 @@ export class XBottom {
     const dB = (v: number) => (20 * Math.log10(Math.max(v, 1e-12))).toFixed(4);
     const lines = ['f_GHz;NEXT_dB;FEXT_dB;thru_dB'];
     sp.f.forEach((f, i) => lines.push(`${fmt(f, 6)};${dB(sp.next[i])};${dB(sp.fext[i])};${dB(sp.thru[i])}`));
-    download('crosstalk-frequenzgang.csv', lines.join('\n'), 'text/csv');
+    download(tl('crosstalk-frequenzgang.csv'), lines.join('\n'), 'text/csv');
   }
 
   private csvSweep(): void {

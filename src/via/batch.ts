@@ -3,14 +3,15 @@
 import type { Stackup } from '../suite/stackup';
 import { computeVia } from './compute';
 import type { ViaParams } from './types';
+import { tl } from '../i18n';
 
 export type ViaTargetKey = 'antipad' | 'pad' | 'gndDist' | 'drill' | 'pitch';
 
 export const TARGET_KEYS: { key: ViaTargetKey; label: string; diffOnly?: boolean }[] = [
   { key: 'antipad', label: 'Antipad' },
   { key: 'pad', label: 'Pad' },
-  { key: 'gndDist', label: 'Abstand Masse-Vias' },
-  { key: 'drill', label: 'Bohrung' },
+  { key: 'gndDist', label: tl('Abstand Masse-Vias') },
+  { key: 'drill', label: tl('Bohrung') },
   { key: 'pitch', label: 'Pitch', diffOnly: true },
 ];
 
@@ -58,7 +59,7 @@ export function solveViaTarget(
   onStep: (x: number, z: number) => void = () => {},
 ): ViaTargetResult {
   let [lo, hi] = targetBounds(p, key);
-  if (!(hi > lo)) return { ok: false, value: p[key], z: NaN, message: 'Kein zulässiger Bereich für diesen Parameter' };
+  if (!(hi > lo)) return { ok: false, value: p[key], z: NaN, message: tl('Kein zulässiger Bereich für diesen Parameter') };
   const evalZ = (x: number, lv: number[]): number => {
     try {
       return computeVia(stack, { ...p, [key]: x }, lv).zvia;
@@ -71,7 +72,7 @@ export function solveViaTarget(
   let zlo = evalZ(lo, coarse), zhi = evalZ(hi, coarse);
   for (let i = 0; i < 8 && !isFinite(zlo); i++) (lo *= 1.08), (zlo = evalZ(lo, coarse));
   for (let i = 0; i < 8 && !isFinite(zhi); i++) (hi /= 1.08), (zhi = evalZ(hi, coarse));
-  if (!isFinite(zlo) || !isFinite(zhi)) return { ok: false, value: p[key], z: NaN, message: 'Geometrie im Suchbereich ungültig' };
+  if (!isFinite(zlo) || !isFinite(zhi)) return { ok: false, value: p[key], z: NaN, message: tl('Geometrie im Suchbereich ungültig') };
   onStep(lo, zlo);
   onStep(hi, zhi);
   const fl = zlo - target, fh = zhi - target;
@@ -82,7 +83,7 @@ export function solveViaTarget(
       ok: false,
       value: closer,
       z: zc,
-      message: `Ziel nicht erreichbar: Bereich ${zlo.toFixed(1)}–${zhi.toFixed(1)} Ω`,
+      message: tl`Ziel nicht erreichbar: Bereich ${zlo.toFixed(1)}–${zhi.toFixed(1)} Ω`,
     };
   }
   const solve = (a: number, b: number, fa: number, fb: number, lv: number[], tol: number) => {

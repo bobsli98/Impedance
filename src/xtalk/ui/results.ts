@@ -13,8 +13,9 @@ import { victimOf } from '../geometry';
 import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el, icon, toast } from '../../ui/dom';
 import type { Stage } from '../../app/solverClient';
+import { tl } from '../../i18n';
 
-const SIMPLE_ITEMS = new Set(['Z Aggressor', 'Z Victim', 'Laufzeit t_d', 'L_sat', 'K_b', 'NEXT', 'FEXT']);
+const SIMPLE_ITEMS = new Set(['Z Aggressor', 'Z Victim', tl('Laufzeit t_d'), 'L_sat', 'K_b', 'NEXT', 'FEXT']);
 export const METRIC_LABEL: Record<XMetric, string> = { next: 'NEXT', fext: 'FEXT', max: 'NEXT & FEXT' };
 /** the figure compared with the limit, in running text */
 export const METRIC_SHORT: Record<XMetric, string> = { next: 'NEXT', fext: 'FEXT', max: 'Maximum' };
@@ -62,10 +63,10 @@ export class XResults {
     const col = (label: string, title: string, val: HTMLElement, sub: HTMLElement, bar: HTMLElement) =>
       el('div', { class: 'xt-col', title }, [el('div', { class: 'xt-lbl' }, [label]), val, sub, bar]);
     this.hero = el('section', { class: 'card hero xt-hero' }, [
-      el('div', { class: 'hero-top' }, [el('div', { class: 'hero-label' }, ['Übersprechen auf das Victim']), this.status]),
+      el('div', { class: 'hero-top' }, [el('div', { class: 'hero-label' }, [tl('Übersprechen auf das Victim')]), this.status]),
       el('div', { class: 'xt-cols' }, [
-        col('NEXT', 'Near-End Crosstalk: Spitzenwert am nahen Ende des Victims (auf der Seite des Aggressor-Treibers), bezogen auf den Aggressor-Sprung', this.nextVal, this.nextSub, this.nextBar),
-        col('FEXT', 'Far-End Crosstalk: Spitzenwert am fernen Ende des Victims, bezogen auf den Aggressor-Sprung', this.fextVal, this.fextSub, this.fextBar),
+        col('NEXT', tl('Near-End Crosstalk: Spitzenwert am nahen Ende des Victims (auf der Seite des Aggressor-Treibers), bezogen auf den Aggressor-Sprung'), this.nextVal, this.nextSub, this.nextBar),
+        col('FEXT', tl('Far-End Crosstalk: Spitzenwert am fernen Ende des Victims, bezogen auf den Aggressor-Sprung'), this.fextVal, this.fextSub, this.fextBar),
       ]),
       this.heroSub,
     ]);
@@ -77,30 +78,30 @@ export class XResults {
     };
     this.limitInput.addEventListener('change', commit);
     this.limitInput.addEventListener('keydown', (e) => e.key === 'Enter' && commit());
-    this.metricSel = el('select', { class: 'target-key xt-metric', title: 'Welcher Wert den Grenzwert einhalten muss' }) as HTMLSelectElement;
+    this.metricSel = el('select', { class: 'target-key xt-metric', title: tl('Welcher Wert den Grenzwert einhalten muss') }) as HTMLSelectElement;
     for (const k of ['max', 'next', 'fext'] as XMetric[]) this.metricSel.append(el('option', { value: k }, [METRIC_LABEL[k]]));
     this.metricSel.addEventListener('change', () => store.setUI({ metric: this.metricSel.value as XMetric }));
-    this.spacingSel = el('select', { class: 'target-key xt-spacing', title: 'Was die Suche verändert: den kleinsten Wert, bei dem der Grenzwert eingehalten ist' }) as HTMLSelectElement;
+    this.spacingSel = el('select', { class: 'target-key xt-spacing', title: tl('Was die Suche verändert: den kleinsten Wert, bei dem der Grenzwert eingehalten ist') }) as HTMLSelectElement;
     this.spacingSel.append(
-      el('option', { value: 'hs', title: 'Kleinste Dicke des Dielektrikums zwischen den beiden Signallagen' }, ['Lagenabstand Hₛ']),
-      el('option', { value: 'offset', title: 'Kleinster seitlicher Versatz der Leiter zwischen den Lagen' }, ['Versatz X']),
+      el('option', { value: 'hs', title: tl('Kleinste Dicke des Dielektrikums zwischen den beiden Signallagen') }, [tl('Lagenabstand Hₛ')]),
+      el('option', { value: 'offset', title: tl('Kleinster seitlicher Versatz der Leiter zwischen den Lagen') }, [tl('Versatz X')]),
     );
     this.spacingSel.addEventListener('change', () => store.setUI({ spacingBy: this.spacingSel.value === 'offset' ? 'offset' : 'hs' }));
-    this.findBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('target'), 'Abstand finden']) as HTMLButtonElement;
+    this.findBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('target'), tl('Abstand finden')]) as HTMLButtonElement;
     this.findBtn.addEventListener('click', () => this.runSearch());
     this.setSearching(false);
     const limit = el('section', { class: 'card target' }, [
-      el('header', { class: 'card-head' }, [el('h3', {}, ['Grenzwert'])]),
+      el('header', { class: 'card-head' }, [el('h3', {}, [tl('Grenzwert')])]),
       el('div', { class: 'target-row' }, [this.metricSel, el('span', { class: 'xt-le' }, ['≤']), this.limitInput, el('span', { class: 'unit' }, ['%'])]),
       el('div', { class: 'target-row' }, [this.limitDev]),
       el('div', { class: 'target-row' }, [this.findLabel, this.spacingSel, this.findBtn]),
       this.progress,
     ]);
-    this.matCard = el('section', { class: 'card adv xt-mat-card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Leitungsmatrizen'])]), this.matrices]);
+    this.matCard = el('section', { class: 'card adv xt-mat-card' }, [el('header', { class: 'card-head' }, [el('h3', {}, [tl('Leitungsmatrizen')])]), this.matrices]);
     this.root = el('div', { class: 'results' }, [
       this.hero,
       limit,
-      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Kennwerte'])]), this.grid]),
+      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, [tl('Kennwerte')])]), this.grid]),
       this.matCard,
       this.notes,
       this.info,
@@ -132,8 +133,8 @@ export class XResults {
     const precise = current && this.last!.stage === 'final';
     const b = this.busy;
     this.status.className = 'chip status ' + (b ? (b === 'final' ? 'refining' : 'busy') : this.error ? 'error' : precise ? 'done' : 'live');
-    this.status.textContent = b === 'final' ? 'präzise …' : b ? 'live …' : this.error ? 'Fehler' : precise ? 'präzise' : 'live';
-    this.status.title = precise || b ? '' : 'Klicken: präzise rechnen (Strg+Enter)';
+    this.status.textContent = b === 'final' ? tl('präzise …') : b ? 'live …' : this.error ? tl('Fehler') : precise ? tl('präzise') : 'live';
+    this.status.title = precise || b ? '' : tl('Klicken: präzise rechnen (Strg+Enter)');
     this.status.onclick = precise || b ? null : () => this.onPrecise();
   }
 
@@ -148,14 +149,14 @@ export class XResults {
     this.findBtn.classList.toggle('busy', on);
     // between layers the choice of what to search stands next to it
     const stacked = spacingKey(this.store.params) !== 'gap';
-    this.findBtn.replaceChildren(icon(on ? 'stop' : 'target'), on ? 'Abbrechen' : stacked ? 'Finden' : 'Abstand finden');
+    this.findBtn.replaceChildren(icon(on ? 'stop' : 'target'), on ? tl('Abbrechen') : stacked ? tl('Finden') : tl('Abstand finden'));
   }
 
   private runSearch(): void {
     const s = this.store;
     if (this.batch.running) {
       this.cancelSearch();
-      this.progress.textContent = 'Abgebrochen';
+      this.progress.textContent = tl('Abgebrochen');
       return;
     }
     const p = { ...s.params };
@@ -164,33 +165,33 @@ export class XResults {
     const u = s.ui.unit;
     const limit = s.ui.limit / 100;
     this.setSearching(true);
-    this.progress.textContent = 'Suche …';
+    this.progress.textContent = tl('Suche …');
     let n = 0;
     const lv = X_LEVELS[s.ui.precision];
     findSpacing(p, s.ui.metric, limit, (q, levels) => this.batch.solve(q, levels), { coarse: [2, 3], fine: lv }, (x, v) => {
       n++;
-      this.progress.textContent = `Schritt ${n}: ${sym} ${fmtLen(x, u)} ${UNIT_LABEL[u]} → ${pct(v)} %`;
+      this.progress.textContent = tl`Schritt ${n}: ${sym} ${fmtLen(x, u)} ${UNIT_LABEL[u]} → ${pct(v)} %`;
     }, key)
       .then((r) => {
         this.setSearching(false);
         this.progress.textContent = '';
         // the profile may have changed meanwhile: apply only to the same inputs
         if (JSON.stringify(s.params) !== JSON.stringify(p)) {
-          toast(`Ergebnis verworfen: die Eingaben haben sich während der Suche geändert (${sym} ${fmtLen(r.value, u)} ${UNIT_LABEL[u]})`, 'err');
+          toast(tl`Ergebnis verworfen: die Eingaben haben sich während der Suche geändert (${sym} ${fmtLen(r.value, u)} ${UNIT_LABEL[u]})`, 'err');
           return;
         }
         const value = key === 'offset' ? Math.sign(p.offset || 1) * r.value : r.value;
         s.setParams({ [key]: value } as Partial<XParams>);
         const xv = `${sym} = ${fmtLen(r.value, u)} ${UNIT_LABEL[u]}`;
         // linked to the stackup: the layer distance is now a local value
-        const local = key === 'hs' && s.link && s.overrides.includes('hs') ? ' · weicht vom Lagenaufbau ab' : '';
+        const local = key === 'hs' && s.link && s.overrides.includes('hs') ? tl(' · weicht vom Lagenaufbau ab') : '';
         if (r.ok) toast(`${xv} → ${METRIC_SHORT[s.ui.metric]} ${pct(r.achieved)} %${local}`);
-        else toast(`${r.message ?? 'Grenzwert nicht genau erreicht'} – ${xv}${isFinite(r.achieved) ? `, ${pct(r.achieved)} %` : ''}`, 'err');
+        else toast(`${r.message ?? tl('Grenzwert nicht genau erreicht')} – ${xv}${isFinite(r.achieved) ? `, ${pct(r.achieved)} %` : ''}`, 'err');
       })
       .catch((e: Error) => {
         this.setSearching(false);
         this.progress.textContent = '';
-        if (e.message) toast('Fehler: ' + e.message, 'err');
+        if (e.message) toast(tl('Fehler: ') + e.message, 'err');
       });
   }
 
@@ -204,17 +205,17 @@ export class XResults {
     if (document.activeElement !== this.limitInput) this.limitInput.value = fmt(s.ui.limit, 3);
     this.metricSel.value = s.ui.metric;
     const key = spacingKey(p, s.ui.spacingBy);
-    this.findLabel.textContent = 'kleinster Abstand D';
+    this.findLabel.textContent = tl('kleinster Abstand D');
     this.findLabel.classList.toggle('hidden', key !== 'gap');
     this.spacingSel.classList.toggle('hidden', key === 'gap');
     this.spacingSel.value = s.ui.spacingBy;
     if (!this.batch.running) this.setSearching(false);
     this.findBtn.title =
       key === 'gap'
-        ? 'Sucht den kleinsten Abstand D, bei dem das Übersprechen den Grenzwert einhält (mehrere Querschnitte parallel)'
+        ? tl('Sucht den kleinsten Abstand D, bei dem das Übersprechen den Grenzwert einhält (mehrere Querschnitte parallel)')
         : key === 'hs'
-          ? 'Sucht die kleinste Dicke Hₛ des Dielektrikums zwischen den Lagen, bei der das Übersprechen den Grenzwert einhält. Die Abstände zu den Bezugsflächen bleiben.'
-          : 'Sucht den kleinsten seitlichen Versatz X zwischen den Lagen, bei dem das Übersprechen den Grenzwert einhält';
+          ? tl('Sucht die kleinste Dicke Hₛ des Dielektrikums zwischen den Lagen, bei der das Übersprechen den Grenzwert einhält. Die Abstände zu den Bezugsflächen bleiben.')
+          : tl('Sucht den kleinsten seitlichen Versatz X zwischen den Lagen, bei dem das Übersprechen den Grenzwert einhält');
 
     if (this.error) {
       this.nextVal.innerHTML = this.fextVal.innerHTML = '<span class="err">—</span>';
@@ -246,58 +247,58 @@ export class XResults {
     num(this.fextVal, f.fextSigned);
     this.nextSub.textContent = mv(f.next);
     this.fextSub.textContent = mv(f.fext);
-    this.nextSub.title = `bei ${fmt(p.swing, 4)} mV Signalhub; Spitze nach ${fmt(f.nextAt, 3)} ps`;
-    this.fextSub.title = `bei ${fmt(p.swing, 4)} mV Signalhub; Spitze nach ${fmt(f.fextAt, 3)} ps`;
+    this.nextSub.title = tl`bei ${fmt(p.swing, 4)} mV Signalhub; Spitze nach ${fmt(f.nextAt, 3)} ps`;
+    this.fextSub.title = tl`bei ${fmt(p.swing, 4)} mV Signalhub; Spitze nach ${fmt(f.fextAt, 3)} ps`;
     const lim = s.ui.limit / 100;
     const bar = (b: HTMLElement, v: number) => {
       const r = v / lim;
       const i = b.firstElementChild as HTMLElement;
       i.style.width = `${Math.min(100, r * 100)}%`;
       b.className = 'xt-bar ' + (r <= 0.8 ? 'good' : r <= 1 ? 'warn' : 'bad');
-      b.title = `${fmt(r * 100, 3)} % des Grenzwerts ${fmt(s.ui.limit, 3)} %`;
+      b.title = tl`${fmt(r * 100, 3)} % des Grenzwerts ${fmt(s.ui.limit, 3)} %`;
     };
     bar(this.nextBar, f.next);
     bar(this.fextBar, f.fext);
-    const term = { matched: 'angepasst', series: 'Serienabschluss', custom: 'eigene Abschlüsse' }[p.term];
+    const term = { matched: tl('angepasst'), series: tl('Serienabschluss'), custom: tl('eigene Abschlüsse') }[p.term];
     this.heroSub.textContent = `ℓ ${L(p.len)} · t_r ${fmt(p.rise, 3)} ps · ${term}`;
-    this.heroSub.title = `Netzfehler etwa ±${fmt(Math.max(sol.relErr, 1e-5) * 100, 1)} % (Kopplung, aus zwei Netzstufen geschätzt)`;
+    this.heroSub.title = tl`Netzfehler etwa ±${fmt(Math.max(sol.relErr, 1e-5) * 100, 1)} % (Kopplung, aus zwei Netzstufen geschätzt)`;
     // limit
     const m = metricOf(f, s.ui.metric);
     const ratio = m / lim;
     this.limitDev.className = 'target-dev xt-limit-dev ' + (ratio <= 0.8 ? 'good' : ratio <= 1 ? 'warn' : 'bad');
     this.limitDev.innerHTML =
       ratio <= 1
-        ? `✓ eingehalten <span>· ${METRIC_SHORT[s.ui.metric]} ${pct(m)} % = ${fmt(ratio * 100, 3)} % des Grenzwerts</span>`
-        : `✗ überschritten <span>· ${METRIC_SHORT[s.ui.metric]} ${pct(m)} % = ${fmt(ratio, 3)}× Grenzwert</span>`;
+        ? tl`✓ eingehalten <span>· ${METRIC_SHORT[s.ui.metric]} ${pct(m)} % = ${fmt(ratio * 100, 3)} % des Grenzwerts</span>`
+        : tl`✗ überschritten <span>· ${METRIC_SHORT[s.ui.metric]} ${pct(m)} % = ${fmt(ratio, 3)}× Grenzwert</span>`;
 
     // figures
     const c = f.coupling;
     const lay = sol.layout;
     const v = victimOf(p);
     const items: [string, string, string?, string?][] = [];
-    items.push(['Z Aggressor', `${fmt(f.zA, 4, true)} Ω`, lay.aggDiff ? 'Differenzielle Impedanz des Aggressors in dieser Anordnung' : 'Impedanz des Aggressors in dieser Anordnung (die anderen Leitungen auf Masse)']);
-    items.push(['Z Victim', `${fmt(f.zV, 4, true)} Ω`, v.diff ? 'Differenzielle Impedanz des Victims' : 'Impedanz des Victims']);
-    items.push(['NEXT', mv(f.next), `Spitze am nahen Ende nach ${fmt(f.nextAt, 3)} ps`]);
-    items.push(['FEXT', mv(f.fext), `Spitze am fernen Ende nach ${fmt(f.fextAt, 3)} ps`]);
-    items.push(['Laufzeit t_d', `${fmt(f.td, 4, true)} ps`, `Laufzeit über die gekoppelte Länge (${fmt(c.tpd, 4)} ps/mm)`]);
-    items.push(['L_sat', L(f.lsat), 'Sättigungslänge t_r/(2·t_pd): ab dieser Länge erreicht NEXT seinen Höchstwert K_b']);
-    items.push(['K_b', `${pct(c.kb)} %`, 'Rückwärts-Koppelkoeffizient (Lm/L + Cm/C)/4 eines Aggressors: NEXT bei gesättigter Länge und angepassten Enden. Das Vorzeichen folgt der Polarität (bei Paaren: welche Leitung näher liegt).']);
-    items.push(['K_f', Math.abs(c.kf * 1000) < 0.005 ? '≈ 0 ps/m' : `${fmt(c.kf * 1000, 4, true)} ps/m`, 'Vorwärts-Koppelkoeffizient ½(Cm/C − Lm/L)·t_pd: FEXT ≈ K_f·ℓ/t_r. In homogenem Dielektrikum (Stripline) null.']);
+    items.push(['Z Aggressor', `${fmt(f.zA, 4, true)} Ω`, lay.aggDiff ? tl('Differenzielle Impedanz des Aggressors in dieser Anordnung') : tl('Impedanz des Aggressors in dieser Anordnung (die anderen Leitungen auf Masse)')]);
+    items.push(['Z Victim', `${fmt(f.zV, 4, true)} Ω`, v.diff ? tl('Differenzielle Impedanz des Victims') : tl('Impedanz des Victims')]);
+    items.push(['NEXT', mv(f.next), tl`Spitze am nahen Ende nach ${fmt(f.nextAt, 3)} ps`]);
+    items.push(['FEXT', mv(f.fext), tl`Spitze am fernen Ende nach ${fmt(f.fextAt, 3)} ps`]);
+    items.push([tl('Laufzeit t_d'), `${fmt(f.td, 4, true)} ps`, tl`Laufzeit über die gekoppelte Länge (${fmt(c.tpd, 4)} ps/mm)`]);
+    items.push(['L_sat', L(f.lsat), tl('Sättigungslänge t_r/(2·t_pd): ab dieser Länge erreicht NEXT seinen Höchstwert K_b')]);
+    items.push(['K_b', `${pct(c.kb)} %`, tl('Rückwärts-Koppelkoeffizient (Lm/L + Cm/C)/4 eines Aggressors: NEXT bei gesättigter Länge und angepassten Enden. Das Vorzeichen folgt der Polarität (bei Paaren: welche Leitung näher liegt).')]);
+    items.push(['K_f', Math.abs(c.kf * 1000) < 0.005 ? '≈ 0 ps/m' : `${fmt(c.kf * 1000, 4, true)} ps/m`, tl('Vorwärts-Koppelkoeffizient ½(Cm/C − Lm/L)·t_pd: FEXT ≈ K_f·ℓ/t_r. In homogenem Dielektrikum (Stripline) null.')]);
     if (f.cmNext !== undefined) {
-      items.push(['NEXT Gleichtakt', `${pct(f.cmNext)} %`, 'Gleichtakt-Spannung (V₊ + V₋)/2 am nahen Ende des Victim-Paars']);
-      items.push(['FEXT Gleichtakt', `${pct(f.cmFext ?? 0)} %`, 'Gleichtakt-Spannung am fernen Ende des Victim-Paars']);
+      items.push([tl('NEXT Gleichtakt'), `${pct(f.cmNext)} %`, tl('Gleichtakt-Spannung (V₊ + V₋)/2 am nahen Ende des Victim-Paars')]);
+      items.push([tl('FEXT Gleichtakt'), `${pct(f.cmFext ?? 0)} %`, tl('Gleichtakt-Spannung am fernen Ende des Victim-Paars')]);
     }
-    items.push(['Cm/C', `${pct(c.cm)} %`, 'Kapazitive Kopplung: Koppelkapazität bezogen auf die Eigenkapazität']);
-    items.push(['Lm/L', `${pct(c.lm)} %`, 'Induktive Kopplung: Gegeninduktivität bezogen auf die Eigeninduktivität']);
+    items.push(['Cm/C', `${pct(c.cm)} %`, tl('Kapazitive Kopplung: Koppelkapazität bezogen auf die Eigenkapazität')]);
+    items.push(['Lm/L', `${pct(c.lm)} %`, tl('Induktive Kopplung: Gegeninduktivität bezogen auf die Eigeninduktivität')]);
     const md = an.modal;
     const eeff = [...md.eeff].sort((a, b) => a - b);
     const same = eeff[eeff.length - 1] - eeff[0] < 1e-3 * eeff[0];
-    const eeffText = same ? `${fmt(eeff[0], 4)} (alle gleich)` : eeff.length > 3 ? `${fmt(eeff[0], 4)} … ${fmt(eeff[eeff.length - 1], 4)} (${eeff.length} Moden)` : eeff.map((e) => fmt(e, 4)).join(' / ');
-    items.push(['εeff Moden', eeffText, `Effektive Permittivität der Ausbreitungsmoden: ${eeff.map((e) => fmt(e, 4)).join(' / ')}. Unterschiedliche Werte: inhomogenes Dielektrikum, FEXT ≠ 0`, 'wide']);
+    const eeffText = same ? tl`${fmt(eeff[0], 4)} (alle gleich)` : eeff.length > 3 ? tl`${fmt(eeff[0], 4)} … ${fmt(eeff[eeff.length - 1], 4)} (${eeff.length} Moden)` : eeff.map((e) => fmt(e, 4)).join(' / ');
+    items.push([tl('εeff Moden'), eeffText, tl`Effektive Permittivität der Ausbreitungsmoden: ${eeff.map((e) => fmt(e, 4)).join(' / ')}. Unterschiedliche Werte: inhomogenes Dielektrikum, FEXT ≠ 0`, 'wide']);
     if (!lay.stacked) {
       // H: to the nearest plane (between two planes the closer one)
       const h = p.topology === 'stripline' ? Math.min(p.h1, p.symmetric ? p.h1 : p.h2) : p.h1;
-      items.push(['D / H', fmt(p.gap / h, 3), 'Abstand bezogen auf die Höhe über der nächsten Bezugsebene (Faustregel: D ≥ 3·H für wenig Kopplung)']);
+      items.push(['D / H', fmt(p.gap / h, 3), tl('Abstand bezogen auf die Höhe über der nächsten Bezugsebene (Faustregel: D ≥ 3·H für wenig Kopplung)')]);
     }
     const shown = expert ? items : items.filter(([k]) => SIMPLE_ITEMS.has(k));
     this.grid.replaceChildren(...shown.map(([k, val, t, cls]) => el('div', { class: 'kv ' + (cls ?? ''), title: t ?? '' }, [el('span', {}, [k]), el('b', {}, [val])])));
@@ -314,9 +315,9 @@ export class XResults {
     };
     if (expert) {
       this.matrices.replaceChildren(
-        table('Kapazität C', sol.C, 1e12, 'pF/m'),
-        table('Induktivität L', md.L, 1e9, 'nH/m'),
-        el('div', { class: 'xt-mat-note muted' }, [`L = C₀⁻¹/c², c = ${fmt(C0 / 1e6, 4)} mm/ns; Nebendiagonale von C negativ (Maxwell-Form)`]),
+        table(tl('Kapazität C'), sol.C, 1e12, 'pF/m'),
+        table(tl('Induktivität L'), md.L, 1e9, 'nH/m'),
+        el('div', { class: 'xt-mat-note muted' }, [tl`L = C₀⁻¹/c², c = ${fmt(C0 / 1e6, 4)} mm/ns; Nebendiagonale von C negativ (Maxwell-Form)`]),
       );
     }
     this.matCard.style.display = expert ? '' : 'none';
@@ -327,15 +328,15 @@ export class XResults {
     const two = lay.conds.some((cc) => cc.role === 'a2');
     const kbAll = Math.max(Math.abs(c.kb) * (two ? 2 : 1), 1e-12);
     if (p.len < f.lsat && p.term === 'matched')
-      notes.push(`Die gekoppelte Länge (${L(p.len)}) ist kürzer als die Sättigungslänge ${L(f.lsat)}: NEXT erreicht nur ${fmt(Math.min(100, (f.next / kbAll) * 100), 3)} % ${two ? 'von 2·K_b (zwei Aggressoren)' : 'von K_b'}.`);
+      notes.push(tl`Die gekoppelte Länge (${L(p.len)}) ist kürzer als die Sättigungslänge ${L(f.lsat)}: NEXT erreicht nur ${fmt(Math.min(100, (f.next / kbAll) * 100), 3)} % ${two ? tl('von 2·K_b (zwei Aggressoren)') : tl('von K_b')}.`);
     if (lay.aggDiff !== lay.vicDiff && Math.abs(c.kb) < 1e-5 && f.next < 1e-5)
-      notes.push('Symmetrische Anordnung: die beiden Leiter des Paars koppeln gleich stark und gegenphasig, ihre Beiträge heben sich auf.');
-    if (same) notes.push('Homogenes Dielektrikum: alle Moden laufen gleich schnell, kapazitive und induktive Kopplung heben sich am fernen Ende auf. FEXT ist sehr klein.');
-    if (p.topology === 'microstrip' && f.fext > f.next) notes.push('Microstrip: FEXT wächst mit der Länge und kürzerer Anstiegszeit; eingebettete Lagen oder Stripline senken es stark.');
-    if (p.guard && p.term !== 'matched') notes.push('Guard-Leiterbahn: ideal an Masse angenommen (Vias in kurzen Abständen); eine schwach angebundene Guard kann Übersprechen auch erhöhen.');
-    else if (p.guard) notes.push('Guard-Leiterbahn: ideal an Masse angenommen (Vias in kurzen Abständen entlang der Leitung).');
-    if (p.term === 'series') notes.push('Serienabschluss: die fernen Enden sind offen, FEXT steigt dort bis auf das Doppelte, und auch der reflektierte Aggressor spricht über. NEXT läuft in den angepassten Treiber.');
+      notes.push(tl('Symmetrische Anordnung: die beiden Leiter des Paars koppeln gleich stark und gegenphasig, ihre Beiträge heben sich auf.'));
+    if (same) notes.push(tl('Homogenes Dielektrikum: alle Moden laufen gleich schnell, kapazitive und induktive Kopplung heben sich am fernen Ende auf. FEXT ist sehr klein.'));
+    if (p.topology === 'microstrip' && f.fext > f.next) notes.push(tl('Microstrip: FEXT wächst mit der Länge und kürzerer Anstiegszeit; eingebettete Lagen oder Stripline senken es stark.'));
+    if (p.guard && p.term !== 'matched') notes.push(tl('Guard-Leiterbahn: ideal an Masse angenommen (Vias in kurzen Abständen); eine schwach angebundene Guard kann Übersprechen auch erhöhen.'));
+    else if (p.guard) notes.push(tl('Guard-Leiterbahn: ideal an Masse angenommen (Vias in kurzen Abständen entlang der Leitung).'));
+    if (p.term === 'series') notes.push(tl('Serienabschluss: die fernen Enden sind offen, FEXT steigt dort bis auf das Doppelte, und auch der reflektierte Aggressor spricht über. NEXT läuft in den angepassten Treiber.'));
     this.notes.replaceChildren(...notes.map((t) => el('div', { class: 'warn-item info' }, ['ℹ ', t])));
-    this.info.innerHTML = `<span>Netz ±${fmt(Math.max(sol.relErr, 1e-5) * 100, 1)} %</span><span>Stufen ${sol.levels.join('+')}</span><span>${sol.nodes} Knoten</span><span>${fmt(sol.ms, 3)} ms</span><span>${n} Leiter</span><span>${an.waves.count} Zeitschritte</span>`;
+    this.info.innerHTML = tl`<span>Netz ±${fmt(Math.max(sol.relErr, 1e-5) * 100, 1)} %</span><span>Stufen ${sol.levels.join('+')}</span><span>${sol.nodes} Knoten</span><span>${fmt(sol.ms, 3)} ms</span><span>${n} Leiter</span><span>${an.waves.count} Zeitschritte</span>`;
   }
 }

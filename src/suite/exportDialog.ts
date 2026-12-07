@@ -15,6 +15,7 @@ import { chainText, channelAutoName, channelLength } from '../channel/resolve';
 import { reportHTML } from './report';
 import { ReportRunner } from './reportClient';
 import './suite.css';
+import { tl, dec } from '../i18n';
 
 export interface ProjectDialogOptions {
   unit: LengthUnit;
@@ -26,7 +27,7 @@ export interface ProjectDialogOptions {
   onStored: () => void;
 }
 
-const fileName = (name: string, ext: string) => `${(name || 'impedanzprofile').replace(/[^\wäöüÄÖÜß.-]+/g, '_').slice(0, 60)}.${ext}`;
+const fileName = (name: string, ext: string) => `${(name || tl('impedanzprofile')).replace(/[^\wäöüÄÖÜß.-]+/g, '_').slice(0, 60)}.${ext}`;
 
 export function openProjectDialog(o: ProjectDialogOptions): void {
   o.flush();
@@ -35,7 +36,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   let busy = false;
   let closed = false;
 
-  const frame = el('iframe', { class: 'report-frame', title: 'Berichtsvorschau' }) as HTMLIFrameElement;
+  const frame = el('iframe', { class: 'report-frame', title: tl('Berichtsvorschau') }) as HTMLIFrameElement;
   // the preview is laid out as wide as the printed page and scaled to fit:
   // A4 landscape minus the 12 mm margins is 273 mm = 1032 px, plus the 18 px body margins on screen
   const PAGE_W = 1032 + 2 * 18;
@@ -49,30 +50,30 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   const ro = new ResizeObserver(fit);
   ro.observe(sheet);
   const status = el('span', { class: 'rep-status' });
-  const nameIn = el('input', { type: 'text', class: 'rep-name', placeholder: 'Projektname (für den Bericht)', maxlength: '80', value: loadProject().name }) as HTMLInputElement;
+  const nameIn = el('input', { type: 'text', class: 'rep-name', placeholder: tl('Projektname (für den Bericht)'), maxlength: '80', value: loadProject().name }) as HTMLInputElement;
   nameIn.addEventListener('change', () => {
     updateProject((p) => (p.name = nameIn.value.trim()));
     model.name = nameIn.value.trim();
     render();
   });
 
-  const count = (n: number, what: string) => (n ? `${n} ${what}-Profil${n === 1 ? '' : 'e'}` : '');
+  const count = (n: number, what: string) => (!n ? '' : n === 1 ? tl`${n} ${what}-Profil` : tl`${n} ${what}-Profile`);
   const html = () => reportHTML(model, { unit: o.unit, date: new Date(), pending: busy });
   function render(): void {
     frame.srcdoc = html();
     const n = model.traces.length + model.vias.length + model.xtalks.length + model.channels.length;
     const missing = [...model.traces, ...model.vias, ...model.xtalks, ...model.channels].filter((r) => !r.result && !r.error).length;
     const parts = [
-      count(model.traces.length, 'Leiterbahn'),
+      count(model.traces.length, tl('Leiterbahn')),
       count(model.vias.length, 'Via'),
       count(model.xtalks.length, 'Crosstalk'),
-      count(model.channels.length, 'Kanal'),
+      count(model.channels.length, tl('Kanal')),
     ].filter(Boolean);
     status.textContent = busy
-      ? `Berechne fehlende Ergebnisse … noch ${missing}`
+      ? tl`Berechne fehlende Ergebnisse … noch ${missing}`
       : n
-        ? `Im Bericht: ${parts.length > 1 ? parts.slice(0, -1).join(', ') + ' und ' + parts[parts.length - 1] : parts[0]}`
-        : 'Kein Profil ausgewählt';
+        ? tl`Im Bericht: ${parts.length > 1 ? parts.slice(0, -1).join(', ') + tl(' und ') + parts[parts.length - 1] : parts[0]}`
+        : tl('Kein Profil ausgewählt');
     for (const b of [printBtn, csvBtn, htmlBtn]) b.disabled = busy || !n;
   }
 
@@ -89,7 +90,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       return el('label', { class: 'rep-item' + (on ? '' : ' off') }, [
         box,
         el('span', { class: 'rep-item-name', title: name }, [name]),
-        untouched ? el('span', { class: 'rep-item-note', title: 'Noch die Standardwerte des Tools' }, ['Standard']) : '',
+        untouched ? el('span', { class: 'rep-item-note', title: tl('Noch die Standardwerte des Tools') }, ['Standard']) : '',
       ]);
     };
     // the same numbering as the profile tabs, so equal names stay apart
@@ -117,11 +118,11 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       }),
     );
     const group = (title: string, rows: HTMLElement[]) =>
-      rows.length ? [el('div', { class: 'rep-group' }, [title]), ...rows] : [el('div', { class: 'rep-group' }, [title]), el('div', { class: 'rep-empty' }, ['keine'])];
+      rows.length ? [el('div', { class: 'rep-group' }, [title]), ...rows] : [el('div', { class: 'rep-group' }, [title]), el('div', { class: 'rep-empty' }, [tl('keine')])];
     list.replaceChildren(
-      el('div', { class: 'rep-list-head' }, ['Im Bericht']),
+      el('div', { class: 'rep-list-head' }, [tl('Im Bericht')]),
       ...group(
-        'Leiterbahnen',
+        tl('Leiterbahnen'),
         p.traces.map((t, i) => row('traces', t.id, tNames[i], inReport('traces', t), isUntouched('traces', t))),
       ),
       ...group(
@@ -133,7 +134,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         p.xtalks.map((x, i) => row('xtalks', x.id, xNames[i], inReport('xtalks', x), isUntouched('xtalks', x))),
       ),
       ...group(
-        'Kanäle',
+        tl('Kanäle'),
         p.channels.map((c, i) => row('channels', c.id, cNames[i], inReport('channels', c), isUntouched('channels', c))),
       ),
     );
@@ -192,7 +193,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       await j();
       if (closed) return;
       const missing = [...model.traces, ...model.vias, ...model.xtalks, ...model.channels].filter((r) => !r.result && !r.error).length;
-      status.textContent = `Berechne fehlende Ergebnisse … noch ${missing}`;
+      status.textContent = tl`Berechne fehlende Ergebnisse … noch ${missing}`;
     }
     busy = false;
     // keep them with the profiles, so the next export is immediate
@@ -219,9 +220,9 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
     render();
   }
 
-  const printBtn = el('button', { type: 'button', class: 'btn primary', title: 'Bericht drucken oder im Druckdialog als PDF speichern' }, [icon('download'), 'Drucken / PDF']) as HTMLButtonElement;
+  const printBtn = el('button', { type: 'button', class: 'btn primary', title: tl('Bericht drucken oder im Druckdialog als PDF speichern') }, [icon('download'), tl('Drucken / PDF')]) as HTMLButtonElement;
   printBtn.addEventListener('click', () => frame.contentWindow?.print());
-  const csvBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Impedanztabelle für Tabellenkalkulation (Semikolon, Dezimalkomma)' }, ['CSV']) as HTMLButtonElement;
+  const csvBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Impedanztabelle für Tabellenkalkulation (Semikolon, Dezimalkomma)') }, ['CSV']) as HTMLButtonElement;
   csvBtn.addEventListener('click', () => {
     const csv = profilesCSV({
       stack: model.shared,
@@ -231,7 +232,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       channels: model.channels.map((r) => ({
         name: r.profile.name || channelAutoName(r.params, r.items),
         params: r.params,
-        chain: chainText(r.items, r.params.diff, (mm) => `${String(Number(toUnit(mm, o.unit).toPrecision(4))).replace('.', ',')} ${UNIT_LABEL[o.unit]}`),
+        chain: chainText(r.items, r.params.diff, (mm) => `${dec(String(Number(toUnit(mm, o.unit).toPrecision(4))))} ${UNIT_LABEL[o.unit]}`),
         len: channelLength(r.params),
         result: r.result,
         error: r.error,
@@ -240,14 +241,14 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
     });
     download(fileName(model.name, 'csv'), csv, 'text/csv;charset=utf-8');
   });
-  const htmlBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Bericht als HTML-Datei' }, ['HTML']) as HTMLButtonElement;
+  const htmlBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Bericht als HTML-Datei') }, ['HTML']) as HTMLButtonElement;
   htmlBtn.addEventListener('click', () => download(fileName(model.name, 'html'), html(), 'text/html;charset=utf-8'));
-  const saveBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Lagenaufbau und alle Profile in einer Datei' }, [icon('download'), 'Projekt speichern']);
+  const saveBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Lagenaufbau und alle Profile in einer Datei') }, [icon('download'), tl('Projekt speichern')]);
   saveBtn.addEventListener('click', () => {
     o.flush();
-    download(fileName(model.name || 'projekt', 'json'), JSON.stringify(projectFile(loadProject(), loadStackup()), null, 1), 'application/json');
+    download(fileName(model.name || tl('projekt'), 'json'), JSON.stringify(projectFile(loadProject(), loadStackup()), null, 1), 'application/json');
   });
-  const loadBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Projektdatei laden: ersetzt Lagenaufbau und alle Profile' }, [icon('upload'), 'Projekt laden …']);
+  const loadBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Projektdatei laden: ersetzt Lagenaufbau und alle Profile') }, [icon('upload'), tl('Projekt laden …')]);
   loadBtn.addEventListener('click', () => {
     const inp = el('input', { type: 'file', accept: '.json,application/json' }) as HTMLInputElement;
     inp.addEventListener('change', async () => {
@@ -257,7 +258,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         const { project, stackup } = parseProjectFile(await f.text());
         const cur = loadProject();
         const n = cur.traces.length + cur.vias.length + cur.xtalks.length + cur.channels.length;
-        if (n && !confirm(`Das aktuelle Projekt (${n} Profile) und den Lagenaufbau durch „${project.name || f.name}“ ersetzen?`)) return;
+        if (n && !confirm(tl`Das aktuelle Projekt (${n} Profile) und den Lagenaufbau durch „${project.name || f.name}“ ersetzen?`)) return;
         saveStackup(stackup);
         saveProject(project);
         o.onImported();
@@ -266,11 +267,11 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
         renderList();
         render();
         toast(
-          `Projekt geladen: ${project.traces.length} Leiterbahn-, ${project.vias.length} Via-, ${project.xtalks.length} Crosstalk-Profile, ${project.channels.length} Kan${project.channels.length === 1 ? 'al' : 'äle'}`,
+          tl`Projekt geladen: ${project.traces.length} Leiterbahn-, ${project.vias.length} Via-, ${project.xtalks.length} Crosstalk-Profile, ${project.channels.length === 1 ? tl`${1} Kanal` : tl`${project.channels.length} Kanäle`}`,
         );
         void computeMissing();
       } catch (e) {
-        toast(String((e as Error).message || 'Datei konnte nicht gelesen werden'), 'err');
+        toast(String((e as Error).message || tl('Datei konnte nicht gelesen werden')), 'err');
       }
     });
     inp.click();
@@ -286,12 +287,12 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') close();
   };
-  const closeBtn = el('button', { type: 'button', class: 'btn ghost' }, ['Schließen']);
+  const closeBtn = el('button', { type: 'button', class: 'btn ghost' }, [tl('Schließen')]);
   closeBtn.addEventListener('click', close);
-  const dialog = el('div', { class: 'modal rep-modal', role: 'dialog', 'aria-label': 'Profile und Export' }, [
-    el('header', { class: 'modal-head' }, [el('h3', {}, ['Profile & Export']), nameIn]),
+  const dialog = el('div', { class: 'modal rep-modal', role: 'dialog', 'aria-label': tl('Profile und Export') }, [
+    el('header', { class: 'modal-head' }, [el('h3', {}, [tl('Profile & Export')]), nameIn]),
     el('p', { class: 'muted small' }, [
-      'Die Profile aller Tools mit dem Lagenaufbau. Links wählst du, was in Bericht und CSV kommt. Fehlende oder veraltete Ergebnisse werden mit Standardpräzision nachgerechnet; verknüpfte Profile nehmen den aktuellen Lagenaufbau.',
+      tl('Die Profile aller Tools mit dem Lagenaufbau. Links wählst du, was in Bericht und CSV kommt. Fehlende oder veraltete Ergebnisse werden mit Standardpräzision nachgerechnet; verknüpfte Profile nehmen den aktuellen Lagenaufbau.'),
     ]),
     el('div', { class: 'rep-body' }, [list, sheet]),
     el('footer', { class: 'modal-foot' }, [loadBtn, saveBtn, status, el('div', { class: 'tb-spacer' }), csvBtn, htmlBtn, printBtn, closeBtn]),

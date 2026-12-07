@@ -13,6 +13,7 @@ import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el } from '../../ui/dom';
 import { HiDPICanvas, niceStep, tag, COPPER } from './draw';
 import { sideSlice, paintSlice, probe, type Slice2D } from './fieldSlice';
+import { tl } from '../../i18n';
 
 interface Frame {
   /** main area in px */
@@ -289,8 +290,8 @@ export class SideView {
     const yIn = this.Y(f, (zz.cuTop[p.entry] + zz.cuBot[p.entry]) / 2);
     const yOut = this.Y(f, (zz.cuTop[p.exit] + zz.cuBot[p.exit]) / 2);
     const yTagOut = yOut + (p.exit > p.entry ? 13 : -13);
-    tag(ctx, 'Signal ein', f.x0 + 6, yIn + (p.entry < p.exit ? -13 : 13), { color: '#ffd2a0' });
-    tag(ctx, 'Signal aus', f.x0 + f.w - 6, yTagOut, { color: '#ffd2a0', align: 'right' });
+    tag(ctx, tl('Signal ein'), f.x0 + 6, yIn + (p.entry < p.exit ? -13 : 13), { color: '#ffd2a0' });
+    tag(ctx, tl('Signal aus'), f.x0 + f.w - 6, yTagOut, { color: '#ffd2a0', align: 'right' });
     // dielectric annotations (geometry view)
     if (!field) {
       ctx.fillStyle = 'rgba(150,200,160,0.75)';
@@ -328,11 +329,11 @@ export class SideView {
     const [sx, sy] = sigCentres(p)[0];
     const conn = connection(p);
     const gndCut = gndPositions(p).some(([gx, gy]) => Math.abs(conn.axis === 'x' ? gy - sy : gx - sx) < rg);
-    const cutTxt = (p.diff ? 'Schnitt durch Via + längs der Leiterbahnen' : 'Schnitt längs der Leiterbahnen') + (p.gnd > 0 && !gndCut ? ' · Masse-Vias liegen daneben' : '');
+    const cutTxt = (p.diff ? tl('Schnitt durch Via + längs der Leiterbahnen') : tl('Schnitt längs der Leiterbahnen')) + (p.gnd > 0 && !gndCut ? tl(' · Masse-Vias liegen daneben') : '');
     if (field) {
-      const txt = `3D-Feld${p.diff ? ', Gegentakt' : ''} · ${cutTxt}`;
+      const txt = tl`3D-Feld${p.diff ? tl(', Gegentakt') : ''} · ${cutTxt}`;
       tag(ctx, txt, f.x0 + 6, f.y0 - 14, { color: 'rgba(210,222,235,0.85)' });
-      const st = this.status ?? (this.field && this.field.omitted ? `${this.field.omitted} Masse-Via${this.field.omitted > 1 ? 's' : ''} auf der Leiterbahn – im Feld weggelassen` : null);
+      const st = this.status ?? (this.field && this.field.omitted ? tl`${this.field.omitted} Masse-Via${this.field.omitted > 1 ? 's' : ''} auf der Leiterbahn – im Feld weggelassen` : null);
       if (st) tag(ctx, st, f.x0 + f.w - 6, f.y0 - 14, { align: 'right', color: st.startsWith('⚠') ? '#f87171' : '#e8b27a' });
     } else tag(ctx, cutTxt, f.x0 + 6, f.y0 - 14, { color: 'rgba(210,222,235,0.7)' });
   }
@@ -348,7 +349,7 @@ export class SideView {
     ctx.fillStyle = 'rgba(210,222,235,0.75)';
     ctx.font = '600 11px var(--font-ui, system-ui)';
     ctx.textAlign = 'left';
-    ctx.fillText(p.diff ? 'Z_diff lokal' : 'Z lokal', x0, f.y0 - 12);
+    ctx.fillText(p.diff ? tl('Z_diff lokal') : tl('Z lokal'), x0, f.y0 - 12);
     if (!res) return;
     const k = p.diff ? 2 : 1;
     const prof = profile(res.odd).map((s) => ({ ...s, zl: s.zl * k }));
@@ -399,7 +400,7 @@ export class SideView {
       prev = { x: xs, y: yb, part: s.part };
     }
     ctx.textAlign = 'left';
-    tag(ctx, `Ziel/Port ${fmt(zref, 3)} Ω`, x0 + 2, yB + 30, { color: '#86efac', bg: 'transparent' });
+    tag(ctx, tl`Ziel/Port ${fmt(zref, 3)} Ω`, x0 + 2, yB + 30, { color: '#86efac', bg: 'transparent' });
   }
 
   private updateTip(): void {
@@ -415,7 +416,7 @@ export class SideView {
     const lines: string[] = [];
     if (band.kind === 'cu') {
       const c = st.cu[band.idx];
-      lines.push(`<b>${c.name}</b> · ${c.role === 'plane' ? 'Ebene' : 'Signallage'} · ${fmtLen(c.t * 1000, 'mm', 3)} µm`);
+      lines.push(`<b>${c.name}</b> · ${c.role === 'plane' ? tl('Ebene') : tl('Signallage')} · ${fmtLen(c.t * 1000, 'mm', 3)} µm`);
     } else {
       const d = st.diel[band.idx];
       lines.push(`<b>${d.type === 'core' ? 'Core' : 'Prepreg'}</b> · ${fmtLen(d.h, u, 3)} ${UNIT_LABEL[u]} · εr ${fmt(d.er, 3)} · tan δ ${fmt(d.tand, 2)}`);
@@ -425,13 +426,13 @@ export class SideView {
       const s = res.odd.slices.find((sl) => z >= sl.z0 && z <= sl.z1);
       if (s) {
         const zl = Math.sqrt(s.L / s.C) * (p.diff ? 2 : 1);
-        lines.push(`Z lokal <b>${fmt(zl, 3)} Ω</b> · ${s.part === 'path' ? 'Signalpfad' : 'Stub'}`);
+        lines.push(tl`Z lokal <b>${fmt(zl, 3)} Ω</b> · ${s.part === 'path' ? tl('Signalpfad') : 'Stub'}`);
         lines.push(`C ${fmt((s.C / ((s.z1 - s.z0) * 1e-3)) * 1e12 * 1e-3, 3)} pF/mm · L ${fmt((s.L / ((s.z1 - s.z0) * 1e-3)) * 1e9 * 1e-3, 3)} nH/mm`);
       }
     }
     const sl = this.store.ui.field !== 'geometry' && this.fresh ? this.cutSlice() : null;
     const pr = sl ? probe(sl, (h.x - f.cx) / f.s, z) : null;
-    if (pr) lines.push(`|E| ${fmt(pr.e, 3)} V/mm · φ ${fmt(pr.phi, 3)} V <span class="muted">(bei ${p.diff ? '±1' : '1'} V)</span>`);
+    if (pr) lines.push(tl`|E| ${fmt(pr.e, 3)} V/mm · φ ${fmt(pr.phi, 3)} V <span class="muted">(bei ${p.diff ? '±1' : '1'} V)</span>`);
     this.tip.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
     this.tip.classList.remove('hidden');
     const tw = this.tip.offsetWidth;

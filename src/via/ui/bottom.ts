@@ -4,8 +4,9 @@ import { sweep, tdr, sParams, dB } from '../line';
 import { LineChart, type Series } from '../../ui/chart';
 import { fmt } from '../../app/units';
 import { el, segmented, download, icon } from '../../ui/dom';
+import { tl } from '../../i18n';
 
-const METHOD_HTML = `
+const METHOD_HTML = tl`
 <div class="method-grid">
   <div>
     <h4>Modell</h4>
@@ -46,7 +47,9 @@ const METHOD_HTML = `
       Port-Impedanz; Paare zeigen die Gegentaktparameter Sdd.</li>
       <li><b>TDR:</b> Sprungantwort aus S11 (Gauß-Flanke, 10–90 %) per FFT, mit
       Z = Z_ref·(1+ρ)/(1−ρ).</li>
-      <li><b>Stub-Resonanz:</b> f = 1/(4·τ_Stub); dort bricht S21 ein. Rückbohren verkürzt den Stub.</li>
+      <li><b>Stub-Resonanz:</b> der Einbruch von S21 durch den längeren Stub, aus dem Leitungsmodell.
+      Er liegt unter der λ/4-Abschätzung f = 1/(4·τ_Stub), weil Pads und Antipads den Stub
+      kapazitiv belasten. Rückbohren verkürzt den Stub.</li>
     </ul>
     <h4>Grenzen</h4>
     <p>Das Modell ist quasistatisch. Es gilt, solange die Ebenenabstände klein gegen die
@@ -70,15 +73,15 @@ export class ViaBottom {
   constructor(private store: ViaStore) {
     this.tabSeg = segmented<ViaBottomTab>(
       [
-        { value: 'sparam', label: 'Frequenzgang' },
+        { value: 'sparam', label: tl('Frequenzgang') },
         { value: 'tdr', label: 'TDR' },
-        { value: 'method', label: 'Methode' },
+        { value: 'method', label: tl('Methode') },
       ],
       () => store.ui.bottomTab,
       (v) => store.setUI({ bottomTab: v }),
       'tabs',
     );
-    const csv = el('button', { type: 'button', class: 'btn ghost', title: 'S-Parameter als CSV' }, [icon('download'), 'CSV']);
+    const csv = el('button', { type: 'button', class: 'btn ghost', title: tl('S-Parameter als CSV') }, [icon('download'), 'CSV']);
     csv.addEventListener('click', () => this.exportCSV());
     this.pages = {
       sparam: el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [this.sNote, el('div', { class: 'tb-spacer' }), csv]), this.sChart.root]),
@@ -102,8 +105,8 @@ export class ViaBottom {
     for (const [k, pg] of Object.entries(this.pages)) pg.classList.toggle('hidden', k !== s.ui.bottomTab);
     const r = this.res;
     if (!r) {
-      this.sChart.set([], { xLabel: 'f (GHz)', yLabel: 'dB', xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: ['Noch kein Ergebnis', ''] });
-      this.tChart.set([], { xLabel: 't (ps)', yLabel: 'Ω', xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: ['Noch kein Ergebnis', ''] });
+      this.sChart.set([], { xLabel: 'f (GHz)', yLabel: 'dB', xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: [tl('Noch kein Ergebnis'), ''] });
+      this.tChart.set([], { xLabel: 't (ps)', yLabel: 'Ω', xFormat: (v) => fmt(v, 3), yFormat: (v) => fmt(v, 3), empty: [tl('Noch kein Ergebnis'), ''] });
       return;
     }
     const p = s.params;
@@ -130,8 +133,8 @@ export class ViaBottom {
         xName: 'f',
       });
       // the notch as in the key figures (found exactly, not on the plot's grid)
-      const notch = r.stubLen > 0.02 && isFinite(r.fStub) && r.fStub < p.fMax ? ` · Einbruch bei ${fmt(r.fStub, 3)} GHz (${fmt(dB(sParams(r.odd, r.fStub, zref).s21), 3)} dB)` : '';
-      this.sNote.textContent = `Ports ${fmt(zref, 3)} Ω${r.diff ? ' differenziell' : ''}${notch}`;
+      const notch = r.stubLen > 0.02 && isFinite(r.fStub) && r.fStub < p.fMax ? tl` · Einbruch bei ${fmt(r.fStub, 3)} GHz (${fmt(dB(sParams(r.odd, r.fStub, zref).s21), 3)} dB)` : '';
+      this.sNote.textContent = tl`Ports ${fmt(zref, 3)} Ω${r.diff ? tl(' differenziell') : ''}${notch}`;
     } else if (s.ui.bottomTab === 'tdr') {
       const tEnd = Math.max(60, 2 * (r.delay + Math.max(r.odd.tstubTop, r.odd.tstubBot)) * 1e12 + 5 * p.rise);
       const k = r.diff ? 2 : 1;
@@ -144,7 +147,7 @@ export class ViaBottom {
         hline: { y: zref, label: `${fmt(zref, 3)} Ω` },
       });
       const zmin = Math.min(...t.z) * k;
-      this.tNote.textContent = `Anstiegszeit ${fmt(p.rise, 3)} ps · Minimum ${fmt(zmin, 3)} Ω · Hin- und Rücklauf, Zeit ab Einstiegslage`;
+      this.tNote.textContent = tl`Anstiegszeit ${fmt(p.rise, 3)} ps · Minimum ${fmt(zmin, 3)} Ω · Hin- und Rücklauf, Zeit ab Einstiegslage`;
     }
   }
 
@@ -156,6 +159,6 @@ export class ViaBottom {
     const sw = sweep(r.odd, p.fMax, r.diff ? zref / 2 : zref, 401);
     const lines = [`f_GHz;${r.diff ? 'Sdd21_dB;Sdd11_dB' : 'S21_dB;S11_dB'}`];
     sw.f.forEach((f, i) => lines.push(`${fmt(f, 6)};${sw.s21[i].toFixed(4)};${sw.s11[i].toFixed(4)}`));
-    download('via-sparameter.csv', lines.join('\n'), 'text/csv');
+    download(tl('via-sparameter.csv'), lines.join('\n'), 'text/csv');
   }
 }

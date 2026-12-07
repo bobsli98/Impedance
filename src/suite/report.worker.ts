@@ -15,6 +15,7 @@ import { traceModelOf } from '../channel/traceModel';
 import { xtSol } from '../channel/xtsolve';
 import type { XtSol, XtIn } from '../channel/xt';
 import type { ModeLine } from '../via/types';
+import { tl } from '../i18n';
 
 export type ReportJob =
   | { id: number; kind: 'trace'; key: string; params: Params; levels: [number, number] }
@@ -48,7 +49,7 @@ function channel(j: Extract<ReportJob, { kind: 'channel' }>) {
   });
   const m = { trace: (k: string) => traceModels.get(k), via: (k: string) => viaModels.get(k) };
   const segs = j.inputs.map((inp) => segOf(inp, m, j.params));
-  if (segs.some((s) => !s)) throw new Error('Ein Element des Kanals ließ sich nicht berechnen');
+  if (segs.some((s) => !s)) throw new Error(tl('Ein Element des Kanals ließ sich nicht berechnen'));
   return analyseChannel(segs.map((s) => s!), j.params, j.key, true, xts).summary;
 }
 

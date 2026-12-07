@@ -6,9 +6,10 @@ import type { ViaParams, ViaResult } from './types';
 import type { ViaRequest, ViaResponse } from './protocol';
 import type { ViaTargetKey, ViaTargetResult } from './batch';
 import type { Field3D } from './field3d';
+import { tl, workerName } from '../i18n';
 
 function makeWorker(): Worker {
-  return new Worker(new URL('./via.worker.ts', import.meta.url), { type: 'module' });
+  return new Worker(new URL('./via.worker.ts', import.meta.url), { type: 'module', name: workerName() });
 }
 
 export type ViaStage = 'drag' | 'live' | 'final';
@@ -50,7 +51,7 @@ export class ViaLiveSolver {
       console.error(e);
       const b = this.busy;
       this.busy = null;
-      if (b) this.onUpdate({ stage: b.stage, error: 'Worker-Fehler', key: b.key });
+      if (b) this.onUpdate({ stage: b.stage, error: tl('Worker-Fehler'), key: b.key });
       this.pump();
     };
     return w;
@@ -155,7 +156,7 @@ export class ViaFieldSolver {
     };
     w.onerror = () => {
       this.cancel();
-      this.onDone(key, null, 'Worker-Fehler');
+      this.onDone(key, null, tl('Worker-Fehler'));
     };
     const req: ViaRequest = { type: 'field3d', id, stack: structuredClone(stack), params: { ...params }, precision };
     w.postMessage(req);
@@ -197,7 +198,7 @@ export class ViaBatch {
         }
       };
       w.onerror = () => {
-        reject(new Error('Worker-Fehler'));
+        reject(new Error(tl('Worker-Fehler')));
         this.cancel();
       };
       const req: ViaRequest = { type: 'target', id, stack: structuredClone(stack), params: { ...params }, key, target, levels };

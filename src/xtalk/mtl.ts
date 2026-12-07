@@ -4,6 +4,7 @@
 // the delays) and the frequency response.
 
 import type { XLayout, XParams, Role } from './types';
+import { tl } from '../i18n';
 
 export const C0 = 299792458;
 
@@ -35,7 +36,7 @@ export function inverse(A: ArrayLike<number>, n: number): M {
   for (let c = 0; c < n; c++) {
     let p = c;
     for (let r = c + 1; r < n; r++) if (Math.abs(a[r * n + c]) > Math.abs(a[p * n + c])) p = r;
-    if (Math.abs(a[p * n + c]) < 1e-300) throw new Error('singuläre Matrix');
+    if (Math.abs(a[p * n + c]) < 1e-300) throw new Error(tl('singuläre Matrix'));
     if (p !== c)
       for (let j = 0; j < n; j++) {
         [a[c * n + j], a[p * n + j]] = [a[p * n + j], a[c * n + j]];
@@ -67,7 +68,7 @@ function cholesky(A: ArrayLike<number>, n: number): M {
       let s = A[i * n + j];
       for (let k = 0; k < j; k++) s -= L[i * n + k] * L[j * n + k];
       if (i === j) {
-        if (!(s > 0)) throw new Error('Kapazitätsmatrix nicht positiv definit');
+        if (!(s > 0)) throw new Error(tl('Kapazitätsmatrix nicht positiv definit'));
         L[i * n + i] = Math.sqrt(s);
       } else L[i * n + j] = s / L[j * n + j];
     }
@@ -387,7 +388,7 @@ function csolve(re: Float64Array, im: Float64Array, br: Float64Array, bi: Float6
       const m = re[r * N + c] ** 2 + im[r * N + c] ** 2;
       if (m > best) (best = m), (p = r);
     }
-    if (best === 0) throw new Error('singuläres System');
+    if (best === 0) throw new Error(tl('singuläres System'));
     if (p !== c) {
       for (let j = 0; j < N; j++) {
         [re[c * N + j], re[p * N + j]] = [re[p * N + j], re[c * N + j]];

@@ -9,6 +9,7 @@ import { X_LEVELS } from '../xtalk/store';
 import type { ElInput, ElModels, TraceModel } from './resolve';
 import type { ModelJob } from './channel.worker';
 import type { XtSol } from './xt';
+import { workerName } from '../i18n';
 
 type Model = TraceModel | ModeLine | XtSol;
 type Job = ModelJob extends infer J ? (J extends ModelJob ? Omit<J, 'id'> : never) : never;
@@ -99,7 +100,7 @@ export class ModelCache implements ElModels {
     const j = this.queue.shift();
     if (!j) return;
     this.running = true;
-    if (!this.worker) this.worker = new Worker(new URL('./channel.worker.ts', import.meta.url), { type: 'module' });
+    if (!this.worker) this.worker = new Worker(new URL('./channel.worker.ts', import.meta.url), { type: 'module', name: workerName() });
     const id = ++this.seq;
     this.worker.onmessage = (e: MessageEvent<Reply>) => {
       if (e.data.id !== id) return;

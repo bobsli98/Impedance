@@ -1,6 +1,7 @@
 import type { Structure, SolveResult, FieldData } from './types';
 import { buildMesh, type Mesh, type MeshOptions } from './mesh';
 import { assemble, dirichletMatrix, factorIC, solvePotential, energyProduct, triNodes, matvec } from './fem';
+import { tl } from '../i18n';
 
 export const EPS0 = 8.8541878128e-12;
 export const C0 = 299792458;
@@ -254,9 +255,9 @@ export function buildFieldData(parts: FieldPart[], nC: number): FieldData {
 export function fieldModes(nC: number): { name: string; w: number[] }[] {
   if (nC === 1) return [{ name: 'Signal', w: [1] }];
   return [
-    { name: 'Differenziell (odd)', w: [0.5, -0.5] },
-    { name: 'Gleichtakt (even)', w: [0.5, 0.5] },
-    { name: 'Nur Leiter 1', w: [1, 0] },
+    { name: tl('Differenziell (odd)'), w: [0.5, -0.5] },
+    { name: tl('Gleichtakt (even)'), w: [0.5, 0.5] },
+    { name: tl('Nur Leiter 1'), w: [1, 0] },
   ];
 }
 

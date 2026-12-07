@@ -22,6 +22,8 @@ import { el, icon, segmented, toggle, toast, download } from '../ui/dom';
 import { fmt, type LengthUnit } from '../app/units';
 import type { ViaResult } from './types';
 import type { Field3D } from './field3d';
+import { tl } from '../i18n';
+import { sitePage } from '../suite/site';
 
 const store = new ViaStore();
 
@@ -65,7 +67,7 @@ function stateKey(st: ViaState, shared = loadStackup()): string {
     store.bindHistory(p.id);
     const ownStack = store.stackMode === 'shared' && JSON.stringify(store.shared) !== JSON.stringify(loadStackup());
     setTimeout(
-      () => toast(ownStack ? 'Geteilter Link als neues Profil geöffnet. Sein Lagenaufbau wird erst gespeichert, wenn du ihn bearbeitest.' : 'Geteilter Link als neues Profil geöffnet'),
+      () => toast(ownStack ? tl('Geteilter Link als neues Profil geöffnet. Sein Lagenaufbau wird erst gespeichert, wenn du ihn bearbeitest.') : tl('Geteilter Link als neues Profil geöffnet')),
       400,
     );
   } else loadProfile(a);
@@ -119,8 +121,8 @@ controls.onEditStack = () => openStackupEditor(store.stack, store.ui.unit, (s) =
 // ------------------------------------------------------------------ header
 const levelSeg = segmented<'simple' | 'expert'>(
   [
-    { value: 'simple', label: 'Einfach', title: 'Das Wesentliche: Lagen, Bohrung, Pads, Antipad, Masse-Vias' },
-    { value: 'expert', label: 'Experte', title: 'Alle Einstellungen: Präzision, Port-Impedanz, Frequenzen, Ersatzradien' },
+    { value: 'simple', label: tl('Einfach'), title: tl('Das Wesentliche: Lagen, Bohrung, Pads, Antipad, Masse-Vias') },
+    { value: 'expert', label: tl('Experte'), title: tl('Alle Einstellungen: Präzision, Port-Impedanz, Frequenzen, Ersatzradien') },
   ],
   () => store.ui.level,
   (v) => store.setUI({ level: v, ...(v === 'simple' && store.ui.field === 'potential' ? { field: 'emag' as ViaField } : {}) }),
@@ -137,9 +139,9 @@ const unitSeg = segmented<LengthUnit>(
 );
 const precSeg = segmented<ViaPrecision>(
   [
-    { value: 'standard', label: 'Standard', title: 'Netzstufen 2+3' },
-    { value: 'high', label: 'Hoch', title: 'Netzstufen 3+4' },
-    { value: 'max', label: 'Maximal', title: 'Netzstufen 4+5' },
+    { value: 'standard', label: 'Standard', title: tl('Netzstufen 2+3') },
+    { value: 'high', label: tl('Hoch'), title: tl('Netzstufen 3+4') },
+    { value: 'max', label: tl('Maximal'), title: tl('Netzstufen 4+5') },
   ],
   () => store.ui.precision,
   (v) => {
@@ -148,17 +150,17 @@ const precSeg = segmented<ViaPrecision>(
   },
 );
 const exportMenu = el('div', { class: 'menu hidden' }, [
-  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), 'Profile & Export (PDF, CSV, Projekt) …']),
-  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
-  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter ins Profil laden (JSON)']),
-  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
+  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), tl('Profile & Export (PDF, CSV, Projekt) …')]),
+  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), tl('Parameter & Ergebnis (JSON)')]),
+  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), tl('Parameter ins Profil laden (JSON)')]),
+  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), tl('Zusammenfassung kopieren')]),
   el('button', {
     type: 'button',
     onclick: () => {
       store.setQuick({ ...DEFAULT_QUICK }, { ...DEFAULT_VIA }, true);
-      toast('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
+      toast(tl('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig'));
     },
-  }, [icon('reset'), 'Profil zurücksetzen']),
+  }, [icon('reset'), tl('Profil zurücksetzen')]),
 ]);
 const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
@@ -166,21 +168,21 @@ exportBtn.addEventListener('click', (e) => {
   exportMenu.classList.toggle('hidden');
 });
 document.addEventListener('click', () => exportMenu.classList.add('hidden'));
-const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Rückgängig (Strg+Z)', onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
-const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Wiederholen (Strg+Y)', onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
+const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Rückgängig (Strg+Z)'), onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
+const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Wiederholen (Strg+Y)'), onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
 const header = el('header', { class: 'app-header' }, [
   el('div', { class: 'brand' }, [
     el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 9h9M20 9h9M3 16h9M20 16h9M3 23h9M20 23h9" class="g"/><rect x="14" y="5" width="4" height="22" rx="1" class="v"/></svg>` }),
-    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['Vias im Lagenaufbau'])]),
+    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, [tl('Vias im Lagenaufbau')])]),
     suiteNav('via'),
     levelSeg.root,
   ]),
   el('div', { class: 'header-tools' }, [
     undoBtn,
     redoBtn,
-    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
-    el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
-    el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern und dem Lagenaufbau kopieren', onclick: () => share() }, [icon('share'), el('span', { class: 'btn-label' }, ['Teilen'])]),
+    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, [tl('Einheit')]), unitSeg.root]),
+    el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, [tl('Präzision')]), precSeg.root]),
+    el('button', { type: 'button', class: 'btn ghost', title: tl('Link mit allen Parametern und dem Lagenaufbau kopieren'), onclick: () => share() }, [icon('share'), el('span', { class: 'btn-label' }, [tl('Teilen')])]),
     el('div', { class: 'menu-wrap' }, [exportBtn, exportMenu]),
   ]),
 ]);
@@ -188,23 +190,23 @@ const header = el('header', { class: 'app-header' }, [
 // ------------------------------------------------------------------ view
 const viewSeg = segmented<ViaView>(
   [
-    { value: 'side', label: 'Seitenansicht', title: 'Schnitt längs durch das Via mit Lagenaufbau und Z-Profil' },
-    { value: 'top', label: 'Draufsicht', title: 'Horizontaler Schnitt mit Masse-Vias und Antipad' },
+    { value: 'side', label: tl('Seitenansicht'), title: tl('Schnitt längs durch das Via mit Lagenaufbau und Z-Profil') },
+    { value: 'top', label: tl('Draufsicht'), title: tl('Horizontaler Schnitt mit Masse-Vias und Antipad') },
   ],
   () => store.ui.view,
   (v) => store.setUI({ view: v }),
 );
 const fieldSeg = segmented<ViaField>(
   [
-    { value: 'geometry', label: 'Geometrie' },
-    { value: 'emag', label: '|E|', title: 'Elektrische Feldstärke' },
+    { value: 'geometry', label: tl('Geometrie') },
+    { value: 'emag', label: '|E|', title: tl('Elektrische Feldstärke') },
     { value: 'potential', label: 'Potential', cls: 'adv' },
   ],
   () => store.ui.field,
   (v) => store.setUI({ field: v }),
 );
 // height of the top view: a copper layer or the middle of a dielectric
-const cutSel = el('select', { title: 'Höhe des Schnitts der Draufsicht', class: 'cut-select' }) as HTMLSelectElement;
+const cutSel = el('select', { title: tl('Höhe des Schnitts der Draufsicht'), class: 'cut-select' }) as HTMLSelectElement;
 cutSel.addEventListener('change', () => store.setUI({ cut: Number(cutSel.value) }));
 function syncCutSelect(): void {
   const slots = cutSlots(store.stack, store.params.entry, store.params.exit);
@@ -233,22 +235,22 @@ function requestField(): void {
 /** Hand the field to the views: current, or the previous one faded while the next is computed. */
 function pushField(): void {
   const fresh = !!field && field.key === fieldKey();
-  const status = fresh ? (field!.error ? `⚠ Feld: ${field!.error}` : null) : lastResult ? 'Feld wird berechnet …' : null;
+  const status = fresh ? (field!.error ? tl`⚠ Feld: ${field!.error}` : null) : lastResult ? tl('Feld wird berechnet …') : null;
   // without valid numbers (geometry error) there is no field either
   const f = fresh || lastResult ? (field?.field ?? null) : null;
   side.setField(f, fresh && !!f, status);
   top.setField(f, fresh && !!f, status);
 }
-const cmapSel = el('select', { title: 'Farbskala', class: 'adv' }) as HTMLSelectElement;
+const cmapSel = el('select', { title: tl('Farbskala'), class: 'adv' }) as HTMLSelectElement;
 for (const c of ['inferno', 'magma', 'plasma', 'viridis', 'turbo']) cmapSel.append(el('option', { value: c }, [c]));
 cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value as ViaUI['colormap'] }));
-const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), 'Logarithmische Farbskala');
+const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), tl('Logarithmische Farbskala'));
 tLog.root.classList.add('adv');
 const viewHost = el('div', { class: 'via-views' }, [side.root, top.root]);
 const viewToolbar = el('div', { class: 'view-toolbar' }, [viewSeg.root, fieldSeg.root, cutSel, el('div', { class: 'tb-spacer' }), cmapSel, tLog.root]);
 
 // ------------------------------------------------------------------ layout
-const splitter = el('div', { class: 'splitter', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
+const splitter = el('div', { class: 'splitter', title: tl('Ziehen zum Anpassen · Doppelklick: ein-/ausklappen') });
 const setBottomHeight = (h: number) => {
   const c = Math.max(44, Math.min(window.innerHeight * 0.7, h));
   bottom.root.style.height = c + 'px';
@@ -291,8 +293,8 @@ const tabs = new ProfileTabs(
           label: name,
           sub: r ? `${fmt(r.zvia, 4)} Ω${dev !== null ? ` · ${dev >= 0 ? '+' : ''}${fmt(dev, 2)} %` : ''}` : '–',
           status: devStatus(dev),
-          title: `${name} – ${p.mode === 'quick' ? `Schnell-Leiterplatte, ${p.quick.n} Lagen` : 'gemeinsamer Lagenaufbau'}${dev !== null ? ` – Ziel ${fmt(target, 4)} Ω` : ''}${
-            r ? '' : ' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)'
+          title: tl`${name} – ${p.mode === 'quick' ? tl`Schnell-Leiterplatte, ${p.quick.n} Lagen` : tl('gemeinsamer Lagenaufbau')}${dev !== null ? tl` – Ziel ${fmt(target, 4)} Ω` : ''}${
+            r ? '' : tl(' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)')
           }\nDoppelklick: umbenennen`,
         };
       }),
@@ -307,12 +309,12 @@ const tabs = new ProfileTabs(
       book.add(p);
       store.bindHistory(p.id);
       tabs.render();
-      toast('Neues Profil als Kopie angelegt');
+      toast(tl('Neues Profil als Kopie angelegt'));
     },
     duplicate: (id) => {
       const src = book.items.find((x) => x.id === id);
       if (!src) return;
-      const p: ViaProfile = { ...structuredClone(src), id: newId(), name: src.name ? `${src.name} (Kopie)` : '' };
+      const p: ViaProfile = { ...structuredClone(src), id: newId(), name: src.name ? tl`${src.name} (Kopie)` : '' };
       book.add(p, id);
       loadProfile(p);
     },
@@ -328,7 +330,7 @@ const tabs = new ProfileTabs(
     },
     openProject: () => openProject(),
   },
-  'Via-Profile',
+  tl('Via-Profile'),
 );
 
 /** a stored result belongs to the profile's current inputs */
@@ -373,6 +375,7 @@ const app = el('div', { class: 'app via-app' }, [
   el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
 ]);
 document.getElementById('app')!.replaceWith(app);
+sitePage(app, tl('Impedance Studio – Via-Impedanz'));
 
 // ------------------------------------------------------------------ syncing
 function syncToolbar(): void {
@@ -440,34 +443,34 @@ document.addEventListener('keydown', (e) => {
 function share(): void {
   const url = store.shareURL();
   navigator.clipboard?.writeText(url).then(
-    () => toast('Link in die Zwischenablage kopiert'),
-    () => prompt('Link kopieren:', url),
+    () => toast(tl('Link in die Zwischenablage kopiert')),
+    () => prompt(tl('Link kopieren:'), url),
   );
 }
 
 function summaryText(): string {
   const p = store.params, s = store.stack, r = lastResult;
-  const lines = [`Impedance Studio – Via ${s.cu[p.entry].name} → ${s.cu[p.exit].name} (${p.diff ? 'differenziell' : 'single-ended'})`];
-  if (book.active?.name) lines.push(`Profil ${book.active.name}`);
+  const lines = [tl`Impedance Studio – Via ${s.cu[p.entry].name} → ${s.cu[p.exit].name} (${p.diff ? tl('differenziell') : 'single-ended'})`];
+  if (book.active?.name) lines.push(tl`Profil ${book.active.name}`);
   const H = fmt(layerZ(s).H, 4);
   lines.push(
     store.stackMode === 'quick'
-      ? `Leiterplatte ${s.cu.length} Lagen, ${H} mm, εr ${fmt(store.quick.er, 3)} (gleichmäßig)`
-      : `Lagenaufbau ${s.cu.length} Lagen, ${H} mm`,
+      ? tl`Leiterplatte ${s.cu.length} Lagen, ${H} mm, εr ${fmt(store.quick.er, 3)} (gleichmäßig)`
+      : tl`Lagenaufbau ${s.cu.length} Lagen, ${H} mm`,
   );
-  lines.push(`Bohrung ${p.drill} mm, Pad ${p.pad} mm, Antipad ${p.antipad} mm${p.diff ? `, Pitch ${p.pitch} mm` : ''}, ${p.gnd} Masse-Vias im Abstand ${p.gndDist} mm`);
+  lines.push(tl`Bohrung ${p.drill} mm, Pad ${p.pad} mm, Antipad ${p.antipad} mm${p.diff ? tl`, Pitch ${p.pitch} mm` : ''}, ${p.gnd} Masse-Vias im Abstand ${p.gndDist} mm`);
   if (r) {
     const zref = r.diff ? p.zRefDiff : p.zRef;
     const sp = sParams(r.odd, p.fEval, r.diff ? zref / 2 : zref);
-    lines.push(`${r.diff ? 'Z_diff' : 'Z_via'} = ${fmt(r.zvia, 4)} Ω, L = ${fmt(r.L * 1e12, 4)} pH, C = ${fmt(r.C * 1e15, 4)} fF, Laufzeit ${fmt(r.delay * 1e12, 3)} ps`);
-    lines.push(`|S21| = ${fmt(dB(sp.s21), 3)} dB, |S11| = ${fmt(dB(sp.s11), 3)} dB bei ${p.fEval} GHz` + (r.stubLen > 0.02 ? `, Stub-Resonanz ${fmt(r.fStub, 3)} GHz` : ''));
+    lines.push(tl`${r.diff ? 'Z_diff' : 'Z_via'} = ${fmt(r.zvia, 4)} Ω, L = ${fmt(r.L * 1e12, 4)} pH, C = ${fmt(r.C * 1e15, 4)} fF, Laufzeit ${fmt(r.delay * 1e12, 3)} ps`);
+    lines.push(tl`|S21| = ${fmt(dB(sp.s21), 3)} dB, |S11| = ${fmt(dB(sp.s11), 3)} dB bei ${p.fEval} GHz` + (r.stubLen > 0.02 ? tl`, Stub-Resonanz ${fmt(r.fStub, 3)} GHz` : ''));
   }
   lines.push(store.shareURL());
   return lines.join('\n');
 }
 
 function copySummary(): void {
-  navigator.clipboard?.writeText(summaryText()).then(() => toast('Zusammenfassung kopiert'));
+  navigator.clipboard?.writeText(summaryText()).then(() => toast(tl('Zusammenfassung kopiert')));
 }
 
 function exportJSON(): void {
@@ -492,13 +495,13 @@ function importJSON(): void {
     try {
       const text = await f.text();
       if (JSON.parse(text)?.kind === 'project') {
-        toast('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen', 'err');
+        toast(tl('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen'), 'err');
         return;
       }
       store.importJSON(text);
-      toast('Parameter geladen');
+      toast(tl('Parameter geladen'));
     } catch {
-      toast('Datei konnte nicht gelesen werden', 'err');
+      toast(tl('Datei konnte nicht gelesen werden'), 'err');
     }
   });
   inp.click();

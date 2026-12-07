@@ -1,6 +1,7 @@
 import type { Params } from '../core/types';
 import { isDiff, hatchOn } from '../core/structure';
 import { DEFAULT_PARAMS } from './defaults';
+import { tl } from '../i18n';
 
 export type NumKey =
   | 'w' | 's' | 't' | 'etchDelta' | 'etchAngle' | 'etchFactor'
@@ -42,37 +43,37 @@ export const NUM_DEFS: NumDef[] = [
   {
     key: 'w', kind: 'len', min: 0.01, max: 3, log: true, hardMin: 0.001, hardMax: 50,
     symbol: () => 'W',
-    label: () => 'Leiterbreite',
+    label: () => tl('Leiterbreite'),
     visible: () => true, sweepable: true, dim: 'w',
   },
   {
     key: 's', kind: 'len', min: 0.01, max: 3, log: true, hardMin: 0.001, hardMax: 50,
-    symbol: () => 'S', label: () => 'Abstand (Kante–Kante)',
+    symbol: () => 'S', label: () => tl('Abstand (Kante–Kante)'),
     visible: edge, sweepable: true, dim: 's',
   },
   {
     key: 'offset', advanced: true, kind: 'len', min: -2, max: 2, hardMin: -50, hardMax: 50,
-    symbol: () => 'X', label: () => 'Seitlicher Versatz',
+    symbol: () => 'X', label: () => tl('Seitlicher Versatz'),
     visible: (p) => p.topology === 'broadside', sweepable: true, dim: 'offset',
   },
   {
     key: 't', kind: 'len', min: 0, max: 0.14, hardMin: 0, hardMax: 2,
-    symbol: () => 'T', label: () => 'Kupferdicke',
+    symbol: () => 'T', label: () => tl('Kupferdicke'),
     visible: () => true, sweepable: true, dim: 't',
   },
   {
     key: 'etchDelta', advanced: true, kind: 'len', min: 0, max: 0.06, hardMin: 0, hardMax: 1,
-    symbol: () => 'Δ', label: () => 'Ätzrückgang je Flanke',
+    symbol: () => 'Δ', label: () => tl('Ätzrückgang je Flanke'),
     visible: (p) => p.etchMode === 'delta' && p.t > 0, sweepable: true, dim: 'etch',
   },
   {
     key: 'etchAngle', advanced: true, kind: 'angle', min: 30, max: 90, hardMin: 10, hardMax: 90,
-    symbol: () => 'θ', label: () => 'Flankenwinkel',
+    symbol: () => 'θ', label: () => tl('Flankenwinkel'),
     visible: (p) => p.etchMode === 'angle' && p.t > 0, sweepable: true, dim: 'etch',
   },
   {
     key: 'etchFactor', advanced: true, kind: 'factor', min: 0.5, max: 10, log: true, hardMin: 0.2, hardMax: 100,
-    symbol: () => 'EF', label: () => 'Ätzfaktor T/Δ',
+    symbol: () => 'EF', label: () => tl('Ätzfaktor T/Δ'),
     visible: (p) => p.etchMode === 'factor' && p.t > 0, sweepable: true, dim: 'etch',
   },
   {
@@ -80,10 +81,10 @@ export const NUM_DEFS: NumDef[] = [
     symbol: (p) => (p.topology === 'microstrip' ? 'H' : 'H₁'),
     label: (p) => {
       switch (p.topology) {
-        case 'microstrip': return 'Substrathöhe';
-        case 'embedded': return 'Dielektrikum unter Leiter';
-        case 'stripline': return p.symmetric ? 'Abstand zu jeder Ebene' : 'Leiter → untere Ebene';
-        case 'broadside': return 'Leiter 1 → untere Ebene';
+        case 'microstrip': return tl('Substrathöhe');
+        case 'embedded': return tl('Dielektrikum unter Leiter');
+        case 'stripline': return p.symmetric ? tl('Abstand zu jeder Ebene') : tl('Leiter → untere Ebene');
+        case 'broadside': return tl('Leiter 1 → untere Ebene');
       }
     },
     visible: () => true, sweepable: true, dim: 'h1',
@@ -91,17 +92,17 @@ export const NUM_DEFS: NumDef[] = [
   {
     key: 'er1', kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
     symbol: (p) => (p.topology === 'microstrip' ? 'εr' : 'εr₁'),
-    label: (p) => (p.topology === 'microstrip' || p.topology === 'embedded' ? 'Substrat' : 'Unten'),
+    label: (p) => (p.topology === 'microstrip' || p.topology === 'embedded' ? tl('Substrat') : tl('Unten')),
     visible: () => true, sweepable: true, dim: 'er1',
   },
   {
     key: 'hs', kind: 'len', min: 0.02, max: 3, log: true, hardMin: 0.001, hardMax: 50,
-    symbol: () => 'Hₛ', label: () => 'Zwischen den Leitern',
+    symbol: () => 'Hₛ', label: () => tl('Zwischen den Leitern'),
     visible: (p) => p.topology === 'broadside', sweepable: true, dim: 'hs',
   },
   {
     key: 'ers', kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
-    symbol: () => 'εrₛ', label: () => 'Zwischenlage',
+    symbol: () => 'εrₛ', label: () => tl('Zwischenlage'),
     visible: (p) => p.topology === 'broadside', sweepable: true, dim: 'ers',
   },
   {
@@ -109,9 +110,9 @@ export const NUM_DEFS: NumDef[] = [
     symbol: () => 'H₂',
     label: (p) => {
       switch (p.topology) {
-        case 'embedded': return 'Deckschicht über Leiter';
-        case 'stripline': return 'Leiter → obere Ebene';
-        default: return 'Leiter 2 → obere Ebene';
+        case 'embedded': return tl('Deckschicht über Leiter');
+        case 'stripline': return tl('Leiter → obere Ebene');
+        default: return tl('Leiter 2 → obere Ebene');
       }
     },
     visible: (p) => p.topology === 'embedded' || p.topology === 'broadside' || (p.topology === 'stripline' && !p.symmetric),
@@ -119,52 +120,52 @@ export const NUM_DEFS: NumDef[] = [
   },
   {
     key: 'er2', kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
-    symbol: () => 'εr₂', label: (p) => (p.topology === 'embedded' ? 'Deckschicht' : 'Oben'),
+    symbol: () => 'εr₂', label: (p) => (p.topology === 'embedded' ? tl('Deckschicht') : tl('Oben')),
     visible: (p) => p.topology !== 'microstrip', sweepable: true, dim: 'er2',
   },
   {
     key: 'maskEr', advanced: true, kind: 'er', min: 1, max: 8, hardMin: 1, hardMax: 30,
-    symbol: () => 'εr,L', label: () => 'Lack',
+    symbol: () => 'εr,L', label: () => tl('Lack'),
     visible: (p) => p.topology === 'microstrip' && p.mask, sweepable: true, dim: 'mask',
   },
   {
     key: 'c1', advanced: true, kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
-    symbol: () => 'C₁', label: () => 'Lack über Substrat',
+    symbol: () => 'C₁', label: () => tl('Lack über Substrat'),
     visible: (p) => p.topology === 'microstrip' && p.mask, sweepable: true, dim: 'c1',
   },
   {
     key: 'c2', advanced: true, kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
-    symbol: () => 'C₂', label: () => 'Lack über Leiter',
+    symbol: () => 'C₂', label: () => tl('Lack über Leiter'),
     visible: (p) => p.topology === 'microstrip' && p.mask, sweepable: true, dim: 'c2',
   },
   {
     key: 'c3', advanced: true, kind: 'len', min: 0, max: 0.08, hardMin: 0, hardMax: 2,
-    symbol: () => 'C₃', label: () => 'Lack zwischen Leitern',
+    symbol: () => 'C₃', label: () => tl('Lack zwischen Leitern'),
     visible: (p) => p.topology === 'microstrip' && p.mask && isDiff(p), sweepable: true, dim: 'c3',
   },
   {
     key: 'hatchPitch', kind: 'len', min: 0.1, max: 3, log: true, hardMin: 0.02, hardMax: 20,
-    symbol: () => 'P', label: () => 'Raster (Mitte–Mitte)',
+    symbol: () => 'P', label: () => tl('Raster (Mitte–Mitte)'),
     visible: hatched, sweepable: true, dim: 'hatch',
   },
   {
     key: 'hatchBar', kind: 'len', min: 0.03, max: 1.5, log: true, hardMin: 0.005, hardMax: 20,
-    symbol: () => 'B', label: () => 'Stegbreite',
+    symbol: () => 'B', label: () => tl('Stegbreite'),
     visible: hatched, sweepable: true, dim: 'hatch',
   },
   {
     key: 'hatchOffset', advanced: true, kind: 'len', min: -1, max: 1, hardMin: -20, hardMax: 20,
-    symbol: () => 'Xₕ', label: () => 'Versatz Leiter ↔ Raster',
+    symbol: () => 'Xₕ', label: () => tl('Versatz Leiter ↔ Raster'),
     visible: hatched, sweepable: true, dim: 'hatch',
   },
   {
     key: 'hatchBackH', advanced: true, kind: 'len', min: 0, max: 1, hardMin: 0, hardMax: 20,
-    symbol: () => 'Hₕ', label: () => 'Dielektrikum dahinter',
+    symbol: () => 'Hₕ', label: () => tl('Dielektrikum dahinter'),
     visible: hatched, sweepable: true, dim: 'hatchBack',
   },
   {
     key: 'hatchBackEr', advanced: true, kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
-    symbol: () => 'εr,h', label: () => 'Permittivität dahinter',
+    symbol: () => 'εr,h', label: () => tl('Permittivität dahinter'),
     visible: (p) => hatched(p) && p.hatchBackH > 0, sweepable: true, dim: 'hatchBack',
   },
 ];
@@ -175,7 +176,7 @@ export const TOPOLOGY_LABEL: Record<Params['topology'], string> = {
   microstrip: 'Microstrip',
   embedded: 'Embedded Microstrip',
   stripline: 'Stripline',
-  broadside: 'Broadside-Stripline',
+  broadside: tl('Broadside-Stripline'),
 };
 
 /** Validate and repair parameters in place (shared links and imported files are untrusted). */

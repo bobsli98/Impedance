@@ -24,6 +24,8 @@ import { newId, loadProject, PROJECT_KEY, type ChannelProfile, type Project } fr
 import { openProjectDialog } from '../suite/exportDialog';
 import { channelRow } from '../suite/reportData';
 import { loadStackup, STACK_STORAGE_KEY, type Stackup } from '../suite/stackup';
+import { tl } from '../i18n';
+import { sitePage } from '../suite/site';
 
 const store = new ChStore();
 let prj: Project = loadProject();
@@ -133,8 +135,8 @@ controls.onRelease = refreshSoon;
 // ------------------------------------------------------------------ header
 const levelSeg = segmented<ChUI['level']>(
   [
-    { value: 'simple', label: 'Einfach', title: 'Nur das Wesentliche: Elemente, Längen, Datenrate, Anstiegszeit' },
-    { value: 'expert', label: 'Experte', title: 'Alle Einstellungen: Frequenzbereich, Verlustfaktoren, Serienwiderstände, weitere Kennwerte' },
+    { value: 'simple', label: tl('Einfach'), title: tl('Nur das Wesentliche: Elemente, Längen, Datenrate, Anstiegszeit') },
+    { value: 'expert', label: tl('Experte'), title: tl('Alle Einstellungen: Frequenzbereich, Verlustfaktoren, Serienwiderstände, weitere Kennwerte') },
   ],
   () => store.ui.level,
   (v) => store.setUI({ level: v }),
@@ -150,18 +152,18 @@ const unitSeg = segmented<LengthUnit>(
   (v) => store.setUI({ unit: v }),
 );
 const exportMenu = el('div', { class: 'menu hidden' }, [
-  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), 'Profile & Export (PDF, CSV, Projekt) …']),
-  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Kanal & Ergebnis (JSON)']),
-  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Kanal ins Profil laden (JSON)']),
-  el('button', { type: 'button', onclick: () => download('kanal.svg', view.exportSVG(), 'image/svg+xml') }, [icon('image'), 'Ansicht als SVG']),
-  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
+  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), tl('Profile & Export (PDF, CSV, Projekt) …')]),
+  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), tl('Kanal & Ergebnis (JSON)')]),
+  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), tl('Kanal ins Profil laden (JSON)')]),
+  el('button', { type: 'button', onclick: () => download(tl('kanal.svg'), view.exportSVG(), 'image/svg+xml') }, [icon('image'), tl('Ansicht als SVG')]),
+  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), tl('Zusammenfassung kopieren')]),
   el('button', {
     type: 'button',
     onclick: () => {
       store.reset();
-      toast('Kanal geleert – Strg+Z macht es rückgängig');
+      toast(tl('Kanal geleert – Strg+Z macht es rückgängig'));
     },
-  }, [icon('reset'), 'Kanal leeren']),
+  }, [icon('reset'), tl('Kanal leeren')]),
 ]);
 const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
@@ -169,19 +171,19 @@ exportBtn.addEventListener('click', (e) => {
   exportMenu.classList.toggle('hidden');
 });
 document.addEventListener('click', () => exportMenu.classList.add('hidden'));
-const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Rückgängig (Strg+Z)', onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
-const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Wiederholen (Strg+Y)', onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
+const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Rückgängig (Strg+Z)'), onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
+const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Wiederholen (Strg+Y)'), onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
 const header = el('header', { class: 'app-header' }, [
   el('div', { class: 'brand' }, [
     el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 9h9v14h17" class="w"/><path d="M9 6h6v20H9z" class="c"/></svg>` }),
-    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['Kanal: Leiterbahn, Via, Bauteil'])]),
+    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, [tl('Kanal: Leiterbahn, Via, Bauteil')])]),
     suiteNav('channel'),
     levelSeg.root,
   ]),
   el('div', { class: 'header-tools' }, [
     undoBtn,
     redoBtn,
-    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
+    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, [tl('Einheit')]), unitSeg.root]),
     el('div', { class: 'menu-wrap' }, [exportBtn, exportMenu]),
   ]),
 ]);
@@ -195,14 +197,14 @@ function syncTitle(): void {
   const u = store.ui.unit;
   const n = p.elements.length;
   const len = p.elements.reduce((a, e) => a + (e.kind === 'trace' || e.kind === 'line' ? e.len : 0), 0);
-  const parts = [`<b>${p.diff ? 'Differenziell' : 'Single-ended'}</b>`, `${n} ${n === 1 ? 'Element' : 'Elemente'}`];
+  const parts = [`<b>${p.diff ? tl('Differenziell') : 'Single-ended'}</b>`, `${n} ${n === 1 ? tl('Element') : tl('Elemente')}`];
   if (len > 0) parts.push(`${fmtLen(len, u, 4)} ${UNIT_LABEL[u]}`);
-  if (ev.an) parts.push(`Laufzeit ${fmt(ev.an.summary.delay, 4)} ps`);
+  if (ev.an) parts.push(tl`Laufzeit ${fmt(ev.an.summary.delay, 4)} ps`);
   viewTitle.innerHTML = parts.join(' · ');
 }
 
 // ------------------------------------------------------------------ layout
-const splitter = el('div', { class: 'splitter', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
+const splitter = el('div', { class: 'splitter', title: tl('Ziehen zum Anpassen · Doppelklick: ein-/ausklappen') });
 const setBottomHeight = (h: number) => {
   const clamped = Math.max(44, Math.min(window.innerHeight * 0.75, h));
   bottom.root.style.height = clamped + 'px';
@@ -247,9 +249,9 @@ const tabs = new ProfileTabs(
         return {
           id: c.id,
           label: name,
-          sub: r ? `Auge ${fmt(r.eyeH * 100, 3)} % · ${fmt(r.il, 3)} dB` : error ? '⚠' : '–',
+          sub: r ? tl`Auge ${fmt(r.eyeH * 100, 3)} % · ${fmt(r.il, 3)} dB` : error ? '⚠' : '–',
           status: r ? (({ good: 'ok', warn: 'warn', bad: 'bad' } as const)[eyeClass(r.eyeH)]) : error ? 'bad' : '',
-          title: `${name}${error ? ` – ${error}` : r ? ` – Augenhöhe ${fmt(r.eyeH * 100, 3)} %, |S21| ${fmt(r.il, 3)} dB bei ${fmt(r.fN, 3)} GHz` : ' – noch kein Ergebnis'}\nDoppelklick: umbenennen`,
+          title: tl`${name}${error ? ` – ${error}` : r ? tl` – Augenhöhe ${fmt(r.eyeH * 100, 3)} %, |S21| ${fmt(r.il, 3)} dB bei ${fmt(r.fN, 3)} GHz` : tl(' – noch kein Ergebnis')}\nDoppelklick: umbenennen`,
         };
       }),
     active: () => book.activeId,
@@ -262,12 +264,12 @@ const tabs = new ProfileTabs(
       book.add(p);
       store.bindHistory(p.id);
       tabs.render();
-      toast('Neues Profil als Kopie angelegt');
+      toast(tl('Neues Profil als Kopie angelegt'));
     },
     duplicate: (id) => {
       const src = book.items.find((x) => x.id === id);
       if (!src) return;
-      const p: ChannelProfile = { ...structuredClone(src), id: newId(), name: src.name ? `${src.name} (Kopie)` : '' };
+      const p: ChannelProfile = { ...structuredClone(src), id: newId(), name: src.name ? tl`${src.name} (Kopie)` : '' };
       book.add(p, id);
       loadProfile(p);
     },
@@ -283,7 +285,7 @@ const tabs = new ProfileTabs(
     },
     openProject: () => openProject(),
   },
-  'Kanal-Profile',
+  tl('Kanal-Profile'),
 );
 
 const resultFits = (c: ChannelProfile, key: string) => key === channelRow(c, prj, stack).key;
@@ -340,6 +342,7 @@ const app = el('div', { class: 'app ch-app' }, [
   el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
 ]);
 document.getElementById('app')!.replaceWith(app);
+sitePage(app, tl('Impedance Studio – Kanal'));
 
 // ------------------------------------------------------------------ syncing
 function syncToolbar(): void {
@@ -392,23 +395,23 @@ function summaryText(): string {
   const L = (mm: number) => `${fmtLen(mm, u, 4)} ${UNIT_LABEL[u]}`;
   const a = book.active;
   const name = a ? a.name || channelAutoName(p, ev.items) : '';
-  const lines = [`Impedance Studio – Kanal ${name}`, `${p.diff ? `Differenziell, Ports ${fmt(p.zRefDiff, 4)} Ω` : `Single-ended, Ports ${fmt(p.zRef, 4)} Ω`}; ${fmt(p.rate, 4)} Gbit/s, t_r ${fmt(p.rise, 3)} ps`];
-  lines.push(`Kette: ${chainText(ev.items, p.diff, L)}`);
+  const lines = [tl`Impedance Studio – Kanal ${name}`, tl`${p.diff ? tl`Differenziell, Ports ${fmt(p.zRefDiff, 4)} Ω` : tl`Single-ended, Ports ${fmt(p.zRef, 4)} Ω`}; ${fmt(p.rate, 4)} Gbit/s, t_r ${fmt(p.rise, 3)} ps`];
+  lines.push(tl`Kette: ${chainText(ev.items, p.diff, L)}`);
   ev.items.forEach((it, i) => {
     lines.push(`  ${i + 1}. ${it.kindLabel} ${it.label}${it.layerText ? ` (${it.layerText})` : ''}: ${it.z !== null ? `Z ${fmt(it.z, 4)} Ω, ` : ''}${it.delay !== null ? `τ ${fmt(it.delay, 4)} ps` : ''}${it.error ? ` ⚠ ${it.error}` : it.warn ? ` ⚠ ${it.warn}` : ''}`);
   });
   const s = ev.an?.summary;
   if (s) {
     const dd = p.diff ? 'dd' : '';
-    lines.push(`|S${dd}21| ${fmt(s.il, 3)} dB, |S${dd}11| ${fmt(s.rl, 3)} dB bei f_N ${fmt(s.fN, 3)} GHz`);
-    lines.push(`TDR Z ${fmt(s.zmin, 4)} … ${fmt(s.zmax, 4)} Ω, Laufzeit ${fmt(s.delay, 4)} ps`);
-    lines.push(`Auge (PRBS7): Höhe ${fmt(s.eyeH * 100, 3)} %, Breite ${fmt(s.eyeW, 3)} ps (${fmt((s.eyeW / s.ui) * 100, 3)} % UI)`);
+    lines.push(tl`|S${dd}21| ${fmt(s.il, 3)} dB, |S${dd}11| ${fmt(s.rl, 3)} dB bei f_N ${fmt(s.fN, 3)} GHz`);
+    lines.push(tl`TDR Z ${fmt(s.zmin, 4)} … ${fmt(s.zmax, 4)} Ω, Laufzeit ${fmt(s.delay, 4)} ps`);
+    lines.push(tl`Auge (PRBS7): Höhe ${fmt(s.eyeH * 100, 3)} %, Breite ${fmt(s.eyeW, 3)} ps (${fmt((s.eyeW / s.ui) * 100, 3)} % UI)`);
   } else if (ev.error) lines.push(`⚠ ${ev.error}`);
   return lines.join('\n');
 }
 
 function copySummary(): void {
-  navigator.clipboard?.writeText(summaryText()).then(() => toast('Zusammenfassung kopiert'));
+  navigator.clipboard?.writeText(summaryText()).then(() => toast(tl('Zusammenfassung kopiert')));
 }
 
 function exportJSON(): void {
@@ -417,12 +420,12 @@ function exportJSON(): void {
     app: 'Impedance Studio',
     tool: 'channel',
     version: 1,
-    units: 'mm, ps, GHz, Gbit/s, Ω, pF, nH; Augenhöhe als Anteil des einfallenden Sprungs',
+    units: tl('mm, ps, GHz, Gbit/s, Ω, pF, nH; Augenhöhe als Anteil des einfallenden Sprungs'),
     params: store.params,
     elements: ev.items.map((it) => ({ kind: it.el.kind, label: it.label, layers: it.layerText, z: it.z, delayPs: it.delay, gamma: it.gamma, error: it.error, warn: it.warn })),
     result: s ? { ilDb: s.il, rlDb: s.rl, fNyquistGHz: s.fN, zMin: s.zmin, zMax: s.zmax, delayPs: s.delay, eyeHeight: s.eyeH, eyeWidthPs: s.eyeW, uiPs: s.ui } : null,
   };
-  download('kanal.json', JSON.stringify(out, null, 2), 'application/json');
+  download(tl('kanal.json'), JSON.stringify(out, null, 2), 'application/json');
 }
 
 function importJSON(): void {
@@ -433,13 +436,13 @@ function importJSON(): void {
     try {
       const text = await f.text();
       if (JSON.parse(text)?.kind === 'project') {
-        toast('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen', 'err');
+        toast(tl('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen'), 'err');
         return;
       }
       store.importJSON(text);
-      toast('Kanal geladen');
+      toast(tl('Kanal geladen'));
     } catch {
-      toast('Datei konnte nicht gelesen werden', 'err');
+      toast(tl('Datei konnte nicht gelesen werden'), 'err');
     }
   });
   inp.click();

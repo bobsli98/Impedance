@@ -3,6 +3,7 @@
 // and the project dialog with the export.
 
 import { el, icon } from '../ui/dom';
+import { tl } from '../i18n';
 
 export interface TabItem {
   id: string;
@@ -34,21 +35,21 @@ export class ProfileTabs {
 
   constructor(private a: TabActions, what: string) {
     this.strip = el('div', { class: 'ptabs-strip', role: 'tablist', 'aria-label': what });
-    const add = el('button', { type: 'button', class: 'ptab-add', title: 'Neues Profil (Kopie des aktuellen)', onclick: () => a.add() }, ['+']);
-    const proj = el('button', { type: 'button', class: 'btn ghost small ptab-proj', title: 'Alle Profile, Bericht (PDF), CSV und Projektdatei', onclick: () => a.openProject() }, [
+    const add = el('button', { type: 'button', class: 'ptab-add', title: tl('Neues Profil (Kopie des aktuellen)'), onclick: () => a.add() }, ['+']);
+    const proj = el('button', { type: 'button', class: 'btn ghost small ptab-proj', title: tl('Alle Profile, Bericht (PDF), CSV und Projektdatei'), onclick: () => a.openProject() }, [
       icon('download'),
-      el('span', { class: 'btn-label' }, ['Profile & Export']),
+      el('span', { class: 'btn-label' }, [tl('Profile & Export')]),
     ]);
     this.menu = el('div', { class: 'menu ptab-menu hidden' }, [
-      el('button', { type: 'button', onclick: () => this.startRename(this.menuFor) }, ['Umbenennen']),
-      el('button', { type: 'button', onclick: () => a.duplicate(this.menuFor) }, ['Duplizieren']),
-      el('button', { type: 'button', class: 'danger', onclick: () => this.confirmRemove(this.menuFor) }, ['Löschen']),
+      el('button', { type: 'button', onclick: () => this.startRename(this.menuFor) }, [tl('Umbenennen')]),
+      el('button', { type: 'button', onclick: () => a.duplicate(this.menuFor) }, [tl('Duplizieren')]),
+      el('button', { type: 'button', class: 'danger', onclick: () => this.confirmRemove(this.menuFor) }, [tl('Löschen')]),
     ]);
     this.menu.addEventListener('click', () => this.hideMenu());
     document.addEventListener('click', (e) => {
       if (!this.menu.contains(e.target as Node)) this.hideMenu();
     });
-    this.root = el('div', { class: 'ptabs' }, [el('span', { class: 'ptabs-label' }, ['Profile']), this.strip, add, el('div', { class: 'tb-spacer' }), proj, this.menu]);
+    this.root = el('div', { class: 'ptabs' }, [el('span', { class: 'ptabs-label' }, [tl('Profile')]), this.strip, add, el('div', { class: 'tb-spacer' }), proj, this.menu]);
   }
 
   render(): void {
@@ -65,7 +66,7 @@ export class ProfileTabs {
     this.strip.replaceChildren(
       ...items.map((t, i) => {
         const on = t.id === active;
-        const more = el('button', { type: 'button', class: 'ptab-more', title: 'Umbenennen, duplizieren, löschen' }, ['⋯']);
+        const more = el('button', { type: 'button', class: 'ptab-more', title: tl('Umbenennen, duplizieren, löschen') }, ['⋯']);
         more.addEventListener('click', (e) => {
           e.stopPropagation();
           this.showMenu(t.id, more, items.length);
@@ -93,7 +94,8 @@ export class ProfileTabs {
     const on = this.strip.querySelector<HTMLElement>('.ptab.on');
     if (on) {
       const l = on.offsetLeft - this.strip.offsetLeft, r = l + on.offsetWidth;
-      if (l < this.strip.scrollLeft) this.strip.scrollLeft = l;
+      // a tab wider than the strip shows its start (its name), not its end
+      if (l < this.strip.scrollLeft || on.offsetWidth >= this.strip.clientWidth) this.strip.scrollLeft = l;
       else if (r > this.strip.scrollLeft + this.strip.clientWidth) this.strip.scrollLeft = r - this.strip.clientWidth;
     }
   }
@@ -117,7 +119,7 @@ export class ProfileTabs {
     if (!tab || !item) return;
     this.editing = id;
     const nameEl = tab.querySelector('.ptab-name') as HTMLElement;
-    const input = el('input', { type: 'text', class: 'ptab-input', value: item.label, maxlength: '60', placeholder: 'leer: automatisch' }) as HTMLInputElement;
+    const input = el('input', { type: 'text', class: 'ptab-input', value: item.label, maxlength: '60', placeholder: tl('leer: automatisch') }) as HTMLInputElement;
     nameEl.replaceWith(input);
     input.focus();
     input.select();
@@ -142,7 +144,7 @@ export class ProfileTabs {
   private confirmRemove(id: string): void {
     const item = this.a.items().find((t) => t.id === id);
     if (!item) return;
-    if (confirm(`Profil „${item.label}“ löschen?`)) this.a.remove(id);
+    if (confirm(tl`Profil „${item.label}“ löschen?`)) this.a.remove(id);
   }
 }
 

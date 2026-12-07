@@ -28,6 +28,8 @@ import { openProjectDialog } from '../suite/exportDialog';
 import { xtalkEffective } from '../suite/reportData';
 import { loadStackup, STACK_STORAGE_KEY } from '../suite/stackup';
 import { metricOf } from './search';
+import { tl } from '../i18n';
+import { sitePage } from '../suite/site';
 
 type Geom = ReturnType<typeof geomOf>;
 
@@ -63,7 +65,7 @@ function loadProfile(p: XtalkProfile): void {
       const p = newProfile();
       book.add(p);
       store.bindHistory(p.id);
-      setTimeout(() => toast('Geteilter Link als neues Profil geöffnet'), 400);
+      setTimeout(() => toast(tl('Geteilter Link als neues Profil geöffnet')), 400);
     } else loadProfile(a);
   }
 }
@@ -163,8 +165,8 @@ view.onDragEnd = () => {
 // ------------------------------------------------------------------ header
 const levelSeg = segmented<XUI['level']>(
   [
-    { value: 'simple', label: 'Einfach', title: 'Nur das Wesentliche: Anordnung, Länge, Anstiegszeit, NEXT und FEXT' },
-    { value: 'expert', label: 'Experte', title: 'Alle Einstellungen: Ätzung, Abschlüsse, Signalhub, Präzision, Sweeps, Matrizen' },
+    { value: 'simple', label: tl('Einfach'), title: tl('Nur das Wesentliche: Anordnung, Länge, Anstiegszeit, NEXT und FEXT') },
+    { value: 'expert', label: tl('Experte'), title: tl('Alle Einstellungen: Ätzung, Abschlüsse, Signalhub, Präzision, Sweeps, Matrizen') },
   ],
   () => store.ui.level,
   (v) => {
@@ -188,9 +190,9 @@ const unitSeg = segmented<LengthUnit>(
 );
 const precSeg = segmented<XPrecision>(
   [
-    { value: 'standard', label: 'Standard', title: 'Netzstufen 3+4' },
-    { value: 'high', label: 'Hoch', title: 'Netzstufen 4+5' },
-    { value: 'max', label: 'Maximal', title: 'Netzstufen 5+6' },
+    { value: 'standard', label: 'Standard', title: tl('Netzstufen 3+4') },
+    { value: 'high', label: tl('Hoch'), title: tl('Netzstufen 4+5') },
+    { value: 'max', label: tl('Maximal'), title: tl('Netzstufen 5+6') },
   ],
   () => store.ui.precision,
   (v) => {
@@ -199,18 +201,18 @@ const precSeg = segmented<XPrecision>(
   },
 );
 const exportMenu = el('div', { class: 'menu hidden' }, [
-  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), 'Profile & Export (PDF, CSV, Projekt) …']),
-  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), 'Parameter & Ergebnis (JSON)']),
-  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), 'Parameter ins Profil laden (JSON)']),
-  el('button', { type: 'button', onclick: () => download('crosstalk-querschnitt.png', dataURLtoBlob(view.exportPNG())) }, [icon('image'), 'Querschnitt als PNG']),
-  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), 'Zusammenfassung kopieren']),
+  el('button', { type: 'button', onclick: () => openProject() }, [icon('download'), tl('Profile & Export (PDF, CSV, Projekt) …')]),
+  el('button', { type: 'button', onclick: () => exportJSON() }, [icon('download'), tl('Parameter & Ergebnis (JSON)')]),
+  el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), tl('Parameter ins Profil laden (JSON)')]),
+  el('button', { type: 'button', onclick: () => download(tl('crosstalk-querschnitt.png'), dataURLtoBlob(view.exportPNG())) }, [icon('image'), tl('Querschnitt als PNG')]),
+  el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), tl('Zusammenfassung kopieren')]),
   el('button', {
     type: 'button',
     onclick: () => {
       store.reset();
-      toast('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig');
+      toast(tl('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig'));
     },
-  }, [icon('reset'), 'Profil zurücksetzen']),
+  }, [icon('reset'), tl('Profil zurücksetzen')]),
 ]);
 const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
@@ -218,21 +220,21 @@ exportBtn.addEventListener('click', (e) => {
   exportMenu.classList.toggle('hidden');
 });
 document.addEventListener('click', () => exportMenu.classList.add('hidden'));
-const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Rückgängig (Strg+Z)', onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
-const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: 'Wiederholen (Strg+Y)', onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
+const undoBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Rückgängig (Strg+Z)'), onclick: () => store.undo() }, [icon('undo')]) as HTMLButtonElement;
+const redoBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Wiederholen (Strg+Y)'), onclick: () => store.redo() }, [icon('redo')]) as HTMLButtonElement;
 const header = el('header', { class: 'app-header' }, [
   el('div', { class: 'brand' }, [
     el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M3 24h26" class="g"/><path d="M4 20l1.5-6h6l1.5 6z" class="c"/><path d="M19 20l1.5-6h6l1.5 6z" class="v"/><path d="M8 11C11 5 21 5 24 11" class="w"/></svg>` }),
-    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, ['Übersprechen zwischen Leitungen'])]),
+    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, [tl('Übersprechen zwischen Leitungen')])]),
     suiteNav('xtalk'),
     levelSeg.root,
   ]),
   el('div', { class: 'header-tools' }, [
     undoBtn,
     redoBtn,
-    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, ['Einheit']), unitSeg.root]),
-    el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, ['Präzision']), precSeg.root]),
-    el('button', { type: 'button', class: 'btn ghost', title: 'Link mit allen Parametern kopieren', onclick: () => share() }, [icon('share'), el('span', { class: 'btn-label' }, ['Teilen'])]),
+    el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, [tl('Einheit')]), unitSeg.root]),
+    el('div', { class: 'hgroup adv' }, [el('span', { class: 'hlabel' }, [tl('Präzision')]), precSeg.root]),
+    el('button', { type: 'button', class: 'btn ghost', title: tl('Link mit allen Parametern kopieren'), onclick: () => share() }, [icon('share'), el('span', { class: 'btn-label' }, [tl('Teilen')])]),
     el('div', { class: 'menu-wrap' }, [exportBtn, exportMenu]),
   ]),
 ]);
@@ -240,29 +242,29 @@ const header = el('header', { class: 'app-header' }, [
 // ------------------------------------------------------------------ view toolbar
 const viewSeg = segmented<XView>(
   [
-    { value: 'geometry', label: 'Geometrie' },
-    { value: 'emag', label: '|E|', title: 'Elektrische Feldstärke' },
+    { value: 'geometry', label: tl('Geometrie') },
+    { value: 'emag', label: '|E|', title: tl('Elektrische Feldstärke') },
     { value: 'potential', label: 'Potential', cls: 'adv' },
   ],
   () => store.ui.view,
   (v) => store.setUI({ view: v }),
 );
-const modeSel = el('select', { class: 'mode-select', title: 'Welche Leitungen auf 1 V liegen (die anderen auf 0 V)' }) as HTMLSelectElement;
+const modeSel = el('select', { class: 'mode-select', title: tl('Welche Leitungen auf 1 V liegen (die anderen auf 0 V)') }) as HTMLSelectElement;
 modeSel.addEventListener('change', () => store.setUI({ mode: Number(modeSel.value) }));
-const cmapSel = el('select', { title: 'Farbskala' }) as HTMLSelectElement;
+const cmapSel = el('select', { title: tl('Farbskala') }) as HTMLSelectElement;
 for (const c of ['inferno', 'magma', 'plasma', 'viridis', 'turbo'] as Colormap[]) cmapSel.append(el('option', { value: c }, [c]));
 cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value as Colormap }));
-const tLines = toggle('Feldlinien', () => store.ui.showLines, (v) => store.setUI({ showLines: v }), 'Feldlinien der aktiven Leitungen; farbig: Linien, die auf einer passiven Leitung enden (Koppelkapazität)');
-const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), 'Logarithmische Farbskala');
-const dispPanel = el('div', { class: 'menu disp hidden' }, [el('div', { class: 'disp-row' }, [el('span', {}, ['Farbskala']), cmapSel]), tLog.root]);
+const tLines = toggle(tl('Feldlinien'), () => store.ui.showLines, (v) => store.setUI({ showLines: v }), tl('Feldlinien der aktiven Leitungen; farbig: Linien, die auf einer passiven Leitung enden (Koppelkapazität)'));
+const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), tl('Logarithmische Farbskala'));
+const dispPanel = el('div', { class: 'menu disp hidden' }, [el('div', { class: 'disp-row' }, [el('span', {}, [tl('Farbskala')]), cmapSel]), tLog.root]);
 dispPanel.addEventListener('click', (e) => e.stopPropagation());
-const dispBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Darstellungsoptionen' }, [icon('sliders'), el('span', { class: 'btn-text' }, ['Darstellung'])]);
+const dispBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Darstellungsoptionen') }, [icon('sliders'), el('span', { class: 'btn-text' }, [tl('Darstellung')])]);
 dispBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   dispPanel.classList.toggle('hidden');
 });
 document.addEventListener('click', () => dispPanel.classList.add('hidden'));
-const fitBtn = el('button', { type: 'button', class: 'btn icon-only on', title: 'Auto-Zoom: Ansicht folgt der Geometrie (F / Doppelklick)', onclick: () => view.fit() }, [icon('fit')]);
+const fitBtn = el('button', { type: 'button', class: 'btn icon-only on', title: tl('Auto-Zoom: Ansicht folgt der Geometrie (F / Doppelklick)'), onclick: () => view.fit() }, [icon('fit')]);
 view.onAutoFitChange = (on) => fitBtn.classList.toggle('on', on);
 const viewTitle = el('div', { class: 'view-title' });
 const viewToolbar = el('div', { class: 'view-toolbar' }, [
@@ -276,7 +278,7 @@ const viewToolbar = el('div', { class: 'view-toolbar' }, [
 view.root.append(viewTitle);
 
 // ------------------------------------------------------------------ layout
-const splitter = el('div', { class: 'splitter', title: 'Ziehen zum Anpassen · Doppelklick: ein-/ausklappen' });
+const splitter = el('div', { class: 'splitter', title: tl('Ziehen zum Anpassen · Doppelklick: ein-/ausklappen') });
 const setBottomHeight = (h: number) => {
   const clamped = Math.max(44, Math.min(window.innerHeight * 0.7, h));
   bottom.root.style.height = clamped + 'px';
@@ -321,8 +323,8 @@ const tabs = new ProfileTabs(
           label: name,
           sub: r ? `NEXT ${pct(r.next)} % · FEXT ${pct(r.fext)} %` : '–',
           status: ratio === null ? '' : ratio <= 0.8 ? 'ok' : ratio <= 1 ? 'warn' : 'bad',
-          title: `${name}${x.link ? ` – verknüpft mit ${linkLabel(store.stack, x.link)}${x.overrides.length ? ', lokal überschrieben' : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
-            m !== undefined ? ` – ${METRIC_SHORT[metric]} ${pct(m)} % bei Grenzwert ${fmt(lim, 3)} %` : ' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)'
+          title: tl`${name}${x.link ? tl` – verknüpft mit ${linkLabel(store.stack, x.link)}${x.overrides.length ? tl(', lokal überschrieben') : ''}` : ''}${eff.error ? ` – ${eff.error}` : ''}${
+            m !== undefined ? tl` – ${METRIC_SHORT[metric]} ${pct(m)} % bei Grenzwert ${fmt(lim, 3)} %` : tl(' – noch kein Ergebnis (wird beim Öffnen oder im Bericht berechnet)')
           }\nDoppelklick: umbenennen`,
         };
       }),
@@ -337,12 +339,12 @@ const tabs = new ProfileTabs(
       book.add(p);
       store.bindHistory(p.id);
       tabs.render();
-      toast('Neues Profil als Kopie angelegt');
+      toast(tl('Neues Profil als Kopie angelegt'));
     },
     duplicate: (id) => {
       const src = book.items.find((x) => x.id === id);
       if (!src) return;
-      const p: XtalkProfile = { ...structuredClone(src), id: newId(), name: src.name ? `${src.name} (Kopie)` : '' };
+      const p: XtalkProfile = { ...structuredClone(src), id: newId(), name: src.name ? tl`${src.name} (Kopie)` : '' };
       book.add(p, id);
       loadProfile(p);
     },
@@ -358,7 +360,7 @@ const tabs = new ProfileTabs(
     },
     openProject: () => openProject(),
   },
-  'Crosstalk-Profile',
+  tl('Crosstalk-Profile'),
 );
 
 const resultFits = (x: XtalkProfile, key: string) => key === xtalkKey(xtalkEffective(x, store.stack).params);
@@ -398,6 +400,7 @@ const app = el('div', { class: 'app xt-app' }, [
   el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [controls.root]), center, el('aside', { class: 'right' }, [results.root])]),
 ]);
 document.getElementById('app')!.replaceWith(app);
+sitePage(app, tl('Impedance Studio – Übersprechen (Crosstalk)'));
 
 // ------------------------------------------------------------------ syncing
 function syncToolbar(): void {
@@ -426,9 +429,9 @@ function syncToolbar(): void {
   modeSel.style.display = fieldView ? '' : 'none';
   const p = store.params;
   const v = victimOf(p);
-  const kind = (d: boolean) => (d ? 'Paar' : 'Single');
-  viewTitle.innerHTML = `<b>${X_TOPO_LABEL[p.topology]}</b> · Aggressor ${kind(p.diff)} → Victim ${kind(v.diff)}${p.both && p.topology !== 'broadside' ? ' · beidseitig' : ''}${
-    p.guard && p.topology !== 'broadside' ? ' · mit Guard' : ''
+  const kind = (d: boolean) => (d ? tl('Paar') : 'Single');
+  viewTitle.innerHTML = `<b>${X_TOPO_LABEL[p.topology]}</b> · Aggressor ${kind(p.diff)} → Victim ${kind(v.diff)}${p.both && p.topology !== 'broadside' ? tl(' · beidseitig') : ''}${
+    p.guard && p.topology !== 'broadside' ? tl(' · mit Guard') : ''
   }`;
 }
 
@@ -478,39 +481,39 @@ document.addEventListener('keydown', (e) => {
 function share(): void {
   const url = store.shareURL();
   navigator.clipboard?.writeText(url).then(
-    () => toast('Link in die Zwischenablage kopiert'),
-    () => prompt('Link kopieren:', url),
+    () => toast(tl('Link in die Zwischenablage kopiert')),
+    () => prompt(tl('Link kopieren:'), url),
   );
 }
 
 function summaryText(): string {
   const p = store.params;
   const v = victimOf(p);
-  const lines = [`Impedance Studio – Crosstalk, ${X_TOPO_LABEL[p.topology]}: Aggressor ${p.diff ? 'Paar' : 'Single'} → Victim ${v.diff ? 'Paar' : 'Single'}`];
+  const lines = [tl`Impedance Studio – Crosstalk, ${X_TOPO_LABEL[p.topology]}: Aggressor ${p.diff ? tl('Paar') : 'Single'} → Victim ${v.diff ? tl('Paar') : 'Single'}`];
   const a = book.active;
   if (a) {
     const li = store.linkInfo();
-    const where = li && !('error' in li) ? (li.idx2 !== undefined ? `, Aggressor auf ${store.stack.cu[li.idx].name}, Victim auf ${store.stack.cu[li.idx2].name}` : `, Lage ${store.stack.cu[li.idx].name}`) : '';
-    const layer = where ? `${where} aus dem Lagenaufbau${store.overrides.length ? ` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
-    lines.push(`Profil ${xtalkName(a, store.stack)}${layer}`);
+    const where = li && !('error' in li) ? (li.idx2 !== undefined ? tl`, Aggressor auf ${store.stack.cu[li.idx].name}, Victim auf ${store.stack.cu[li.idx2].name}` : tl`, Lage ${store.stack.cu[li.idx].name}`) : '';
+    const layer = where ? tl`${where} aus dem Lagenaufbau${store.overrides.length ? tl` (lokal: ${store.overrides.map((k) => LINK_LABEL[k]).join(', ')})` : ''}` : '';
+    lines.push(tl`Profil ${xtalkName(a, store.stack)}${layer}`);
   }
-  const arr = p.topology === 'broadside' ? `Hₛ = ${fmt(p.hs, 4)} mm, X = ${fmt(p.offset, 4)} mm` : `D = ${fmt(p.gap, 4)} mm${p.both ? ', Aggressor beidseitig' : ''}${p.guard ? `, Guard W_G = ${fmt(p.wg, 4)} mm` : ''}`;
-  lines.push(`Anordnung: ${arr}`);
-  const term = { matched: 'angepasst', series: 'Serienabschluss (ferne Enden offen)', custom: `eigene (R_Q ${fmt(p.rSrc, 4)} Ω, R_L ${fmt(p.rLoad, 4)} Ω, R_NE ${fmt(p.rNear, 4)} Ω, R_FE ${fmt(p.rFar, 4)} Ω)` }[p.term];
-  lines.push(`ℓ = ${fmt(p.len, 4)} mm, t_r = ${fmt(p.rise, 4)} ps, Abschluss ${term}, Signalhub ${fmt(p.swing, 4)} mV`);
+  const arr = p.topology === 'broadside' ? `Hₛ = ${fmt(p.hs, 4)} mm, X = ${fmt(p.offset, 4)} mm` : `D = ${fmt(p.gap, 4)} mm${p.both ? tl(', Aggressor beidseitig') : ''}${p.guard ? `, Guard W_G = ${fmt(p.wg, 4)} mm` : ''}`;
+  lines.push(tl`Anordnung: ${arr}`);
+  const term = { matched: tl('angepasst'), series: tl('Serienabschluss (ferne Enden offen)'), custom: tl`eigene (R_Q ${fmt(p.rSrc, 4)} Ω, R_L ${fmt(p.rLoad, 4)} Ω, R_NE ${fmt(p.rNear, 4)} Ω, R_FE ${fmt(p.rFar, 4)} Ω)` }[p.term];
+  lines.push(tl`ℓ = ${fmt(p.len, 4)} mm, t_r = ${fmt(p.rise, 4)} ps, Abschluss ${term}, Signalhub ${fmt(p.swing, 4)} mV`);
   const f = lastAn?.fig;
   if (f && lastSol?.key === geomKey(p)) {
     lines.push(`NEXT = ${pct(f.nextSigned)} % (${fmt(f.next * p.swing, 4)} mV), FEXT = ${pct(f.fextSigned)} % (${fmt(f.fext * p.swing, 4)} mV)`);
     lines.push(`Z Aggressor = ${fmt(f.zA, 5)} Ω, Z Victim = ${fmt(f.zV, 5)} Ω, t_d = ${fmt(f.td, 4)} ps, Kb = ${pct(f.coupling.kb)} %, Lsat = ${fmt(f.lsat, 4)} mm`);
-    lines.push(`Grenzwert ${METRIC_SHORT[store.ui.metric]} ≤ ${fmt(store.ui.limit, 3)} %: ${metricOf(f, store.ui.metric) <= store.ui.limit / 100 ? 'eingehalten' : 'überschritten'}`);
+    lines.push(tl`Grenzwert ${METRIC_SHORT[store.ui.metric]} ≤ ${fmt(store.ui.limit, 3)} %: ${metricOf(f, store.ui.metric) <= store.ui.limit / 100 ? tl('eingehalten') : tl('überschritten')}`);
   }
-  lines.push('Parameter (mm): ' + JSON.stringify(p));
+  lines.push(tl('Parameter (mm): ') + JSON.stringify(p));
   lines.push(store.shareURL());
   return lines.join('\n');
 }
 
 function copySummary(): void {
-  navigator.clipboard?.writeText(summaryText()).then(() => toast('Zusammenfassung kopiert'));
+  navigator.clipboard?.writeText(summaryText()).then(() => toast(tl('Zusammenfassung kopiert')));
 }
 
 function exportJSON(): void {
@@ -519,7 +522,7 @@ function exportJSON(): void {
     app: 'Impedance Studio',
     tool: 'crosstalk',
     version: 1,
-    units: 'mm, ps, mV, Ω; Übersprechen als Anteil des Aggressor-Sprungs',
+    units: tl('mm, ps, mV, Ω; Übersprechen als Anteil des Aggressor-Sprungs'),
     params: store.params,
     result:
       f && lastSol && lastSol.key === geomKey(store.params)
@@ -554,13 +557,13 @@ function importJSON(): void {
     try {
       const text = await f.text();
       if (JSON.parse(text)?.kind === 'project') {
-        toast('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen', 'err');
+        toast(tl('Das ist eine Projektdatei – sie wird unter „Profile & Export“ geladen'), 'err');
         return;
       }
       store.importJSON(text);
-      toast('Parameter geladen');
+      toast(tl('Parameter geladen'));
     } catch {
-      toast('Datei konnte nicht gelesen werden', 'err');
+      toast(tl('Datei konnte nicht gelesen werden'), 'err');
     }
   });
   inp.click();

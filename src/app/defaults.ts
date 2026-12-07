@@ -1,4 +1,5 @@
 import type { Params, Topology } from '../core/types';
+import { tl } from '../i18n';
 
 export const DEFAULT_PARAMS: Params = {
   topology: 'microstrip',
@@ -62,18 +63,18 @@ export const MATERIALS: Preset[] = [
   { name: 'FR-4 Prepreg 2116', er: 4.2 },
   { name: 'FR-4 Prepreg 1080', er: 3.9 },
   { name: 'FR-4 High-Tg (typ.)', er: 4.1 },
-  { name: 'Rogers RO4350B', er: 3.66, note: 'Design-εr' },
-  { name: 'Rogers RO4003C', er: 3.55, note: 'Design-εr' },
+  { name: 'Rogers RO4350B', er: 3.66, note: tl('Design-εr') },
+  { name: 'Rogers RO4003C', er: 3.55, note: tl('Design-εr') },
   { name: 'Rogers RO3003', er: 3.0 },
   { name: 'PTFE (Teflon)', er: 2.1 },
-  { name: 'Polyimid', er: 3.4 },
+  { name: tl('Polyimid'), er: 3.4 },
   { name: 'Megtron 6 (typ.)', er: 3.4 },
-  { name: 'Aluminiumoxid', er: 9.8 },
-  { name: 'Luft', er: 1.0 },
+  { name: tl('Aluminiumoxid'), er: 9.8 },
+  { name: tl('Luft'), er: 1.0 },
 ];
 
 export const MASK_MATERIALS: Preset[] = [
-  { name: 'LPI Lötstopplack (typ.)', er: 3.5 },
-  { name: 'LPI Lötstopplack hoch', er: 4.0 },
-  { name: 'Coverlay Polyimid', er: 3.4 },
+  { name: tl('LPI Lötstopplack (typ.)'), er: 3.5 },
+  { name: tl('LPI Lötstopplack hoch'), er: 4.0 },
+  { name: tl('Coverlay Polyimid'), er: 3.4 },
 ];

@@ -6,6 +6,7 @@ import type { Structure } from '../core/types';
 import { planTasks, runTask, levelMatrices, buildFieldModes, type TaskResult } from '../core/solve';
 import { buildXStructure } from './geometry';
 import type { XLayout, XParams, XSolve } from './types';
+import { tl } from '../i18n';
 
 const SUB: Record<string, string> = { a: 'A', v: 'V', a2: 'A₂' };
 
@@ -21,10 +22,10 @@ export function fieldModes(layout: XLayout): { name: string; w: number[] }[] {
   const drive = (roles: string[]) => layout.conds.map((c) => (roles.includes(c.role) ? (layout.conds.filter((x) => x.role === c.role).length === 2 ? c.sign * 0.5 : c.sign) : 0));
   const both = layout.conds.some((c) => c.role === 'a2');
   const modes = [
-    { name: both ? 'Aggressoren aktiv' : 'Aggressor aktiv', w: drive(['a', 'a2']) },
-    { name: 'Victim aktiv', w: drive(['v']) },
+    { name: both ? tl('Aggressoren aktiv') : tl('Aggressor aktiv'), w: drive(['a', 'a2']) },
+    { name: tl('Victim aktiv'), w: drive(['v']) },
   ];
-  layout.conds.forEach((_, i) => modes.push({ name: `Nur ${condName(layout, i)}`, w: layout.conds.map((__, j) => (i === j ? 1 : 0)) }));
+  layout.conds.forEach((_, i) => modes.push({ name: tl`Nur ${condName(layout, i)}`, w: layout.conds.map((__, j) => (i === j ? 1 : 0)) }));
   return modes;
 }
 

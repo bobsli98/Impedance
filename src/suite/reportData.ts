@@ -18,6 +18,7 @@ import { resolveChannel, sanitizeChannel, channelKey, type ElInfo, type ElInput 
 import type { XParams } from '../xtalk/types';
 import { DEFAULT_X, sanitizeX } from '../xtalk/geometry';
 import { traceEffective, viaEffective, xtalkEffective } from './effective';
+import { tl } from '../i18n';
 
 export { traceEffective, viaEffective, xtalkEffective };
 
@@ -144,7 +145,7 @@ export function channelRow(c: ChannelProfile, prj: Pick<Project, 'traces' | 'via
   const params = sanitizeChannel(c.params);
   const r = resolveChannel(params, prj, shared);
   const bad = r.items.find((i) => i.error);
-  const error = !params.elements.length ? 'Der Kanal ist leer' : bad ? `${bad.kindLabel} ${r.items.indexOf(bad) + 1}: ${bad.error}` : undefined;
+  const error = !params.elements.length ? tl('Der Kanal ist leer') : bad ? `${bad.kindLabel} ${r.items.indexOf(bad) + 1}: ${bad.error}` : undefined;
   const inputs = r.items.map((i) => i.input!).filter(Boolean);
   const key = error ? '' : channelKey(params, inputs);
   const result = !error && c.result && c.result.key === key && c.result.precise ? c.result : undefined;

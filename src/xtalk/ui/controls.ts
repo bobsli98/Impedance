@@ -13,6 +13,7 @@ import { openLayerPicker } from '../../ui/layerPicker';
 import { LINK_KEYS, LINK_LABEL, linkLabel, linkSource, type LinkKey } from '../../suite/project';
 import { NumRow, type NumSpec } from '../../via/ui/numrow';
 import { victimOf } from '../geometry';
+import { tl } from '../../i18n';
 
 const FOLD_KEY = 'xtalk-folded';
 const DEFAULT_FOLDED = new Set(['etch', 'mask']);
@@ -21,7 +22,7 @@ export const X_TOPO_LABEL: Record<Topology, string> = {
   microstrip: 'Microstrip',
   embedded: 'Embedded Microstrip',
   stripline: 'Stripline',
-  broadside: 'Nachbarlage',
+  broadside: tl('Nachbarlage'),
 };
 
 const ICONS: Record<Topology, string> = {
@@ -60,9 +61,9 @@ export class XControls {
       head.append(h3, extra ?? '');
       return sec;
     }
-    const sum = el('div', { class: 'fold-sum', title: 'Aufklappen' });
+    const sum = el('div', { class: 'fold-sum', title: tl('Aufklappen') });
     const chev = el('span', { class: 'chev', html: '<svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg>' });
-    const btn = el('button', { type: 'button', class: 'fold-btn', title: 'Ein-/ausklappen' }, [chev, h3]);
+    const btn = el('button', { type: 'button', class: 'fold-btn', title: tl('Ein-/ausklappen') }, [chev, h3]);
     head.append(btn, extra ?? '');
     head.after(sum);
     sec.classList.add('foldable');
@@ -120,7 +121,7 @@ export class XControls {
       ...extra,
     });
     // material presets
-    const sel = el('select', { class: 'preset', title: 'Material wählen' }) as HTMLSelectElement;
+    const sel = el('select', { class: 'preset', title: tl('Material wählen') }) as HTMLSelectElement;
     sel.append(el('option', { value: '' }, ['▾']));
     MATERIALS.forEach((m, i) => sel.append(el('option', { value: String(i) }, [`${m.name} (${m.er})`])));
     sel.addEventListener('change', () => {
@@ -144,10 +145,10 @@ export class XControls {
         const layer = linkSource(s.stack, info, key as LinkKey);
         const over = s.overrides.includes(key as LinkKey);
         const shown =
-          key === 'coreBetween' ? (v ? 'Kern' : 'Prepreg') : key !== 'er1' && key !== 'er2' && key !== 'ers' ? `${fmtLen(v, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(v, 4);
+          key === 'coreBetween' ? (v ? tl('Kern') : 'Prepreg') : key !== 'er1' && key !== 'er2' && key !== 'ers' ? `${fmtLen(v, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(v, 4);
         return over
-          ? { cls: 'over', text: '↺', title: `Lokal überschrieben – im Lagenaufbau ${layer}: ${shown}. Klicken: Wert aus dem Lagenaufbau übernehmen` }
-          : { cls: 'from', text: layer, title: `Aus dem Lagenaufbau (${layer}). Eine Änderung hier gilt nur für dieses Profil.` };
+          ? { cls: 'over', text: '↺', title: tl`Lokal überschrieben – im Lagenaufbau ${layer}: ${shown}. Klicken: Wert aus dem Lagenaufbau übernehmen` }
+          : { cls: 'from', text: layer, title: tl`Aus dem Lagenaufbau (${layer}). Eine Änderung hier gilt nur für dieses Profil.` };
       },
       onMark: () => {
         if (s.overrides.includes(key as LinkKey)) s.resetOverrides([key as LinkKey]);
@@ -169,7 +170,7 @@ export class XControls {
       const b = el('button', {
         type: 'button',
         class: 'topo',
-        title: t === 'broadside' ? 'Victim auf der Nachbarlage (Dual-Stripline): Kopplung zwischen zwei Signallagen' : X_TOPO_LABEL[t],
+        title: t === 'broadside' ? tl('Victim auf der Nachbarlage (Dual-Stripline): Kopplung zwischen zwei Signallagen') : X_TOPO_LABEL[t],
       });
       b.innerHTML = ICONS[t] + `<span>${X_TOPO_LABEL[t].replace(' Microstrip', '<br>Microstrip')}</span>`;
       b.addEventListener('click', () => {
@@ -185,13 +186,13 @@ export class XControls {
       return b;
     });
     this.syncers.push(() => topoBtns.forEach((b, i) => b.classList.toggle('on', topos[i] === P().topology)));
-    this.root.append(this.section('Leitungsart', [topoGrid], undefined, 'topo-card xt-topo', { id: 'topo', summary: () => X_TOPO_LABEL[P().topology] }));
+    this.root.append(this.section(tl('Leitungsart'), [topoGrid], undefined, 'topo-card xt-topo', { id: 'topo', summary: () => X_TOPO_LABEL[P().topology] }));
 
     // ---------------------------------------------------------------- aggressor
     const aggSeg = segmented<'se' | 'diff'>(
       [
-        { value: 'se', label: 'Single', title: 'Aggressor: eine Leitung gegen Masse' },
-        { value: 'diff', label: 'Diff', title: 'Aggressor: differenzielles Paar' },
+        { value: 'se', label: 'Single', title: tl('Aggressor: eine Leitung gegen Masse') },
+        { value: 'diff', label: 'Diff', title: tl('Aggressor: differenzielles Paar') },
       ],
       () => (P().diff ? 'diff' : 'se'),
       (v) => set({ diff: v === 'diff' }),
@@ -202,22 +203,22 @@ export class XControls {
       this.section(
         'Aggressor',
         [
-          this.len('w', 'W', 'Leiterbreite', 0.02, 2, { title: 'Breite des Aggressors (gemessen an der Bezugsseite)' }),
-          this.len('s', 'S', 'Abstand im Paar', 0.02, 2, { visible: () => P().diff }),
+          this.len('w', 'W', tl('Leiterbreite'), 0.02, 2, { title: tl('Breite des Aggressors (gemessen an der Bezugsseite)') }),
+          this.len('s', 'S', tl('Abstand im Paar'), 0.02, 2, { visible: () => P().diff }),
         ],
         aggSeg.root,
         'xt-agg',
-        { id: 'agg', summary: () => `${P().diff ? 'Paar' : 'Single'} · W ${L(P().w)}${P().diff ? ` · S ${L(P().s)}` : ''}` },
+        { id: 'agg', summary: () => `${P().diff ? tl('Paar') : 'Single'} · W ${L(P().w)}${P().diff ? ` · S ${L(P().s)}` : ''}` },
       ),
     );
 
     // ---------------------------------------------------------------- victim
-    const same = toggle('wie Aggressor', () => P().vicSame, (v) => set(v ? { vicSame: true } : { vicSame: false, vicDiff: P().diff, wv: P().w, sv: P().s }), 'Victim mit derselben Geometrie wie der Aggressor');
+    const same = toggle(tl('wie Aggressor'), () => P().vicSame, (v) => set(v ? { vicSame: true } : { vicSame: false, vicDiff: P().diff, wv: P().w, sv: P().s }), tl('Victim mit derselben Geometrie wie der Aggressor'));
     same.root.classList.add('small');
     const vicSeg = segmented<'se' | 'diff'>(
       [
-        { value: 'se', label: 'Single', title: 'Victim: eine Leitung gegen Masse' },
-        { value: 'diff', label: 'Diff', title: 'Victim: differenzielles Paar' },
+        { value: 'se', label: 'Single', title: tl('Victim: eine Leitung gegen Masse') },
+        { value: 'diff', label: 'Diff', title: tl('Victim: differenzielles Paar') },
       ],
       () => (victimOf(P()).diff ? 'diff' : 'se'),
       (v) => set({ vicSame: false, vicDiff: v === 'diff', wv: victimOf(P()).w, sv: victimOf(P()).s }),
@@ -230,7 +231,7 @@ export class XControls {
       vicSeg.root.style.display = P().vicSame ? 'none' : '';
       const v = victimOf(P());
       vicNote.style.display = P().vicSame ? '' : 'none';
-      vicNote.innerHTML = `<span>Wie der Aggressor:</span> <b>${v.diff ? 'Paar' : 'Single'}, W ${L(v.w)}${v.diff ? `, S ${L(v.s)}` : ''}</b>`;
+      vicNote.innerHTML = tl`<span>Wie der Aggressor:</span> <b>${v.diff ? tl('Paar') : 'Single'}, W ${L(v.w)}${v.diff ? `, S ${L(v.s)}` : ''}</b>`;
     });
     this.root.append(
       this.section(
@@ -238,8 +239,8 @@ export class XControls {
         [
           vicSeg.root,
           vicNote,
-          this.len('wv', 'W', 'Leiterbreite', 0.02, 2, { visible: () => !P().vicSame }),
-          this.len('sv', 'S', 'Abstand im Paar', 0.02, 2, { visible: () => !P().vicSame && P().vicDiff }),
+          this.len('wv', 'W', tl('Leiterbreite'), 0.02, 2, { visible: () => !P().vicSame }),
+          this.len('sv', 'S', tl('Abstand im Paar'), 0.02, 2, { visible: () => !P().vicSame && P().vicDiff }),
         ],
         same.root,
         'xt-vic',
@@ -247,20 +248,20 @@ export class XControls {
           id: 'vic',
           summary: () => {
             const v = victimOf(P());
-            return `${P().vicSame ? 'wie Aggressor · ' : ''}${v.diff ? 'Paar' : 'Single'} · W ${L(v.w)}`;
+            return `${P().vicSame ? tl('wie Aggressor · ') : ''}${v.diff ? tl('Paar') : 'Single'} · W ${L(v.w)}`;
           },
         },
       ),
     );
 
     // ---------------------------------------------------------------- arrangement
-    const both = toggle('Aggressor auf beiden Seiten', () => P().both, (v) => set({ both: v }), 'Ein zweiter, gleicher Aggressor auf der anderen Seite des Victims, gleichzeitig geschaltet, mit der Polarität, bei der sich beide Beiträge addieren (ungünstigster Fall in einem Bus)');
-    const guard = toggle('Guard-Leiterbahn (an Masse)', () => P().guard, (v) => set({ guard: v }), 'Eine Masseleiterbahn mittig im Abstand, ideal mit Vias an Masse angebunden');
+    const both = toggle(tl('Aggressor auf beiden Seiten'), () => P().both, (v) => set({ both: v }), tl('Ein zweiter, gleicher Aggressor auf der anderen Seite des Victims, gleichzeitig geschaltet, mit der Polarität, bei der sich beide Beiträge addieren (ungünstigster Fall in einem Bus)'));
+    const guard = toggle(tl('Guard-Leiterbahn (an Masse)'), () => P().guard, (v) => set({ guard: v }), tl('Eine Masseleiterbahn mittig im Abstand, ideal mit Vias an Masse angebunden'));
     // what fills the space between the two layers: a core (the traces are etched onto it) or prepreg
     const coreSeg = segmented<'core' | 'pp'>(
       [
-        { value: 'core', label: 'Kern', title: 'Ein Kern liegt zwischen den Lagen, beide Leiter sind auf ihn geätzt (breite Seite zum Kern)' },
-        { value: 'pp', label: 'Prepreg', title: 'Die Leiter liegen auf den äußeren Kernen, Prepreg füllt den Raum zwischen ihnen' },
+        { value: 'core', label: tl('Kern'), title: tl('Ein Kern liegt zwischen den Lagen, beide Leiter sind auf ihn geätzt (breite Seite zum Kern)') },
+        { value: 'pp', label: 'Prepreg', title: tl('Die Leiter liegen auf den äußeren Kernen, Prepreg füllt den Raum zwischen ihnen') },
       ],
       () => (P().coreBetween ? 'core' : 'pp'),
       (v) => set({ coreBetween: v === 'core' }),
@@ -270,7 +271,7 @@ export class XControls {
     coreMark.addEventListener('click', () => {
       if (s.overrides.includes('coreBetween')) s.resetOverrides(['coreBetween']);
     });
-    const coreRow = el('div', { class: 'subrow' }, [el('span', {}, ['Dazwischen']), coreMark, coreSeg.root]);
+    const coreRow = el('div', { class: 'subrow' }, [el('span', {}, [tl('Dazwischen')]), coreMark, coreSeg.root]);
     this.syncers.push(() => {
       both.sync();
       guard.sync();
@@ -284,25 +285,25 @@ export class XControls {
     });
     this.root.append(
       this.section(
-        'Anordnung',
+        tl('Anordnung'),
         [
-          this.len('gap', 'D', 'Abstand Aggressor–Victim', 0.02, 5, {
-            title: 'Kante–Kante zwischen Aggressor und Victim (an der Bezugsseite)',
+          this.len('gap', 'D', tl('Abstand Aggressor–Victim'), 0.02, 5, {
+            title: tl('Kante–Kante zwischen Aggressor und Victim (an der Bezugsseite)'),
             visible: () => !stacked(),
           }),
-          this.len('hs', 'Hₛ', 'Abstand der Lagen', 0.02, 2, { visible: stacked, title: 'Dielektrikum zwischen der Aggressor- und der Victimlage' }),
-          this.er('ers', 'εrₛ', 'Zwischen den Lagen', { visible: stacked }),
+          this.len('hs', 'Hₛ', tl('Abstand der Lagen'), 0.02, 2, { visible: stacked, title: tl('Dielektrikum zwischen der Aggressor- und der Victimlage') }),
+          this.er('ers', 'εrₛ', tl('Zwischen den Lagen'), { visible: stacked }),
           coreRow,
           this.row({
-            sym: 'X', label: 'Seitlicher Versatz', kind: 'len', min: -3, max: 3, hardMin: -50, hardMax: 50, dim: 'offset',
+            sym: 'X', label: tl('Seitlicher Versatz'), kind: 'len', min: -3, max: 3, hardMin: -50, hardMax: 50, dim: 'offset',
             visible: stacked,
-            title: 'Versatz der Mitte des Victims gegen die Mitte des Aggressors',
+            title: tl('Versatz der Mitte des Victims gegen die Mitte des Aggressors'),
             get: () => P().offset,
             set: (v) => set({ offset: v }),
           }),
           both.root,
           guard.root,
-          this.len('wg', 'W_G', 'Breite Guard', 0.02, 2, { visible: () => P().guard && !stacked() }),
+          this.len('wg', 'W_G', tl('Breite Guard'), 0.02, 2, { visible: () => P().guard && !stacked() }),
         ],
         undefined,
         '',
@@ -311,13 +312,13 @@ export class XControls {
           summary: () =>
             stacked()
               ? `Hₛ ${L(P().hs)} · X ${L(P().offset)}`
-              : `D ${L(P().gap)}${P().both ? ' · beidseitig' : ''}${P().guard ? ' · Guard' : ''}`,
+              : `D ${L(P().gap)}${P().both ? tl(' · beidseitig') : ''}${P().guard ? ' · Guard' : ''}`,
         },
       ),
     );
 
     // ---------------------------------------------------------------- dielectrics
-    const sym = toggle('Symmetrisch', () => P().symmetric, (v) => set({ symmetric: v, h2: P().h1 }), 'Leiter mittig zwischen den Ebenen (H₁ = H₂)');
+    const sym = toggle(tl('Symmetrisch'), () => P().symmetric, (v) => set({ symmetric: v, h2: P().h1 }), tl('Leiter mittig zwischen den Ebenen (H₁ = H₂)'));
     sym.root.classList.add('small', 'hide-folded');
     this.syncers.push(() => {
       sym.sync();
@@ -331,25 +332,25 @@ export class XControls {
     }
     const h1Label = () => {
       switch (P().topology) {
-        case 'microstrip': return 'Substrathöhe';
-        case 'embedded': return 'Dielektrikum unter Leiter';
-        case 'stripline': return P().symmetric ? 'Abstand zu jeder Ebene' : 'Leiter → untere Ebene';
-        default: return 'Aggressor → untere Ebene';
+        case 'microstrip': return tl('Substrathöhe');
+        case 'embedded': return tl('Dielektrikum unter Leiter');
+        case 'stripline': return P().symmetric ? tl('Abstand zu jeder Ebene') : tl('Leiter → untere Ebene');
+        default: return tl('Aggressor → untere Ebene');
       }
     };
     this.root.append(
       this.section(
-        'Lagen',
+        tl('Lagen'),
         [
           this.linkBar(),
-          this.len('t', 'T', 'Kupferdicke', 0.005, 0.14, { log: false, hardMin: 0 }),
+          this.len('t', 'T', tl('Kupferdicke'), 0.005, 0.14, { log: false, hardMin: 0 }),
           ozChips,
           this.len('h1', () => (P().topology === 'microstrip' ? 'H' : 'H₁'), h1Label, 0.02, 3),
-          this.er('er1', () => (P().topology === 'microstrip' ? 'εr' : 'εr₁'), () => (P().topology === 'microstrip' || P().topology === 'embedded' ? 'Substrat' : 'Unten')),
-          this.len('h2', 'H₂', () => (P().topology === 'embedded' ? 'Deckschicht über Leiter' : stacked() ? 'Victim → obere Ebene' : 'Leiter → obere Ebene'), 0.005, 3, {
+          this.er('er1', () => (P().topology === 'microstrip' ? 'εr' : 'εr₁'), () => (P().topology === 'microstrip' || P().topology === 'embedded' ? tl('Substrat') : tl('Unten'))),
+          this.len('h2', 'H₂', () => (P().topology === 'embedded' ? tl('Deckschicht über Leiter') : stacked() ? tl('Victim → obere Ebene') : tl('Leiter → obere Ebene')), 0.005, 3, {
             visible: () => P().topology === 'embedded' || stacked() || (P().topology === 'stripline' && !P().symmetric),
           }),
-          this.er('er2', 'εr₂', () => (P().topology === 'embedded' ? 'Deckschicht' : 'Oben'), { visible: () => P().topology !== 'microstrip' }),
+          this.er('er2', 'εr₂', () => (P().topology === 'embedded' ? tl('Deckschicht') : tl('Oben')), { visible: () => P().topology !== 'microstrip' }),
         ],
         sym.root,
         '',
@@ -367,34 +368,34 @@ export class XControls {
     // ---------------------------------------------------------------- etching (expert)
     const etchSeg = segmented<Params['etchMode']>(
       [
-        { value: 'delta', label: 'Δ', title: 'Rückgang je Flanke' },
-        { value: 'angle', label: 'θ', title: 'Flankenwinkel' },
-        { value: 'factor', label: 'EF', title: 'Ätzfaktor T/Δ' },
+        { value: 'delta', label: 'Δ', title: tl('Rückgang je Flanke') },
+        { value: 'angle', label: 'θ', title: tl('Flankenwinkel') },
+        { value: 'factor', label: 'EF', title: tl('Ätzfaktor T/Δ') },
       ],
       () => P().etchMode,
       (v) => set({ etchMode: v }),
       'small head-seg',
     );
-    const refSel = el('select', { class: 'layer-select', title: 'Seite, an der W und die Abstände gemessen werden' }) as HTMLSelectElement;
-    for (const [v, l] of [['base', 'breite Seite (Basis)'], ['mid', 'Mitte'], ['narrow', 'schmale Seite']]) refSel.append(el('option', { value: v }, [l]));
+    const refSel = el('select', { class: 'layer-select', title: tl('Seite, an der W und die Abstände gemessen werden') }) as HTMLSelectElement;
+    for (const [v, l] of [['base', tl('breite Seite (Basis)')], ['mid', tl('Mitte')], ['narrow', tl('schmale Seite')]]) refSel.append(el('option', { value: v }, [l]));
     refSel.addEventListener('change', () => set({ widthRef: refSel.value as Params['widthRef'] }));
-    const refRow = el('div', { class: 'subrow' }, [el('span', {}, ['W gemessen an']), refSel]);
-    const sideSel = el('select', { class: 'layer-select', title: 'Auf welchem Dielektrikum die Leiter geätzt wurden (dort liegt die breite Seite)' }) as HTMLSelectElement;
-    for (const [v, l] of [['lower', 'unterem Dielektrikum'], ['upper', 'oberem Dielektrikum']]) sideSel.append(el('option', { value: v }, [l]));
+    const refRow = el('div', { class: 'subrow' }, [el('span', {}, [tl('W gemessen an')]), refSel]);
+    const sideSel = el('select', { class: 'layer-select', title: tl('Auf welchem Dielektrikum die Leiter geätzt wurden (dort liegt die breite Seite)') }) as HTMLSelectElement;
+    for (const [v, l] of [['lower', tl('unterem Dielektrikum')], ['upper', tl('oberem Dielektrikum')]]) sideSel.append(el('option', { value: v }, [l]));
     sideSel.addEventListener('change', () => set({ traceOn: sideSel.value as Params['traceOn'] }));
-    const sideRow = el('div', { class: 'subrow' }, [el('span', {}, ['Geätzt auf']), sideSel]);
+    const sideRow = el('div', { class: 'subrow' }, [el('span', {}, [tl('Geätzt auf')]), sideSel]);
     const etchSec = this.section(
-      'Ätzung',
+      tl('Ätzung'),
       [
-        this.len('etchDelta', 'Δ', 'Ätzrückgang je Flanke', 0.001, 0.06, { log: false, hardMin: 0, hardMax: 1, visible: () => P().etchMode === 'delta' && P().t > 0, dim: 'etch' }),
+        this.len('etchDelta', 'Δ', tl('Ätzrückgang je Flanke'), 0.001, 0.06, { log: false, hardMin: 0, hardMax: 1, visible: () => P().etchMode === 'delta' && P().t > 0, dim: 'etch' }),
         this.row({
-          sym: 'θ', label: 'Flankenwinkel', kind: 'num', min: 30, max: 90, hardMin: 10, hardMax: 90, dim: 'etch',
+          sym: 'θ', label: tl('Flankenwinkel'), kind: 'num', min: 30, max: 90, hardMin: 10, hardMax: 90, dim: 'etch',
           visible: () => P().etchMode === 'angle' && P().t > 0,
           get: () => P().etchAngle,
           set: (v) => set({ etchAngle: Math.round(v * 10) / 10 }),
         }),
         this.row({
-          sym: 'EF', label: 'Ätzfaktor T/Δ', kind: 'num', min: 0.5, max: 10, log: true, hardMin: 0.2, hardMax: 100, dim: 'etch',
+          sym: 'EF', label: tl('Ätzfaktor T/Δ'), kind: 'num', min: 0.5, max: 10, log: true, hardMin: 0.2, hardMax: 100, dim: 'etch',
           visible: () => P().etchMode === 'factor' && P().t > 0,
           get: () => P().etchFactor,
           set: (v) => set({ etchFactor: Math.round(v * 100) / 100 }),
@@ -406,7 +407,7 @@ export class XControls {
       'adv',
       {
         id: 'etch',
-        summary: () => (etchDelta(P()) === 0 ? 'rechteckig' : `Trapez, Δ ${L(etchDelta(P()))}`),
+        summary: () => (etchDelta(P()) === 0 ? tl('rechteckig') : tl`Trapez, Δ ${L(etchDelta(P()))}`),
       },
     );
     this.syncers.push(() => {
@@ -419,21 +420,21 @@ export class XControls {
     this.root.append(etchSec);
 
     // ---------------------------------------------------------------- solder mask
-    const maskToggle = toggle('', () => P().mask, (v) => set({ mask: v }), 'Lötstopplack ein/aus');
+    const maskToggle = toggle('', () => P().mask, (v) => set({ mask: v }), tl('Lötstopplack ein/aus'));
     const maskSec = this.section(
-      'Lötstopplack',
+      tl('Lötstopplack'),
       [
         this.row({
-          sym: 'εr,L', label: 'Lack', kind: 'num', min: 1, max: 8, hardMin: 1, hardMax: 30, dim: 'mask',
+          sym: 'εr,L', label: tl('Lack'), kind: 'num', min: 1, max: 8, hardMin: 1, hardMax: 30, dim: 'mask',
           get: () => P().maskEr,
           set: (v) => set({ maskEr: Math.round(v * 1000) / 1000 }),
         }),
-        this.len('c1', 'C₁', 'Lack über Substrat', 0.002, 0.08, { log: false, hardMin: 0, hardMax: 2, advanced: true }),
-        this.len('c2', 'C₂', 'Lack über Leiter', 0.002, 0.08, { log: false, hardMin: 0, hardMax: 2, advanced: true }),
+        this.len('c1', 'C₁', tl('Lack über Substrat'), 0.002, 0.08, { log: false, hardMin: 0, hardMax: 2, advanced: true }),
+        this.len('c2', 'C₂', tl('Lack über Leiter'), 0.002, 0.08, { log: false, hardMin: 0, hardMax: 2, advanced: true }),
       ],
       maskToggle.root,
       'mask-card',
-      { id: 'mask', summary: () => (P().mask ? `εr ${fmt(P().maskEr, 3)} · ${L(P().c2)} auf Leiter` : '') },
+      { id: 'mask', summary: () => (P().mask ? tl`εr ${fmt(P().maskEr, 3)} · ${L(P().c2)} auf Leiter` : '') },
     );
     this.syncers.push(() => {
       maskToggle.sync();
@@ -445,9 +446,9 @@ export class XControls {
     // ---------------------------------------------------------------- signal
     const termSeg = segmented<XTerm>(
       [
-        { value: 'matched', label: 'Angepasst', title: 'Alle Leitungen an beiden Enden mit ihrer eigenen Impedanz abgeschlossen (Paare für Gegen- und Gleichtakt)' },
-        { value: 'series', label: 'Serie', title: 'Serienabschluss: Treiber mit Quellwiderstand = Z, Empfänger hochohmig (offen)' },
-        { value: 'custom', label: 'Eigene', title: 'Eigene Widerstände an den vier Enden' },
+        { value: 'matched', label: tl('Angepasst'), title: tl('Alle Leitungen an beiden Enden mit ihrer eigenen Impedanz abgeschlossen (Paare für Gegen- und Gleichtakt)') },
+        { value: 'series', label: tl('Serie'), title: tl('Serienabschluss: Treiber mit Quellwiderstand = Z, Empfänger hochohmig (offen)') },
+        { value: 'custom', label: tl('Eigene'), title: tl('Eigene Widerstände an den vier Enden') },
       ],
       () => P().term,
       (v) => set({ term: v }),
@@ -466,9 +467,9 @@ export class XControls {
       const pair = P().diff || victimOf(P()).diff;
       termNote.textContent =
         P().term === 'custom'
-          ? `Gegen Masse${pair ? '; bei Paaren der differenzielle Wert, als zwei R/2 nach Masse' : ''}. 1 MΩ entspricht offen.`
+          ? tl`Gegen Masse${pair ? tl('; bei Paaren der differenzielle Wert, als zwei R/2 nach Masse') : ''}. 1 MΩ entspricht offen.`
           : P().term === 'series'
-            ? 'Quellen mit Z in Serie, Empfänger offen: das ferne Ende verdoppelt, das nahe Ende ist angepasst.'
+            ? tl('Quellen mit Z in Serie, Empfänger offen: das ferne Ende verdoppelt, das nahe Ende ist angepasst.')
             : '';
       termNote.style.display = termNote.textContent ? '' : 'none';
     });
@@ -476,26 +477,26 @@ export class XControls {
       this.section(
         'Signal',
         [
-          this.len('len', 'ℓ', 'Gekoppelte Länge', 1, 500, { hardMin: 0.1, hardMax: 5000, title: 'Länge, auf der Aggressor und Victim parallel laufen' }),
+          this.len('len', 'ℓ', tl('Gekoppelte Länge'), 1, 500, { hardMin: 0.1, hardMax: 5000, title: tl('Länge, auf der Aggressor und Victim parallel laufen') }),
           this.row({
-            sym: 't_r', label: 'Anstiegszeit (10–90 %)', kind: 'ps', min: 5, max: 2000, log: true, hardMin: 1, hardMax: 10000,
+            sym: 't_r', label: tl('Anstiegszeit (10–90 %)'), kind: 'ps', min: 5, max: 2000, log: true, hardMin: 1, hardMax: 10000,
             get: () => P().rise,
             set: (v) => set({ rise: v }),
           }),
-          el('div', { class: 'subrow' }, [el('span', {}, ['Abschluss']), termSeg.root]),
+          el('div', { class: 'subrow' }, [el('span', {}, [tl('Abschluss')]), termSeg.root]),
           termNote,
-          ohm('rSrc', 'R_Q', 'Quelle Aggressor', 'Innenwiderstand des Aggressor-Treibers'),
-          ohm('rLoad', 'R_L', 'Last Aggressor', 'Abschluss am fernen Ende des Aggressors'),
-          ohm('rNear', 'R_NE', 'Victim nahes Ende', 'Abschluss des Victims auf der Seite des Aggressor-Treibers'),
-          ohm('rFar', 'R_FE', 'Victim fernes Ende', 'Abschluss des Victims am fernen Ende'),
+          ohm('rSrc', 'R_Q', tl('Quelle Aggressor'), tl('Innenwiderstand des Aggressor-Treibers')),
+          ohm('rLoad', 'R_L', tl('Last Aggressor'), tl('Abschluss am fernen Ende des Aggressors')),
+          ohm('rNear', 'R_NE', tl('Victim nahes Ende'), tl('Abschluss des Victims auf der Seite des Aggressor-Treibers')),
+          ohm('rFar', 'R_FE', tl('Victim fernes Ende'), tl('Abschluss des Victims am fernen Ende')),
           this.row({
-            sym: 'U', label: 'Signalhub Aggressor', kind: 'mv', min: 50, max: 5000, log: true, hardMin: 1, hardMax: 100000, advanced: true,
-            title: 'Sprunghöhe am Leitungseingang (bei Paaren differenziell); für die Angaben in mV',
+            sym: 'U', label: tl('Signalhub Aggressor'), kind: 'mv', min: 50, max: 5000, log: true, hardMin: 1, hardMax: 100000, advanced: true,
+            title: tl('Sprunghöhe am Leitungseingang (bei Paaren differenziell); für die Angaben in mV'),
             get: () => P().swing,
             set: (v) => set({ swing: v }),
           }),
           this.row({
-            sym: 'f_max', label: 'Frequenzgang bis', kind: 'freq', min: 1, max: 100, log: true, hardMin: 0.1, hardMax: 200, advanced: true,
+            sym: 'f_max', label: tl('Frequenzgang bis'), kind: 'freq', min: 1, max: 100, log: true, hardMin: 0.1, hardMax: 200, advanced: true,
             get: () => P().fMax,
             set: (v) => set({ fMax: v }),
           }),
@@ -504,7 +505,7 @@ export class XControls {
         '',
         {
           id: 'sig',
-          summary: () => `ℓ ${L(P().len)} · t_r ${fmt(P().rise, 3)} ps · ${{ matched: 'angepasst', series: 'Serienabschluss', custom: 'eigene Abschlüsse' }[P().term]}`,
+          summary: () => `ℓ ${L(P().len)} · t_r ${fmt(P().rise, 3)} ps · ${{ matched: tl('angepasst'), series: tl('Serienabschluss'), custom: tl('eigene Abschlüsse') }[P().term]}`,
         },
       ),
     );
@@ -516,14 +517,14 @@ export class XControls {
     const chain = '<svg viewBox="0 0 16 16" class="ic"><path d="M6.5 9.5l3-3M5 8.2 3.6 9.6a2.3 2.3 0 0 0 3.2 3.2L8.2 11.4M11 7.8l1.4-1.4a2.3 2.3 0 0 0-3.2-3.2L7.8 4.6"/></svg>';
     const open = () =>
       openLayerPicker(s, {
-        tool: 'Crosstalk-Tool',
+        tool: tl('Crosstalk-Tool'),
         pairs: 'ordered',
-        pairLabel: 'Nachbarlage',
-        pairNote: 'Aggressor auf der einen, Victim auf der anderen Lage zwischen denselben Ebenen (Dual-Stripline).',
+        pairLabel: tl('Nachbarlage'),
+        pairNote: tl('Aggressor auf der einen, Victim auf der anderen Lage zwischen denselben Ebenen (Dual-Stripline).'),
       });
-    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: 'H, εr, T und Leitungsart aus einer Signallage (Nachbarlage: aus zwei benachbarten) des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten', onclick: open });
-    const change = el('button', { type: 'button', class: 'link-btn', title: 'Andere Lage wählen oder Lagenaufbau bearbeiten', onclick: open }, ['Ändern']);
-    const release = el('button', { type: 'button', class: 'link-btn', title: 'Verknüpfung lösen: die Werte bleiben, folgen aber dem Lagenaufbau nicht mehr', onclick: () => s.unlink() }, ['Lösen']);
+    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: tl('H, εr, T und Leitungsart aus einer Signallage (Nachbarlage: aus zwei benachbarten) des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten'), onclick: open });
+    const change = el('button', { type: 'button', class: 'link-btn', title: tl('Andere Lage wählen oder Lagenaufbau bearbeiten'), onclick: open }, [tl('Ändern')]);
+    const release = el('button', { type: 'button', class: 'link-btn', title: tl('Verknüpfung lösen: die Werte bleiben, folgen aber dem Lagenaufbau nicht mehr'), onclick: () => s.unlink() }, [tl('Lösen')]);
     const head = el('div', { class: 'link-head' }, [pick, change, release]);
     const note = el('div', { class: 'link-note' });
     const bar = el('div', { class: 'link-bar' }, [head, note]);
@@ -536,28 +537,28 @@ export class XControls {
         pick.append(el('span', {}, parts));
       };
       if (!s.link || !info) {
-        label(s.params.topology === 'broadside' ? 'Mit Lagen verknüpfen …' : 'Mit Lage verknüpfen …');
+        label(s.params.topology === 'broadside' ? tl('Mit Lagen verknüpfen …') : tl('Mit Lage verknüpfen …'));
         note.replaceChildren();
         return;
       }
       if ('error' in info) {
-        label(`${linkLabel(s.stack, s.link)} nicht verwendbar`);
+        label(tl`${linkLabel(s.stack, s.link)} nicht verwendbar`);
         note.className = 'link-note warn';
-        note.textContent = info.error + '. Die Werte bleiben, bis eine andere Lage gewählt oder die Verknüpfung gelöst wird.';
+        note.textContent = info.error + tl('. Die Werte bleiben, bis eine andere Lage gewählt oder die Verknüpfung gelöst wird.');
         return;
       }
-      label('Verknüpft mit ', el('b', {}, [linkLabel(s.stack, s.link)]));
+      label(tl('Verknüpft mit '), el('b', {}, [linkLabel(s.stack, s.link)]));
       note.className = 'link-note';
       // which line is where; the cross-section draws the aggressor below
       const where =
         info.idx2 !== undefined
-          ? `Aggressor auf ${s.stack.cu[info.idx].name}, Victim auf ${s.stack.cu[info.idx2].name}${info.idx < info.idx2 ? ' (gespiegelt gezeichnet: Aggressor unten)' : ''}. `
+          ? tl`Aggressor auf ${s.stack.cu[info.idx].name}, Victim auf ${s.stack.cu[info.idx2].name}${info.idx < info.idx2 ? tl(' (gespiegelt gezeichnet: Aggressor unten)') : ''}. `
           : '';
       const over = s.overrides;
       if (over.length) {
-        const reset = el('button', { type: 'button', class: 'link-btn', onclick: () => s.resetOverrides() }, ['zurücksetzen']);
-        note.replaceChildren(`${where}Lokal überschrieben: ${over.map((k) => LINK_LABEL[k]).join(', ')} · `, reset);
-      } else note.textContent = `${where}Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.`;
+        const reset = el('button', { type: 'button', class: 'link-btn', onclick: () => s.resetOverrides() }, [tl('zurücksetzen')]);
+        note.replaceChildren(tl`${where}Lokal überschrieben: ${over.map((k) => LINK_LABEL[k]).join(', ')} · `, reset);
+      } else note.textContent = tl`${where}Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.`;
     });
     return bar;
   }

@@ -5,6 +5,7 @@
 
 import { layerZ, gapDiel, type Stackup } from '../suite/stackup';
 import type { ViaParams } from './types';
+import { tl } from '../i18n';
 
 export interface Band {
   z0: number;
@@ -67,18 +68,18 @@ export function buildViaGeom(s: Stackup, p: ViaParams): ViaGeom {
   const Z = layerZ(s);
   const warnings: string[] = [];
   const { from, to } = viaSpan(s, p);
-  if (p.entry === p.exit) throw new GeometryError('Ein- und Ausstiegslage müssen verschieden sein');
-  for (const [what, l] of [['Einstiegslage', p.entry], ['Ausstiegslage', p.exit]] as [string, number][]) {
-    if (!(l >= 0 && l < n)) throw new GeometryError(`${what} existiert im Lagenaufbau nicht`);
-    if (s.cu[l].role !== 'signal') throw new GeometryError(`${what} ${LN(s, l)} ist eine Ebene, keine Signallage`);
-    if (l < from || l > to) throw new GeometryError(`${what} ${LN(s, l)} liegt außerhalb der Bohrung ${LN(s, from)}–${LN(s, to)}`);
+  if (p.entry === p.exit) throw new GeometryError(tl('Ein- und Ausstiegslage müssen verschieden sein'));
+  for (const [what, l] of [[tl('Einstiegslage'), p.entry], [tl('Ausstiegslage'), p.exit]] as [string, number][]) {
+    if (!(l >= 0 && l < n)) throw new GeometryError(tl`${what} existiert im Lagenaufbau nicht`);
+    if (s.cu[l].role !== 'signal') throw new GeometryError(tl`${what} ${LN(s, l)} ist eine Ebene, keine Signallage`);
+    if (l < from || l > to) throw new GeometryError(tl`${what} ${LN(s, l)} liegt außerhalb der Bohrung ${LN(s, from)}–${LN(s, to)}`);
   }
   const a = p.drill / 2;
-  if (!(a > 0)) throw new GeometryError('Bohrdurchmesser muss positiv sein');
-  if (!(p.pad > p.drill)) throw new GeometryError('Pad muss größer als die Bohrung sein');
+  if (!(a > 0)) throw new GeometryError(tl('Bohrdurchmesser muss positiv sein'));
+  if (!(p.pad > p.drill)) throw new GeometryError(tl('Pad muss größer als die Bohrung sein'));
   const rPad = p.pad / 2;
   const rAp = p.antipad / 2;
-  if (!(rAp > a * 1.02)) throw new GeometryError('Antipad muss größer als die Bohrung sein');
+  if (!(rAp > a * 1.02)) throw new GeometryError(tl('Antipad muss größer als die Bohrung sein'));
 
   const up = Math.min(p.entry, p.exit), lo = Math.max(p.entry, p.exit);
   const bd = canBackdrill(s, p);
@@ -91,17 +92,17 @@ export function buildViaGeom(s: Stackup, p: ViaParams): ViaGeom {
     if (cut > z0) {
       holes.push({ z0: 0, z1: cut, r: bdR });
       z0 = cut;
-    } else warnings.push('Reststub oben ist länger als der Stub – Rückbohrung ohne Wirkung');
+    } else warnings.push(tl('Reststub oben ist länger als der Stub – Rückbohrung ohne Wirkung'));
   }
   if (p.bdBot && bd.bot) {
     const cut = Math.min(z1, Z.cuBot[lo] + rest);
     if (cut < z1) {
       holes.push({ z0: cut, z1: Z.H, r: bdR });
       z1 = cut;
-    } else warnings.push('Reststub unten ist länger als der Stub – Rückbohrung ohne Wirkung');
+    } else warnings.push(tl('Reststub unten ist länger als der Stub – Rückbohrung ohne Wirkung'));
   }
-  if (holes.length && !(p.bdDia > p.drill)) throw new GeometryError('Rückbohrung muss größer als die Bohrung sein');
-  if (holes.length && bdR > rAp) warnings.push('Rückbohrung ist größer als das Antipad – Ebenen werden entsprechend freigestellt');
+  if (holes.length && !(p.bdDia > p.drill)) throw new GeometryError(tl('Rückbohrung muss größer als die Bohrung sein'));
+  if (holes.length && bdR > rAp) warnings.push(tl('Rückbohrung ist größer als das Antipad – Ebenen werden entsprechend freigestellt'));
 
   const bands: Band[] = [];
   for (let i = 0; i < n; i++) {
@@ -126,7 +127,7 @@ export function buildViaGeom(s: Stackup, p: ViaParams): ViaGeom {
     if (keep) pads.push({ layer: i, z0: Z.cuTop[i], z1: Z.cuBot[i] });
   }
   if (pads.some((pd) => s.cu[pd.layer].role === 'plane') && !(rAp > rPad * 1.02))
-    throw new GeometryError('Antipad muss größer als die nicht-funktionalen Pads auf den Ebenen sein');
+    throw new GeometryError(tl('Antipad muss größer als die nicht-funktionalen Pads auf den Ebenen sein'));
 
   const mid = (i: number) => (Z.cuTop[i] + Z.cuBot[i]) / 2;
   const geom: ViaGeom = {
@@ -144,7 +145,7 @@ export function buildViaGeom(s: Stackup, p: ViaParams): ViaGeom {
     stubBot: Math.max(0, z1 - mid(lo)),
     warnings,
   };
-  if (!bands.some((b) => b.plane)) warnings.push('Keine Ebene im Lagenaufbau – der Rückstrom fließt nur über die Masse-Vias');
+  if (!bands.some((b) => b.plane)) warnings.push(tl('Keine Ebene im Lagenaufbau – der Rückstrom fließt nur über die Masse-Vias'));
   return geom;
 }
 

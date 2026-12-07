@@ -15,6 +15,8 @@ import type { StackMode } from '../via/store';
 import { sanitizeQuick, sanitizeStackup, layerZ, type QuickStack, type Stackup } from './stackup';
 import { traceFromLayer, dualFromLayers, dualPairs } from './traceLink';
 import { etchDelta, effH2, hatchLabel } from '../core/structure';
+import { tl, dec, csvSep } from '../i18n';
+import { DISCLAIMER_SHORT } from './disclaimer';
 
 // ---------------------------------------------------------------- types
 export const LINK_KEYS = ['topology', 't', 'h1', 'er1', 'h2', 'er2', 'symmetric', 'traceOn', 'hs', 'ers', 'coreBetween'] as const;
@@ -26,11 +28,11 @@ export const LINK_LABEL: Record<LinkKey, string> = {
   er1: 'εr₁',
   h2: 'H₂',
   er2: 'εr₂',
-  symmetric: 'Symmetrie',
-  traceOn: 'Ätzseite',
+  symmetric: tl('Symmetrie'),
+  traceOn: tl('Ätzseite'),
   hs: 'Hₛ',
   ers: 'εrₛ',
-  coreBetween: 'Kern/Prepreg',
+  coreBetween: tl('Kern/Prepreg'),
 };
 
 /** a copper layer of the shared stackup */
@@ -368,7 +370,7 @@ export interface LinkedValues {
   values: Partial<Pick<Params, LinkKey>>;
 }
 
-const missing = (l: LayerRef) => `Lage ${l.name || 'L' + (l.layer + 1)} gibt es im Lagenaufbau nicht mehr als Signallage`;
+const missing = (l: LayerRef) => tl`Lage ${l.name || 'L' + (l.layer + 1)} gibt es im Lagenaufbau nicht mehr als Signallage`;
 
 /**
  * The values a linked trace takes from the stackup, or why it cannot. A link
@@ -457,8 +459,8 @@ export function fitLink(s: Stackup, link: TraceLink, topology: Topology): TraceL
     const idx = resolveLink(s, link);
     if (idx === null) return link;
     const pairs = dualPairs(s).filter((pr) => pr.includes(idx));
-    if (pairs.length > 1) return { error: `${s.cu[idx].name} hat zwei Nachbarlagen – das Lagenpaar im Lagenaufbau wählen` };
-    if (!pairs.length) return { error: `${s.cu[idx].name} hat keine benachbarte Signallage zwischen denselben Ebenen` };
+    if (pairs.length > 1) return { error: tl`${s.cu[idx].name} hat zwei Nachbarlagen – das Lagenpaar im Lagenaufbau wählen` };
+    if (!pairs.length) return { error: tl`${s.cu[idx].name} hat keine benachbarte Signallage zwischen denselben Ebenen` };
     const other = pairs[0][0] === idx ? pairs[0][1] : pairs[0][0];
     return makeLink(s, idx, other);
   }
@@ -492,14 +494,14 @@ export function followLink<P extends Params>(
   let l = link;
   if (next.topology !== prevTopology) {
     const f = fitLink(s, link, next.topology);
-    if ('error' in f) return { params: next, link: null, overrides: [], notice: `Verknüpfung mit ${linkLabel(s, link)} gelöst: ${f.error}` };
+    if ('error' in f) return { params: next, link: null, overrides: [], notice: tl`Verknüpfung mit ${linkLabel(s, link)} gelöst: ${f.error}` };
     l = f;
   }
   const lv = linkedValues(s, l, next);
   // a layer that is gone keeps the link (it shows the problem)
   if ('error' in lv) return { params: next, link: l, overrides };
   if (next.topology !== lv.topology) {
-    return { params: next, link: null, overrides: [], notice: `Verknüpfung mit ${linkLabel(s, link)} gelöst: ${s.cu[lv.idx].name} ergibt eine ${topoName[lv.topology]}` };
+    return { params: next, link: null, overrides: [], notice: tl`Verknüpfung mit ${linkLabel(s, link)} gelöst: ${s.cu[lv.idx].name} ergibt eine ${topoName[lv.topology]}` };
   }
   if (l === link) return { params: next, link: l, overrides: diffOverrides(next, lv.values) };
   const params = { ...next };
@@ -508,7 +510,7 @@ export function followLink<P extends Params>(
     params,
     link: l,
     overrides: [],
-    notice: l.pair ? `Verknüpft mit ${linkLabel(s, l)}: beide Lagen aus dem Lagenaufbau` : `Verknüpft nur noch mit ${linkLabel(s, l)}`,
+    notice: l.pair ? tl`Verknüpft mit ${linkLabel(s, l)}: beide Lagen aus dem Lagenaufbau` : tl`Verknüpft nur noch mit ${linkLabel(s, l)}`,
   };
 }
 
@@ -522,7 +524,7 @@ const TOPO_LABEL: Record<Topology, string> = {
 
 export const traceIsDiff = (p: Pick<Params, 'topology' | 'diff'>): boolean => p.topology === 'broadside' || p.diff;
 
-const ohm = (v: number) => `${Math.round(v * 10) / 10} Ω`.replace('.', ',');
+const ohm = (v: number) => `${dec(String(Math.round(v * 10) / 10))} Ω`;
 
 export function traceAutoName(t: TraceProfile, s: Stackup | null): string {
   const diff = traceIsDiff(t.params);
@@ -538,10 +540,10 @@ export function traceName(t: TraceProfile, s: Stackup | null): string {
 export function xtalkAutoName(x: Pick<XtalkProfile, 'params' | 'link'>, s: Stackup | null): string {
   const p = x.params;
   const stacked = p.topology === 'broadside';
-  const where = x.link ? linkLabel(s, x.link) : stacked ? 'Nachbarlagen' : TOPO_LABEL[p.topology];
+  const where = x.link ? linkLabel(s, x.link) : stacked ? tl('Nachbarlagen') : TOPO_LABEL[p.topology];
   const vd = p.vicSame ? p.diff : p.vicDiff;
   const kind = `${p.diff ? 'Diff' : 'SE'}→${vd ? 'Diff' : 'SE'}`;
-  const mm = (v: number) => `${Math.round(v * 1000) / 1000}`.replace('.', ',');
+  const mm = (v: number) => dec(String(Math.round(v * 1000) / 1000));
   return `${where} · ${kind} · ${stacked ? `X ${mm(p.offset)}` : `D ${mm(p.gap)}`} mm`;
 }
 
@@ -623,17 +625,17 @@ export function projectFile(p: Project, stack: Stackup): ProjectFile {
 /** Parse a project file; throws with a message for anything else. */
 export function parseProjectFile(text: string): { project: Project; stackup: Stackup } {
   const o = JSON.parse(text);
-  if (!isObj(o) || o.kind !== 'project') throw new Error('Keine Projektdatei von Impedance Studio');
+  if (!isObj(o) || o.kind !== 'project') throw new Error(tl('Keine Projektdatei von Impedance Studio'));
   const project = sanitizeProject({ ...o, activeTrace: undefined, activeVia: undefined, activeXtalk: undefined, activeChannel: undefined });
   return { project, stackup: sanitizeStackup(o.stackup) };
 }
 
 // ---------------------------------------------------------------- CSV
-const n = (v: number | undefined, digits = 4) => (v === undefined || !isFinite(v) ? '' : String(Number(v.toPrecision(digits))).replace('.', ','));
-const q = (raw: string) => {
+const n = (v: number | undefined, digits = 4) => (v === undefined || !isFinite(v) ? '' : dec(String(Number(v.toPrecision(digits)))));
+const q = (raw: string, sep: string) => {
   // text that a spreadsheet would run as a formula stays text
-  const s = /^[=+@\t\r]/.test(raw) || (raw.startsWith('-') && !/^-[\d,]+$/.test(raw)) ? "'" + raw : raw;
-  return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const s = /^[=+@\t\r]/.test(raw) || (raw.startsWith('-') && !/^-[\d.,]+$/.test(raw)) ? "'" + raw : raw;
+  return s.includes(sep) || /["\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 export interface CsvRowsInput {
@@ -648,19 +650,19 @@ export interface CsvRowsInput {
   unit: { label: string; toUnit: (mm: number) => number };
 }
 
-/** The impedance table as CSV for spreadsheets (semicolons, decimal comma, UTF-8 with BOM). */
+/** The impedance table as CSV for spreadsheets (German: semicolons and decimal commas, English: commas and points; UTF-8 with BOM). */
 export function profilesCSV(inp: CsvRowsInput): string {
   const u = inp.unit;
   const L = (mm: number | undefined) => (mm === undefined ? '' : n(u.toUnit(mm), 5));
   const rows: string[][] = [];
-  rows.push(['Leiterbahnen']);
+  rows.push([tl('Leiterbahnen')]);
   rows.push([
-    'Nr', 'Profil', 'Lage', 'Bezugsebenen', 'Leitungsart', 'Modus', `W [${u.label}]`, 'W gemessen an', `Ätzrückgang Δ [${u.label}]`, `S [${u.label}]`, `T [${u.label}]`,
-    `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', `Hs [${u.label}]`, 'εrs', 'Lötstopplack εr', `Lack auf Leiter [${u.label}]`,
-    'Bezugsfläche', `Raster P [${u.label}]`, `Steg B [${u.label}]`,
-    'Ziel [Ω]', 'Z [Ω]', 'Abweichung [%]', 'Z_odd [Ω]', 'Z_even [Ω]', 'Z_cm [Ω]', 'εeff', 'Z massiv [Ω]', 'Lokal überschrieben',
+    tl('Nr'), tl('Profil'), tl('Lage'), tl('Bezugsebenen'), tl('Leitungsart'), tl('Modus'), `W [${u.label}]`, tl('W gemessen an'), tl`Ätzrückgang Δ [${u.label}]`, `S [${u.label}]`, `T [${u.label}]`,
+    `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', `Hs [${u.label}]`, 'εrs', tl('Lötstopplack εr'), tl`Lack auf Leiter [${u.label}]`,
+    tl('Bezugsfläche'), tl`Raster P [${u.label}]`, tl`Steg B [${u.label}]`,
+    tl('Ziel [Ω]'), 'Z [Ω]', tl('Abweichung [%]'), 'Z_odd [Ω]', 'Z_even [Ω]', 'Z_cm [Ω]', 'εeff', tl('Z massiv [Ω]'), tl('Lokal überschrieben'),
   ]);
-  const REF: Record<string, string> = { base: 'breite Seite', mid: 'Mitte', narrow: 'schmale Seite' };
+  const REF: Record<string, string> = { base: tl('breite Seite'), mid: tl('Mitte'), narrow: tl('schmale Seite') };
   inp.traces.forEach((t, i) => {
     const p = t.params;
     const diff = traceIsDiff(p);
@@ -673,10 +675,10 @@ export function profilesCSV(inp: CsvRowsInput): string {
     const d = p.t > 0 ? etchDelta(p) : 0;
     const hl = hatchLabel(p);
     rows.push([
-      String(i + 1), traceName(t.profile, inp.stack), t.profile.link ? t.layer : 'eigene Werte', t.refs, TOPO_LABEL[p.topology], diff ? 'differenziell' : 'single-ended',
+      String(i + 1), traceName(t.profile, inp.stack), t.profile.link ? t.layer : tl('eigene Werte'), t.refs, TOPO_LABEL[p.topology], diff ? tl('differenziell') : 'single-ended',
       L(p.w), d > 0 ? REF[p.widthRef] : '', L(d), diff && !bs ? L(p.s) : '', L(p.t), L(p.h1), n(p.er1), twoSided ? L(effH2(p)) : '', twoSided ? n(p.er2) : '',
       bs ? L(p.hs) : '', bs ? n(p.ers) : '', mask ? n(p.maskEr) : '', mask ? L(p.c2) : '',
-      hl ?? 'massiv', hl ? L(p.hatchPitch) : '', hl ? L(p.hatchBar) : '',
+      hl ?? tl('massiv'), hl ? L(p.hatchPitch) : '', hl ? L(p.hatchBar) : '',
       n(target), n(z, 5), n(deviation(z, target) ?? undefined, 3), r?.zodd !== undefined ? n(r.zodd, 5) : '', r?.zeven !== undefined ? n(r.zeven, 5) : '',
       r?.zcomm !== undefined ? n(r.zcomm, 5) : '', n(diff ? r?.eeffOdd : r?.eeff, 4), hl && r?.zSolid !== undefined ? n(r.zSolid, 5) : '',
       t.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
@@ -685,22 +687,22 @@ export function profilesCSV(inp: CsvRowsInput): string {
   rows.push([]);
   rows.push(['Vias']);
   rows.push([
-    'Nr', 'Profil', 'Signalpfad', 'Bohrung', 'Modus', `Bohrung Ø [${u.label}]`, `Pad Ø [${u.label}]`, `Antipad Ø [${u.label}]`, 'Masse-Vias', `Abstand [${u.label}]`,
-    `Stub [${u.label}]`, 'Rückgebohrt', 'Ziel [Ω]', 'Z [Ω]', 'Abweichung [%]', 'L [pH]', 'C [fF]', 'Laufzeit [ps]', 'Stub-Resonanz [GHz]', 'f [GHz]', '|S21| [dB]', '|S11| [dB]', 'Leiterplatte',
+    tl('Nr'), tl('Profil'), tl('Signalpfad'), tl('Bohrung'), tl('Modus'), tl`Bohrung Ø [${u.label}]`, `Pad Ø [${u.label}]`, `Antipad Ø [${u.label}]`, tl('Masse-Vias'), tl`Abstand [${u.label}]`,
+    `Stub [${u.label}]`, tl('Rückgebohrt'), tl('Ziel [Ω]'), 'Z [Ω]', tl('Abweichung [%]'), 'L [pH]', 'C [fF]', tl('Laufzeit [ps]'), tl('Stub-Resonanz [GHz]'), 'f [GHz]', '|S21| [dB]', '|S11| [dB]', tl('Leiterplatte'),
   ]);
   inp.vias.forEach((v, i) => {
     const p = v.params, s = v.stack, r = v.result;
     const name = (k: number) => s.cu[k]?.name ?? `L${k + 1}`;
     const target = p.diff ? v.profile.targetDiff : v.profile.target;
-    const span = p.kind === 'through' ? 'durchgehend' : `${p.kind === 'micro' ? 'Microvia' : 'Blind/Buried'} ${name(p.from)}–${name(p.to)}`;
+    const span = p.kind === 'through' ? tl('durchgehend') : `${p.kind === 'micro' ? 'Microvia' : 'Blind/Buried'} ${name(p.from)}–${name(p.to)}`;
     rows.push([
-      String(i + 1), v.profile.name || viaAutoName(v, s), `${name(p.entry)} → ${name(p.exit)}`, span, p.diff ? `differenziell, Pitch ${L(p.pitch)}` : 'single-ended',
-      L(p.drill), L(p.pad), L(p.antipad), String(p.gnd), p.gnd ? L(p.gndDist) : '', L(r?.stubLen), [p.bdTop ? 'oben' : '', p.bdBot ? 'unten' : ''].filter(Boolean).join(', '),
+      String(i + 1), v.profile.name || viaAutoName(v, s), `${name(p.entry)} → ${name(p.exit)}`, span, p.diff ? tl`differenziell, Pitch ${L(p.pitch)}` : 'single-ended',
+      L(p.drill), L(p.pad), L(p.antipad), String(p.gnd), p.gnd ? L(p.gndDist) : '', L(r?.stubLen), [p.bdTop ? tl('oben') : '', p.bdBot ? tl('unten') : ''].filter(Boolean).join(', '),
       n(target), n(r?.zvia, 5), n(deviation(r?.zvia, target) ?? undefined, 3), n(r ? r.L * 1e12 : undefined), n(r ? r.C * 1e15 : undefined),
       n(r ? r.delay * 1e12 : undefined), r && r.stubLen > 0.02 ? n(r.fStub, 3) : '', n(r?.fEval), n(r?.s21, 3), n(r?.s11, 3),
       v.profile.mode === 'quick'
-        ? `${v.profile.quick.n} Lagen (${v.profile.quick.roles.filter((r) => r === 'plane').length} Ebenen), ${n(u.toUnit(layerZ(s).H), 4)} ${u.label}, εr ${n(v.profile.quick.er, 3)}`
-        : 'gemeinsamer Lagenaufbau',
+        ? tl`${v.profile.quick.n} Lagen (${v.profile.quick.roles.filter((r) => r === 'plane').length} Ebenen), ${n(u.toUnit(layerZ(s).H), 4)} ${u.label}, εr ${n(v.profile.quick.er, 3)}`
+        : tl('gemeinsamer Lagenaufbau'),
     ]);
   });
   const xt = inp.xtalks ?? [];
@@ -708,12 +710,12 @@ export function profilesCSV(inp: CsvRowsInput): string {
     rows.push([]);
     rows.push(['Crosstalk']);
     rows.push([
-      'Nr', 'Profil', 'Lage', 'Leitungsart', 'Aggressor', 'Victim', `W [${u.label}]`, `S [${u.label}]`, `W Victim [${u.label}]`, `S Victim [${u.label}]`, `D [${u.label}]`, `X [${u.label}]`,
-      `Hs [${u.label}]`, 'εrs', 'Beidseitig', `Guard W [${u.label}]`, `T [${u.label}]`, `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', `Länge [${u.label}]`, 'Anstiegszeit [ps]', 'Abschluss',
-      'Grenzwert [%]', 'Bezug', 'NEXT [%]', 'FEXT [%]', 'NEXT [mV]', 'FEXT [mV]', 'Z Aggressor [Ω]', 'Z Victim [Ω]', 'Kb [%]', 'Laufzeit [ps]', 'Bewertung', 'Lokal überschrieben',
+      tl('Nr'), tl('Profil'), tl('Lage'), tl('Leitungsart'), 'Aggressor', 'Victim', `W [${u.label}]`, `S [${u.label}]`, `W Victim [${u.label}]`, `S Victim [${u.label}]`, `D [${u.label}]`, `X [${u.label}]`,
+      `Hs [${u.label}]`, 'εrs', tl('Beidseitig'), `Guard W [${u.label}]`, `T [${u.label}]`, `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', tl`Länge [${u.label}]`, tl('Anstiegszeit [ps]'), tl('Abschluss'),
+      tl('Grenzwert [%]'), tl('Bezug'), 'NEXT [%]', 'FEXT [%]', 'NEXT [mV]', 'FEXT [mV]', 'Z Aggressor [Ω]', 'Z Victim [Ω]', 'Kb [%]', tl('Laufzeit [ps]'), tl('Bewertung'), tl('Lokal überschrieben'),
     ]);
-    const TERM: Record<string, string> = { matched: 'angepasst', series: 'Serie', custom: 'eigene' };
-    const METRIC: Record<string, string> = { next: 'NEXT', fext: 'FEXT', max: 'NEXT und FEXT' };
+    const TERM: Record<string, string> = { matched: tl('angepasst'), series: tl('Serie'), custom: tl('eigene') };
+    const METRIC: Record<string, string> = { next: 'NEXT', fext: 'FEXT', max: tl('NEXT und FEXT') };
     xt.forEach((x, i) => {
       const p = x.params, r = x.result;
       const bs = p.topology === 'broadside';
@@ -722,11 +724,11 @@ export function profilesCSV(inp: CsvRowsInput): string {
       const wv = p.vicSame ? p.w : p.wv, sv = p.vicSame ? p.s : p.sv;
       const m = r ? (x.profile.metric === 'next' ? r.next : x.profile.metric === 'fext' ? r.fext : Math.max(r.next, r.fext)) : undefined;
       rows.push([
-        String(i + 1), xtalkName(x.profile, inp.stack), x.layer !== '–' ? x.layer : 'eigene Werte', bs ? 'Nachbarlage' : TOPO_LABEL[p.topology], p.diff ? 'Paar' : 'Single', vd ? 'Paar' : 'Single',
-        L(p.w), p.diff ? L(p.s) : '', L(wv), vd ? L(sv) : '', bs ? '' : L(p.gap), bs ? L(p.offset) : '', bs ? L(p.hs) : '', bs ? n(p.ers) : '', !bs && p.both ? 'ja' : 'nein', !bs && p.guard ? L(p.wg) : '',
+        String(i + 1), xtalkName(x.profile, inp.stack), x.layer !== '–' ? x.layer : tl('eigene Werte'), bs ? tl('Nachbarlage') : TOPO_LABEL[p.topology], p.diff ? tl('Paar') : 'Single', vd ? tl('Paar') : 'Single',
+        L(p.w), p.diff ? L(p.s) : '', L(wv), vd ? L(sv) : '', bs ? '' : L(p.gap), bs ? L(p.offset) : '', bs ? L(p.hs) : '', bs ? n(p.ers) : '', !bs && p.both ? tl('ja') : tl('nein'), !bs && p.guard ? L(p.wg) : '',
         L(p.t), L(p.h1), n(p.er1), twoSided ? L(effH2(p)) : '', twoSided ? n(p.er2) : '', L(p.len), n(p.rise), TERM[p.term],
         n(x.profile.limit), METRIC[x.profile.metric], n(r ? r.next * 100 : undefined), n(r ? r.fext * 100 : undefined), n(r ? r.next * p.swing : undefined), n(r ? r.fext * p.swing : undefined),
-        n(r?.zA, 5), n(r?.zV, 5), n(r ? Math.abs(r.kb) * 100 : undefined), n(r?.td), m === undefined ? '' : m <= x.profile.limit / 100 ? 'eingehalten' : 'überschritten',
+        n(r?.zA, 5), n(r?.zV, 5), n(r ? Math.abs(r.kb) * 100 : undefined), n(r?.td), m === undefined ? '' : m <= x.profile.limit / 100 ? tl('eingehalten') : tl('überschritten'),
         x.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
       ]);
     });
@@ -734,19 +736,22 @@ export function profilesCSV(inp: CsvRowsInput): string {
   const ch = inp.channels ?? [];
   if (ch.length) {
     rows.push([]);
-    rows.push(['Kanäle']);
+    rows.push([tl('Kanäle')]);
     rows.push([
-      'Nr', 'Profil', 'Kette', 'Modus', 'Port-Impedanz [Ω]', `Länge [${u.label}]`, 'Datenrate [Gbit/s]', 'Anstiegszeit [ps]', 'Laufzeit [ps]', 'Z min (TDR) [Ω]', 'Z max (TDR) [Ω]',
-      'Nyquist [GHz]', '|S21| [dB]', '|S11| [dB]', 'Augenhöhe [%]', 'Augenbreite [ps]', 'Augenbreite [% UI]', 'Übersprechen [%]', 'Augenhöhe mit Übersprechen [%]', 'Hinweis',
+      tl('Nr'), tl('Profil'), tl('Kette'), tl('Modus'), tl('Port-Impedanz [Ω]'), tl`Länge [${u.label}]`, tl('Datenrate [Gbit/s]'), tl('Anstiegszeit [ps]'), tl('Laufzeit [ps]'), 'Z min (TDR) [Ω]', 'Z max (TDR) [Ω]',
+      'Nyquist [GHz]', '|S21| [dB]', '|S11| [dB]', tl('Augenhöhe [%]'), tl('Augenbreite [ps]'), tl('Augenbreite [% UI]'), tl('Übersprechen [%]'), tl('Augenhöhe mit Übersprechen [%]'), tl('Hinweis'),
     ]);
     ch.forEach((c, i) => {
       const p = c.params, r = c.result;
       rows.push([
-        String(i + 1), c.name, c.chain, p.diff ? 'differenziell' : 'single-ended', n(p.diff ? p.zRefDiff : p.zRef), L(c.len), n(p.rate), n(p.rise),
+        String(i + 1), c.name, c.chain, p.diff ? tl('differenziell') : 'single-ended', n(p.diff ? p.zRefDiff : p.zRef), L(c.len), n(p.rate), n(p.rise),
         n(r?.delay), n(r?.zmin, 4), n(r?.zmax, 4), n(r?.fN), n(r?.il, 3), n(r?.rl, 3), n(r ? r.eyeH * 100 : undefined, 3), n(r?.eyeW, 3),
         n(r && r.ui ? (r.eyeW / r.ui) * 100 : undefined, 3), n(r?.xt !== undefined ? r.xt * 100 : undefined, 3), n(r?.eyeHX !== undefined ? r.eyeHX * 100 : undefined, 3), c.error ?? '',
       ]);
     });
   }
-  return '﻿' + rows.map((r) => r.map((c) => q(c)).join(';')).join('\r\n') + '\r\n';
+  // the results are model values: say so in the file itself
+  rows.push([], [DISCLAIMER_SHORT()]);
+  const sep = csvSep();
+  return '﻿' + rows.map((r) => r.map((c) => q(c, sep)).join(sep)).join('\r\n') + '\r\n';
 }

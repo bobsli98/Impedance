@@ -8,6 +8,7 @@ import { cssGradient } from './colormaps';
 import { el } from './dom';
 import { hatchSpec, hatchCopper, hatchFill, cellLength, type HatchSpec, type HatchCellField } from '../core/hatch';
 import { hatchCut, cellSpan } from '../core/hatchField';
+import { tl } from '../i18n';
 
 interface Cam {
   cx: number;
@@ -93,10 +94,10 @@ export class CrossSectionView {
     this.tooltip = el('div', { class: 'tooltip hidden' });
     this.status = el('div', { class: 'view-status' });
     // the cut through a hatched plane (below its top view)
-    this.cutInput = el('input', { type: 'range', class: 'slider', min: '0', max: '1', step: '0.01', 'aria-label': 'Schnittposition entlang der Leitung' }) as HTMLInputElement;
+    this.cutInput = el('input', { type: 'range', class: 'slider', min: '0', max: '1', step: '0.01', 'aria-label': tl('Schnittposition entlang der Leitung') }) as HTMLInputElement;
     this.cutText = el('span', { class: 'hatch-cut-val' });
-    this.cutBox = el('div', { class: 'hatch-cut hidden', title: 'Position des Querschnitts in der Rasterzelle (entlang der Leitung). Das Feldbild ist ein Schnitt durch die 3D-Lösung.' }, [
-      el('span', { class: 'hatch-cut-lbl' }, ['Schnitt']),
+    this.cutBox = el('div', { class: 'hatch-cut hidden', title: tl('Position des Querschnitts in der Rasterzelle (entlang der Leitung). Das Feldbild ist ein Schnitt durch die 3D-Lösung.') }, [
+      el('span', { class: 'hatch-cut-lbl' }, [tl('Schnitt')]),
       this.cutInput,
       this.cutText,
     ]);
@@ -415,7 +416,7 @@ export class CrossSectionView {
     this.legend.classList.remove('hidden');
     const pr = this.field ? potentialRange(this.field, Math.min(ui.mode, this.field.modeNames.length - 1)) : [0, 1];
     const cmap = ui.view === 'potential' && pr[0] < 0 ? 'diverging' : ui.colormap;
-    const title = ui.view === 'potential' ? 'Potential φ' : ui.view === 'energy' ? 'Energiedichte εr|E|²' : 'Feldstärke |E|';
+    const title = ui.view === 'potential' ? 'Potential φ' : ui.view === 'energy' ? tl('Energiedichte εr|E|²') : tl('Feldstärke |E|');
     const lo = s.legend[0], hi = s.legend[1];
     const unit = ui.view === 'potential' ? 'V' : ui.view === 'emag' ? 'V/mm' : 'rel.';
     const fmtv = (v: number) => (ui.view === 'energy' ? v.toExponential(1) : fmt(v, 3));
@@ -424,7 +425,7 @@ export class CrossSectionView {
       el('div', { class: 'legend-title' }, [title, el('span', { class: 'muted' }, [` · ${unit}${s.log ? ' · log' : ''}`])]),
       el('div', { class: 'legend-bar', style: `background:${cssGradient(cmap)}` }),
       el('div', { class: 'legend-ticks' }, [el('span', {}, [fmtv(lo)]), el('span', {}, [fmtv(hi)])]),
-      el('div', { class: 'legend-note muted' }, [ui.view === 'potential' ? 'Anregung 1 V' : 'bei 1 V Anregung']),
+      el('div', { class: 'legend-note muted' }, [ui.view === 'potential' ? tl('Anregung 1 V') : tl('bei 1 V Anregung')]),
     );
   }
 
@@ -563,7 +564,7 @@ export class CrossSectionView {
     if (st.topGround === null && !this.inLens) {
       const yTop = Math.max(...st.layers.map((l) => l.y1));
       const y = this.wy(yTop);
-      const txt = 'Luft  εr 1';
+      const txt = tl('Luft  εr 1');
       ctx.fillStyle = 'rgba(200,210,220,0.5)';
       ctx.font = '500 11px var(--font-ui, system-ui)';
       ctx.fillText(txt, W - ctx.measureText(txt).width - 18, Math.max(16, y - 40));
@@ -708,7 +709,7 @@ export class CrossSectionView {
       } else ctx.fillStyle = 'rgba(40,20,5,0.75)';
       ctx.fillText(txt, 10, y);
     };
-    const hl = hs ? `GND gehacht ${hs.angle}°` : 'GND';
+    const hl = hs ? tl`GND gehacht ${hs.angle}°` : 'GND';
     label(bottomH ? hl : 'GND', -pt, 0, bottomH);
     if (st.topGround !== null) label(topH ? hl : 'GND', st.topGround, st.topGround + pt, topH);
     // the layer behind the hatch
@@ -788,10 +789,10 @@ export class CrossSectionView {
     }
     ctx.font = '500 10px var(--font-ui, system-ui)';
     ctx.fillStyle = 'rgba(200,210,220,0.75)';
-    ctx.fillText(`Draufsicht · ${fmt(hatchFill(hs.pitch, hs.bar) * 100, 2)} % Cu`, x0, y0 + S + 16);
+    ctx.fillText(tl`Draufsicht · ${fmt(hatchFill(hs.pitch, hs.bar) * 100, 2)} % Cu`, x0, y0 + S + 16);
     if (sf) {
       ctx.fillStyle = 'rgba(200,210,220,0.5)';
-      ctx.fillText(this.field?.cutZ !== undefined ? 'Feldbild: 3D-Schnitt' : 'Feldbild: massive Fläche', x0, y0 + S + 29);
+      ctx.fillText(this.field?.cutZ !== undefined ? tl('Feldbild: 3D-Schnitt') : tl('Feldbild: massive Fläche'), x0, y0 + S + 29);
     }
   }
 
@@ -887,19 +888,19 @@ export class CrossSectionView {
         id: `edge-${tr.cond}-L`,
         hit: (x, y) => inY(y) && Math.abs(x - L(y)) < tolPx,
         cursor: 'ew-resize',
-        title: 'Breite ziehen',
+        title: tl('Breite ziehen'),
       });
       this.handles.push({
         id: `edge-${tr.cond}-R`,
         hit: (x, y) => inY(y) && Math.abs(x - R(y)) < tolPx,
         cursor: 'ew-resize',
-        title: 'Breite ziehen',
+        title: tl('Breite ziehen'),
       });
       this.handles.push({
         id: `body-${tr.cond}`,
         hit: (x, y) => inY(y) && x > L(y) + tolPx && x < R(y) - tolPx,
         cursor: 'move',
-        title: 'Leiter verschieben',
+        title: tl('Leiter verschieben'),
       });
     }
   }
@@ -1241,7 +1242,7 @@ export class CrossSectionView {
     roundRect(ctx, X0 + 0.5, Y0 + 0.5, LW - 1, LH - 1, 10);
     ctx.stroke();
     const zoom = scale / this.cam.scale;
-    const cap = `Flanke · ${zoom >= 10 ? Math.round(zoom) : fmt(zoom, 2)}×`;
+    const cap = tl`Flanke · ${zoom >= 10 ? Math.round(zoom) : fmt(zoom, 2)}×`;
     ctx.font = '600 10.5px var(--font-ui, system-ui)';
     const tw = ctx.measureText(cap).width;
     ctx.fillStyle = 'rgba(8,12,18,0.8)';
@@ -1326,8 +1327,8 @@ export class CrossSectionView {
     const rows: [string, string][] = [
       ['x, y', `${fmtLen(wx, u, 4)}, ${fmtLen(wy, u, 4)} ${UNIT_LABEL[u]}`],
     ];
-    if (solid > 0 && solid < 255) rows.push(['Leiter', `${solid}`]);
-    else if (solid === 255) rows.push(['Bereich', 'Masse']);
+    if (solid > 0 && solid < 255) rows.push([tl('Leiter'), `${solid}`]);
+    else if (solid === 255) rows.push([tl('Bereich'), tl('Masse')]);
     else {
       rows.push(['φ', `${fmt(g.phi[idx], 4)} V`]);
       rows.push(['|E|', `${fmt(em, 4)} V/mm`]);

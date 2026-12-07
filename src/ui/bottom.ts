@@ -8,6 +8,7 @@ import { NUM_DEFS, DEF_BY_KEY, type NumKey } from '../app/paramDefs';
 import { fmt, toUnit, fromUnit, UNIT_LABEL, type LengthUnit } from '../app/units';
 import { LineChart } from './chart';
 import { el, icon, download, segmented, toast } from './dom';
+import { tl } from '../i18n';
 
 const Q_LABEL: Record<Quantity, string> = {
   z0: 'Z₀',
@@ -58,9 +59,9 @@ export class BottomPanel {
   constructor(private store: Store) {
     this.tabSeg = segmented(
       [
-        { value: 'sweep', label: 'Parameter-Sweep' },
-        { value: 'tol', label: 'Toleranzanalyse' },
-        { value: 'formulas', label: 'Methode & Genauigkeit' },
+        { value: 'sweep', label: tl('Parameter-Sweep') },
+        { value: 'tol', label: tl('Toleranzanalyse') },
+        { value: 'formulas', label: tl('Methode & Genauigkeit') },
       ],
       () => store.ui.bottomTab,
       (v) => store.setUI({ bottomTab: v }),
@@ -84,10 +85,10 @@ export class BottomPanel {
     this.sweepTo = el('input', { type: 'text', inputmode: 'decimal', class: 'short' }) as HTMLInputElement;
     this.sweepN = el('input', { type: 'number', min: '3', max: '200', value: '21', class: 'short' }) as HTMLInputElement;
     this.sweepQ = el('select') as HTMLSelectElement;
-    this.sweepBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), 'Sweep starten']) as HTMLButtonElement;
+    this.sweepBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), tl('Sweep starten')]) as HTMLButtonElement;
     this.sweepStatus = el('span', { class: 'muted small' });
-    this.sweepStale = el('span', { class: 'stale-badge', title: 'Die Geometrie wurde seit dem Sweep geändert' }, ['veraltet']);
-    const csv = el('button', { type: 'button', class: 'btn ghost', title: 'CSV exportieren' }, [icon('download'), 'CSV']);
+    this.sweepStale = el('span', { class: 'stale-badge', title: tl('Die Geometrie wurde seit dem Sweep geändert') }, [tl('veraltet')]);
+    const csv = el('button', { type: 'button', class: 'btn ghost', title: tl('CSV exportieren') }, [icon('download'), 'CSV']);
     this.sweepKey.addEventListener('change', () => this.defaultRange());
     this.sweepBtn.addEventListener('click', () => this.runSweep());
     csv.addEventListener('click', () => this.exportCSV());
@@ -102,10 +103,10 @@ export class BottomPanel {
     return el('div', { class: 'page sweep' }, [
       el('div', { class: 'toolbar-row' }, [
         el('label', {}, ['Parameter ', this.sweepKey]),
-        el('label', {}, ['von ', this.sweepFrom]),
-        el('label', {}, ['bis ', this.sweepTo, unitSpan]),
-        el('label', {}, ['Punkte ', this.sweepN]),
-        el('label', {}, ['Größe ', this.sweepQ]),
+        el('label', {}, [tl('von '), this.sweepFrom]),
+        el('label', {}, [tl('bis '), this.sweepTo, unitSpan]),
+        el('label', {}, [tl('Punkte '), this.sweepN]),
+        el('label', {}, [tl('Größe '), this.sweepQ]),
         this.sweepBtn,
         csv,
         this.sweepStatus,
@@ -151,7 +152,7 @@ export class BottomPanel {
     if (this.sweepRunner.running) {
       this.sweepRunner.cancel();
       this.setSweepBusy(false);
-      this.sweepStatus.textContent = 'Abgebrochen';
+      this.sweepStatus.textContent = tl('Abgebrochen');
       return;
     }
     const key = this.sweepKey.value as NumKey;
@@ -160,7 +161,7 @@ export class BottomPanel {
     let a = parse(this.sweepFrom.value), b = parse(this.sweepTo.value);
     const n = Math.max(3, Math.min(200, Math.round(Number(this.sweepN.value) || 21)));
     if (!isFinite(a) || !isFinite(b) || a === b) {
-      toast('Ungültiger Bereich', 'err');
+      toast(tl('Ungültiger Bereich'), 'err');
       return;
     }
     if (def.kind === 'len') {
@@ -182,16 +183,16 @@ export class BottomPanel {
         this.drawSweep();
       } else if (m.type === 'done') {
         this.setSweepBusy(false);
-        this.sweepStatus.textContent = `${n} Punkte · ${fmt((performance.now() - t0) / 1000, 2)} s`;
+        this.sweepStatus.textContent = tl`${n} Punkte · ${fmt((performance.now() - t0) / 1000, 2)} s`;
       } else if (m.type === 'error') {
         this.setSweepBusy(false);
-        this.sweepStatus.textContent = 'Fehler: ' + m.message;
+        this.sweepStatus.textContent = tl('Fehler: ') + m.message;
       }
     });
   }
 
   private setSweepBusy(b: boolean): void {
-    this.sweepBtn.replaceChildren(icon(b ? 'stop' : 'play'), b ? 'Stopp' : 'Sweep starten');
+    this.sweepBtn.replaceChildren(icon(b ? 'stop' : 'play'), b ? tl('Stopp') : tl('Sweep starten'));
     this.sweepBtn.classList.toggle('busy', b);
   }
 
@@ -213,8 +214,8 @@ export class BottomPanel {
     const tgt = q === 'zdiff' ? s.ui.targetDiff : q === 'z0' && !isDiff(p) ? s.ui.target : undefined;
     this.chart.set(
       [
-        { name: `${Q_LABEL[q]} Feldlöser`, color: '#5fd4ff', points: solver },
-        ...(formula.length ? [{ name: 'Formel', color: '#ffb35c', dashed: true, points: formula }] : []),
+        { name: tl`${Q_LABEL[q]} Feldlöser`, color: '#5fd4ff', points: solver },
+        ...(formula.length ? [{ name: tl('Formel'), color: '#ffb35c', dashed: true, points: formula }] : []),
       ],
       {
         xLabel: `${def.symbol(p)} ${def.label(p)}${unit ? ` [${unit}]` : ''}`,
@@ -223,14 +224,14 @@ export class BottomPanel {
         yFormat: (v) => fmt(v, 4),
         xName: def.symbol(p),
         marker: conv(s.params[key]),
-        hline: tgt !== undefined && s.ui.targetOn ? { y: tgt, label: `Ziel ${fmt(tgt, 4)} Ω` } : undefined,
+        hline: tgt !== undefined && s.ui.targetOn ? { y: tgt, label: tl`Ziel ${fmt(tgt, 4)} Ω` } : undefined,
       },
     );
   }
 
   private exportCSV(): void {
     if (!this.sweepMeta || !this.sweepData.length) {
-      toast('Keine Sweep-Daten', 'err');
+      toast(tl('Keine Sweep-Daten'), 'err');
       return;
     }
     const s = this.store;
@@ -251,8 +252,8 @@ export class BottomPanel {
   private buildTol(): HTMLElement {
     this.tolBody = el('tbody');
     this.tolSummary = el('div', { class: 'tol-summary' });
-    this.tolStale = el('span', { class: 'stale-badge', title: 'Die Geometrie wurde seit der Analyse geändert' }, ['veraltet']);
-    this.tolBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), 'Analysieren']) as HTMLButtonElement;
+    this.tolStale = el('span', { class: 'stale-badge', title: tl('Die Geometrie wurde seit der Analyse geändert') }, [tl('veraltet')]);
+    this.tolBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), tl('Analysieren')]) as HTMLButtonElement;
     this.tolBtn.addEventListener('click', () => this.runTol());
     const spec = el('input', { type: 'text', inputmode: 'decimal', class: 'short', value: String(this.tolSpec) }) as HTMLInputElement;
     spec.addEventListener('change', () => {
@@ -263,9 +264,9 @@ export class BottomPanel {
     return el('div', { class: 'page tol' }, [
       el('div', { class: 'toolbar-row' }, [
         this.tolBtn,
-        el('label', {}, ['Spezifikation ± ', spec, el('span', { class: 'unit' }, ['%'])]),
+        el('label', {}, [tl('Spezifikation ± '), spec, el('span', { class: 'unit' }, ['%'])]),
         this.tolStale,
-        el('span', { class: 'muted small' }, ['Empfindlichkeit per zentraler Differenz (Feldlöser), Worst-Case = Σ|∂Z/∂x·Δx|, RSS = √Σ(∂Z/∂x·Δx)²']),
+        el('span', { class: 'muted small' }, [tl('Empfindlichkeit per zentraler Differenz (Feldlöser), Worst-Case = Σ|∂Z/∂x·Δx|, RSS = √Σ(∂Z/∂x·Δx)²')]),
       ]),
       el('div', { class: 'tol-wrap' }, [
         el('table', { class: 'tol-table' }, [
@@ -274,9 +275,9 @@ export class BottomPanel {
               el('th', {}, ['']),
               el('th', {}, ['Parameter']),
               el('th', {}, ['Nominal']),
-              el('th', {}, ['± Toleranz']),
+              el('th', {}, [tl('± Toleranz')]),
               el('th', {}, ['∂Z / 1 %']),
-              el('th', { class: 'bar-col' }, ['Beitrag ΔZ']),
+              el('th', { class: 'bar-col' }, [tl('Beitrag ΔZ')]),
             ]),
           ]),
           this.tolBody,
@@ -320,7 +321,7 @@ export class BottomPanel {
   }
 
   private setTolBusy(b: boolean): void {
-    this.tolBtn.replaceChildren(icon(b ? 'stop' : 'play'), b ? 'Stopp' : 'Analysieren');
+    this.tolBtn.replaceChildren(icon(b ? 'stop' : 'play'), b ? tl('Stopp') : tl('Analysieren'));
     this.tolBtn.classList.toggle('busy', b);
   }
 
@@ -369,7 +370,7 @@ export class BottomPanel {
       );
     }
     if (!contrib.length) {
-      this.tolSummary.innerHTML = '<div class="muted">Analyse starten, um Empfindlichkeiten und Streubereich zu berechnen.</div>';
+      this.tolSummary.innerHTML = tl('<div class="muted">Analyse starten, um Empfindlichkeiten und Streubereich zu berechnen.</div>');
       return;
     }
     const z0 = isFinite(this.nominal) ? this.nominal : this.sens[0] ? (this.sens[0].zPlus + this.sens[0].zMinus) / 2 : NaN;
@@ -377,7 +378,7 @@ export class BottomPanel {
     const rss = Math.sqrt(contrib.reduce((a, c) => a + c.dz * c.dz, 0));
     const spec = (this.tolSpec / 100) * z0;
     const ok = (d: number) => (d <= spec ? 'good' : 'bad');
-    this.tolSummary.innerHTML = `
+    this.tolSummary.innerHTML = tl`
       <div class="ts-item"><span>Nominal</span><b>${fmt(z0, 5)} Ω</b></div>
       <div class="ts-item ${ok(wc)}"><span>Worst Case</span><b>${fmt(z0 - wc, 4)} … ${fmt(z0 + wc, 4)} Ω</b><small>±${fmt(wc, 3)} Ω (±${fmt((100 * wc) / z0, 3)} %)</small></div>
       <div class="ts-item ${ok(rss)}"><span>Statistisch (RSS)</span><b>${fmt(z0 - rss, 4)} … ${fmt(z0 + rss, 4)} Ω</b><small>±${fmt(rss, 3)} Ω (±${fmt((100 * rss) / z0, 3)} %)</small></div>
@@ -443,7 +444,7 @@ function sameParams(a: Params, b: Params, ignore?: keyof Params): boolean {
   return true;
 }
 
-const METHOD_HTML = `
+const METHOD_HTML = tl`
 <div class="method-grid">
   <div>
     <h4>Numerischer Feldlöser</h4>
@@ -473,7 +474,7 @@ const METHOD_HTML = `
     Diese Live-Werte liegen typisch innerhalb von 0,05 %. <b>Präzise berechnen</b> (Strg+Enter) rechnet mit der gewählten
     Präzision. Mit <i>Auto</i> geschieht das nach jeder Änderung. Bereits präzise gerechnete Parameter-Sätze kommen
     aus dem Cache, etwa bei Rückgängig/Wiederholen.</p>
-    <p class="muted">Der angezeigte <b>Rechenfehler</b> (±… Ω unter dem Ergebnis) schätzt nur den Restfehler der Diskretisierung
+    <p class="muted">Der angezeigte <b>numerische Fehler</b> (±… Ω unter dem Ergebnis) schätzt nur den Restfehler der Diskretisierung
     ab. Die reale Genauigkeit begrenzen die Eingabedaten: ε<sub>r</sub> bei der Frequenz und die Fertigungsstreuung von
     Breite, Dicke und Höhe – deren Wirkung zeigt die <b>Toleranzanalyse</b>.</p>
   </div>

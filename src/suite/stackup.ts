@@ -2,6 +2,7 @@
 // tools: the via tool uses the whole build-up, the trace tool can take the
 // heights and permittivities around one signal layer from it.
 // All lengths in millimetres; z is measured downwards from the top surface.
+import { tl } from '../i18n';
 
 export type CopperRole = 'signal' | 'plane';
 export type DielType = 'core' | 'prepreg';
@@ -57,12 +58,12 @@ function named(id: string, roles: CopperRole[], t: number[], diel: DielLayer[]):
 export const STACK_PRESETS: StackPreset[] = [
   {
     id: '4l',
-    label: '4 Lagen · 1,6 mm',
+    label: tl('4 Lagen · 1,6 mm'),
     make: () => named('4l', ['signal', 'plane', 'plane', 'signal'], [0.035, 0.035, 0.035, 0.035], [pp(0.2), core(1.1), pp(0.2)]),
   },
   {
     id: '6l',
-    label: '6 Lagen · 1,6 mm',
+    label: tl('6 Lagen · 1,6 mm'),
     make: () =>
       named('6l', ['signal', 'plane', 'signal', 'signal', 'plane', 'signal'], [0.035, 0.035, 0.018, 0.018, 0.035, 0.035], [
         pp(0.1), core(0.3), pp(0.55), core(0.3), pp(0.1),
@@ -70,7 +71,7 @@ export const STACK_PRESETS: StackPreset[] = [
   },
   {
     id: '8l',
-    label: '8 Lagen · 1,6 mm',
+    label: tl('8 Lagen · 1,6 mm'),
     make: () =>
       named('8l', ['signal', 'plane', 'signal', 'plane', 'plane', 'signal', 'plane', 'signal'], new Array(8).fill(0.035), [
         pp(0.09), core(0.2), pp(0.21), core(0.3), pp(0.21), core(0.2), pp(0.09),
@@ -78,7 +79,7 @@ export const STACK_PRESETS: StackPreset[] = [
   },
   {
     id: '10l',
-    label: '10 Lagen · 2,0 mm',
+    label: tl('10 Lagen · 2,0 mm'),
     make: () =>
       named(
         '10l',
@@ -89,7 +90,7 @@ export const STACK_PRESETS: StackPreset[] = [
   },
   {
     id: 'hdi',
-    label: 'HDI 1+6+1 · 1,0 mm',
+    label: tl('HDI 1+6+1 · 1,0 mm'),
     make: () =>
       named(
         'hdi',

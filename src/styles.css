@@ -1386,6 +1386,12 @@ table.mini th {
   .hlabel {
     display: none;
   }
+  /* the tool tabs and Einfach/Experte take two rows rather than run off the screen */
+  .brand {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    min-width: 0;
+  }
   .legend {
     width: 136px;
     right: 8px;

@@ -11,6 +11,7 @@ import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el } from '../../ui/dom';
 import { HiDPICanvas, niceStep, tag, COPPER } from './draw';
 import { topSlice, paintSlice, probe, type Slice2D } from './fieldSlice';
+import { tl } from '../../i18n';
 
 export interface CutSlot {
   slot: number;
@@ -25,8 +26,8 @@ export function cutSlots(st: Stackup, entry: number, exit: number): CutSlot[] {
   const z = layerZ(st);
   const out: CutSlot[] = [];
   st.cu.forEach((c, i) => {
-    const port = i === entry ? ' · Eingang' : i === exit ? ' · Ausgang' : '';
-    out.push({ slot: 2 * i, label: `${c.name} · ${c.role === 'plane' ? 'Ebene' : 'Signal'}${port}`, z: (z.cuTop[i] + z.cuBot[i]) / 2, kind: 'cu', idx: i });
+    const port = i === entry ? tl(' · Eingang') : i === exit ? tl(' · Ausgang') : '';
+    out.push({ slot: 2 * i, label: `${c.name} · ${c.role === 'plane' ? tl('Ebene') : 'Signal'}${port}`, z: (z.cuTop[i] + z.cuBot[i]) / 2, kind: 'cu', idx: i });
     if (i < st.diel.length) {
       const d = st.diel[i];
       out.push({ slot: 2 * i + 1, label: `${d.type === 'core' ? 'Core' : 'Prepreg'} ${c.name}–${st.cu[i + 1].name}`, z: (z.cuBot[i] + z.cuTop[i + 1]) / 2, kind: 'diel', idx: i });
@@ -224,13 +225,13 @@ export class TopView {
 
     // labels
     ctx.textAlign = 'left';
-    tag(ctx, `Schnitt: ${slot.label}`, 12, 18, { color: 'rgba(210,222,235,0.92)' });
-    const sub = [fieldOn ? '3D-Feld' + (p.diff ? ', Gegentakt' : '') : '', slot.kind === 'cu' && !onLayer.length && !band.plane ? 'keine Anbindung auf dieser Lage' : ''].filter(Boolean).join(' · ');
+    tag(ctx, tl`Schnitt: ${slot.label}`, 12, 18, { color: 'rgba(210,222,235,0.92)' });
+    const sub = [fieldOn ? tl('3D-Feld') + (p.diff ? tl(', Gegentakt') : '') : '', slot.kind === 'cu' && !onLayer.length && !band.plane ? tl('keine Anbindung auf dieser Lage') : ''].filter(Boolean).join(' · ');
     if (sub) tag(ctx, sub, 12, 40, { color: 'rgba(210,222,235,0.65)' });
     if (fieldOn && this.status) tag(ctx, this.status, W - 12, 18, { align: 'right', color: this.status.startsWith('⚠') ? '#f87171' : '#e8b27a' });
     for (const l of onLayer) {
       if (l.via !== 0) continue;
-      const lbl = l.port === 'entry' ? 'Signal ein' : 'Signal aus';
+      const lbl = l.port === 'entry' ? tl('Signal ein') : tl('Signal aus');
       if (conn.axis === 'x') tag(ctx, lbl, l.port === 'entry' ? X(-half) + 4 : X(half) - 4, Y(l.y1) - 12, { color: '#ffd2a0', align: l.port === 'entry' ? 'left' : 'right' });
       else tag(ctx, lbl, X(l.x0) - 6, l.port === 'entry' ? Y(-half) - 10 : Y(half) + 12, { color: '#ffd2a0', align: 'right' });
     }
@@ -255,7 +256,7 @@ export class TopView {
     const pr = probe(sl, (h.x - v.cx) / v.s, (v.cy - h.y) / v.s);
     if (!pr) return this.tip.classList.add('hidden');
     const p = this.store.params;
-    this.tip.innerHTML = `<div>|E| <b>${fmt(pr.e, 3)} V/mm</b> · φ ${fmt(pr.phi, 3)} V <span class="muted">(bei ${p.diff ? '±1' : '1'} V)</span></div>`;
+    this.tip.innerHTML = tl`<div>|E| <b>${fmt(pr.e, 3)} V/mm</b> · φ ${fmt(pr.phi, 3)} V <span class="muted">(bei ${p.diff ? '±1' : '1'} V)</span></div>`;
     this.tip.classList.remove('hidden');
     const tw = this.tip.offsetWidth;
     this.tip.style.left = Math.min(h.x + 14, this.c.w - tw - 8) + 'px';

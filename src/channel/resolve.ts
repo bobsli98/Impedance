@@ -14,6 +14,7 @@ import type { XtSol } from './xt';
 import type { Seg } from './model';
 import { MU0, type CondModel } from './loss';
 import { effTand, type DielShares } from '../core/dielShare';
+import { tl } from '../i18n';
 
 // ---------------------------------------------------------------- repair
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -87,7 +88,7 @@ export interface ElInfo {
   layerText: string;
   /** the trace's loss tangent (of its dielectrics, thickness-weighted) and where it comes from */
   tand?: number;
-  tandFrom?: string;
+  tandFrom?: 'stack' | 'channel';
   input?: ElInput;
   error?: string;
   warn?: string;
@@ -97,7 +98,7 @@ export interface ElInfo {
   xtWarn?: string;
 }
 
-export const KIND_LABEL: Record<ChElement['kind'], string> = { trace: 'Leiterbahn', via: 'Via', line: 'Leitung', part: 'Bauteil' };
+export const KIND_LABEL: Record<ChElement['kind'], string> = { trace: tl('Leiterbahn'), via: 'Via', line: tl('Leitung'), part: tl('Bauteil') };
 
 /** thickness-weighted loss tangent of the dielectrics between a trace's reference planes */
 export function layerTand(s: Stackup, a: number, b = a): number | null {
@@ -172,68 +173,68 @@ export interface Resolved {
 
 export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | 'vias'> & { xtalks?: XtalkProfile[] }, shared: Stackup): Resolved {
   const name = (i: number) => shared.cu[i]?.name ?? `L${i + 1}`;
-  const mode = (d: boolean) => (d ? 'differenziell' : 'single-ended');
+  const mode = (d: boolean) => (d ? tl('differenziell') : 'single-ended');
   let cur: number | null = null;
   const items = p.elements.map((el): ElInfo => {
     const info: ElInfo = { el, label: '', kindLabel: KIND_LABEL[el.kind], layerIn: null, layerOut: null, layerText: '' };
     if (el.kind === 'trace') {
       const t = prj.traces.find((x) => x.id === el.ref);
-      if (!t) return { ...info, label: 'Profil fehlt', error: 'Das Leiterbahn-Profil gibt es nicht mehr – ein anderes wählen' };
+      if (!t) return { ...info, label: tl('Profil fehlt'), error: tl('Das Leiterbahn-Profil gibt es nicht mehr – ein anderes wählen') };
       const eff = traceEffective(t, shared);
       info.label = traceName(t, shared);
       const diff = traceIsDiff(eff.params);
-      if (diff !== p.diff) info.error = `Das Profil ist ${mode(diff)}, der Kanal ${mode(p.diff)}`;
-      if (eff.error) info.warn = `Verknüpfung: ${eff.error}`;
+      if (diff !== p.diff) info.error = tl`Das Profil ist ${mode(diff)}, der Kanal ${mode(p.diff)}`;
+      if (eff.error) info.warn = tl`Verknüpfung: ${eff.error}`;
       if (eff.idx !== null) {
         info.layerIn = info.layerOut = eff.idx;
         info.layerText = eff.idx2 !== undefined ? `${name(Math.min(eff.idx, eff.idx2))}/${name(Math.max(eff.idx, eff.idx2))}` : name(eff.idx);
       }
       const lt = eff.idx !== null ? layerTand(shared, eff.idx, eff.idx2 ?? eff.idx) : null;
       info.tand = lt ?? p.tand;
-      info.tandFrom = lt !== null ? 'Lagenaufbau' : 'Kanal';
+      info.tandFrom = lt !== null ? 'stack' : 'channel';
       const tands = eff.idx !== null && lt !== null ? traceTands(shared, eff.params.topology, eff.idx, eff.idx2, lt) : uniformTands(info.tand);
       info.input = { kind: 'trace', key: traceKey(eff.params), params: eff.params, tand: info.tand, tands, len: el.len };
       if (el.xt) {
         const x = (prj.xtalks ?? []).find((q) => q.id === el.xt!.ref);
-        if (!x) info.xtWarn = 'Das Crosstalk-Profil des Aggressors gibt es nicht mehr – bleibt unberücksichtigt';
+        if (!x) info.xtWarn = tl('Das Crosstalk-Profil des Aggressors gibt es nicht mehr – bleibt unberücksichtigt');
         else {
           const xe = xtalkEffective(x, shared);
           // the victim's layer: on neighbouring layers the second one
           const vl = xe.idx2 ?? xe.idx;
           info.xt = { label: xtalkName(x, shared), layerText: vl !== null ? name(vl) : '' };
           const vd = victimOf(xe.params).diff;
-          if (vd !== p.diff) info.xtWarn = `Das Opfer im Crosstalk-Profil ist ${mode(vd)}, der Kanal ${mode(p.diff)} – bleibt unberücksichtigt`;
+          if (vd !== p.diff) info.xtWarn = tl`Das Opfer im Crosstalk-Profil ist ${mode(vd)}, der Kanal ${mode(p.diff)} – bleibt unberücksichtigt`;
           else {
-            if (vl !== null && eff.idx !== null && vl !== eff.idx && vl !== eff.idx2) info.xtWarn = `Das Opfer im Crosstalk-Profil liegt auf ${name(vl)}, die Leiterbahn auf ${name(eff.idx)}`;
-            else if (xe.error) info.xtWarn = `Crosstalk-Profil, Verknüpfung: ${xe.error}`;
+            if (vl !== null && eff.idx !== null && vl !== eff.idx && vl !== eff.idx2) info.xtWarn = tl`Das Opfer im Crosstalk-Profil liegt auf ${name(vl)}, die Leiterbahn auf ${name(eff.idx)}`;
+            else if (xe.error) info.xtWarn = tl`Crosstalk-Profil, Verknüpfung: ${xe.error}`;
             info.input.xt = { key: 'xs:' + geomKey(xe.params), params: xe.params, len: Math.min(el.xt.len, el.len), dir: el.xt.dir };
           }
         }
       }
     } else if (el.kind === 'via') {
       const v = prj.vias.find((x) => x.id === el.ref);
-      if (!v) return { ...info, label: 'Profil fehlt', error: 'Das Via-Profil gibt es nicht mehr – ein anderes wählen' };
+      if (!v) return { ...info, label: tl('Profil fehlt'), error: tl('Das Via-Profil gibt es nicht mehr – ein anderes wählen') };
       const { stack, params } = viaEffective(v, shared);
       info.label = v.name || viaAutoName({ params }, stack);
-      if (params.diff !== p.diff) info.error = `Das Profil ist ${mode(params.diff)}, der Kanal ${mode(p.diff)}`;
+      if (params.diff !== p.diff) info.error = tl`Das Profil ist ${mode(params.diff)}, der Kanal ${mode(p.diff)}`;
       const sn = (i: number) => stack.cu[i]?.name ?? `L${i + 1}`;
       if (v.mode === 'shared') {
         info.layerIn = params.entry;
         info.layerOut = params.exit;
         info.layerText = `${sn(params.entry)} → ${sn(params.exit)}`;
-      } else info.layerText = `${sn(params.entry)} → ${sn(params.exit)} (eigener Aufbau)`;
+      } else info.layerText = tl`${sn(params.entry)} → ${sn(params.exit)} (eigener Aufbau)`;
       info.input = { kind: 'via', key: viaKey(stack, params), stack, params };
     } else if (el.kind === 'line') {
-      info.label = el.name || 'Leitung';
+      info.label = el.name || tl('Leitung');
       info.tand = el.tand;
       info.input = { kind: 'line', z: p.diff ? el.z / 2 : el.z, eeff: el.eeff, len: el.len, tand: el.tand, ac: el.ac };
     } else {
-      info.label = el.name || 'Bauteil';
+      info.label = el.name || tl('Bauteil');
       info.input = { kind: 'part', c: el.c, l: el.l, r: el.r };
     }
     // the path has to continue on the layer where the previous element ended
     if (info.layerIn !== null && cur !== null && info.layerIn !== cur && !info.error)
-      info.warn = `${el.kind === 'via' ? 'Beginnt' : 'Liegt'} auf ${name(info.layerIn)}, das Element davor endet auf ${name(cur)}`;
+      info.warn = tl`${el.kind === 'via' ? tl('Beginnt') : tl('Liegt')} auf ${name(info.layerIn)}, das Element davor endet auf ${name(cur)}`;
     if (info.layerOut !== null) cur = info.layerOut;
     else if (el.kind === 'via') cur = null;
     return info;
@@ -292,8 +293,8 @@ export function channelKey(p: ChannelParams, inputs: ElInput[]): string {
 
 /** "L1 → Via → L6 · Diff" */
 export function channelAutoName(p: ChannelParams, items: ElInfo[]): string {
-  if (!items.length) return `Leerer Kanal · ${p.diff ? 'Diff' : 'SE'}`;
-  const tok = items.map((i) => (i.el.kind === 'trace' ? i.layerText || 'LB' : i.el.kind === 'via' ? 'Via' : i.label));
+  if (!items.length) return tl`Leerer Kanal · ${p.diff ? 'Diff' : 'SE'}`;
+  const tok = items.map((i) => (i.el.kind === 'trace' ? i.layerText || tl('LB') : i.el.kind === 'via' ? 'Via' : i.label));
   const short = tok.length > 5 ? [...tok.slice(0, 2), '…', ...tok.slice(-2)] : tok;
   return `${short.join(' → ')} · ${p.diff ? 'Diff' : 'SE'}`;
 }

@@ -7,6 +7,7 @@
 import { buildStructure, inMask } from './structure';
 import { runTask, type FieldPart } from './solve';
 import type { DielRole, Params, Structure } from './types';
+import { tl } from '../i18n';
 
 /** shares (sum 1) of the electric energy of the line's mode: single-ended, or odd (differential) for a pair */
 export interface DielShares {
@@ -59,7 +60,7 @@ export function dielShares(p: Params, level: number): DielShares {
   const parts: FieldPart[] = [];
   for (let c = 1; c <= st.nCond; c++) {
     const r = runTask(st, { level, vacuum: false, cond: c, field: true });
-    if (!r.field) throw new Error('kein Feld');
+    if (!r.field) throw new Error(tl('kein Feld'));
     parts.push(r.field);
   }
   return energyShares(st, parts, st.nCond === 2 ? [1, -1] : [1]);

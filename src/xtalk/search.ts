@@ -5,6 +5,7 @@
 import { analyse, type XFigures } from './mtl';
 import type { XParams } from './types';
 import type { XPoint } from './client';
+import { tl } from '../i18n';
 
 export type XMetric = 'next' | 'fext' | 'max';
 
@@ -87,7 +88,7 @@ export async function findSpacing(
       br = bracket(false);
       if (!br) {
         const best = known.filter((k) => isFinite(k.v) && k.v <= limit).sort((a, b) => a.x - b.x)[0];
-        return { value: best.x, achieved: best.v, ok: true, message: 'Der Grenzwert ist schon beim kleinsten geprüften Abstand eingehalten' };
+        return { value: best.x, achieved: best.v, ok: true, message: tl('Der Grenzwert ist schon beim kleinsten geprüften Abstand eingehalten') };
       }
     } else {
       grid = lin ? [16, 32, 64].map((k) => x0 + k * step) : [16, 32, 64].map((k) => k * x0);
@@ -99,7 +100,7 @@ export async function findSpacing(
           value: last?.x ?? x0,
           achieved: last?.v ?? NaN,
           ok: false,
-          message: `Grenzwert mit ${key === 'hs' ? 'dem Lagenabstand' : key === 'offset' ? 'dem Versatz' : 'dem Abstand'} allein nicht erreichbar – Länge, Anstiegszeit oder Lagenaufbau ändern`,
+          message: tl`Grenzwert mit ${key === 'hs' ? tl('dem Lagenabstand') : key === 'offset' ? tl('dem Versatz') : tl('dem Abstand')} allein nicht erreichbar – Länge, Anstiegszeit oder Lagenaufbau ändern`,
         };
       }
     }

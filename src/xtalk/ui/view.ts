@@ -13,6 +13,7 @@ import type { XStore } from '../store';
 import type { XParams, Role } from '../types';
 import { buildXStructure, victimOf, geomKey, type XStructure } from '../geometry';
 import { fieldModes, condName } from '../solve';
+import { tl } from '../../i18n';
 
 interface Cam {
   cx: number;
@@ -319,10 +320,10 @@ export class XCrossView {
     const cmap = ui.view === 'potential' && pr[0] < 0 ? 'diverging' : ui.colormap;
     const pot = ui.view === 'potential';
     this.legend.replaceChildren(
-      el('div', { class: 'legend-title' }, [pot ? 'Potential φ' : 'Feldstärke |E|', el('span', { class: 'muted' }, [` · ${pot ? 'V' : 'V/mm'}${s.log ? ' · log' : ''}`])]),
+      el('div', { class: 'legend-title' }, [pot ? 'Potential φ' : tl('Feldstärke |E|'), el('span', { class: 'muted' }, [` · ${pot ? 'V' : 'V/mm'}${s.log ? ' · log' : ''}`])]),
       el('div', { class: 'legend-bar', style: `background:${cssGradient(cmap)}` }),
       el('div', { class: 'legend-ticks' }, [el('span', {}, [fmt(s.legend[0], 3)]), el('span', {}, [fmt(s.legend[1], 3)])]),
-      el('div', { class: 'legend-note muted' }, ['aktive Leitungen auf 1 V']),
+      el('div', { class: 'legend-note muted' }, [tl('aktive Leitungen auf 1 V')]),
     );
   }
 
@@ -345,11 +346,11 @@ export class XCrossView {
     const items: HTMLElement[] = [];
     for (const [r, n] of byRole) {
       const name = r === 'v' ? 'Victim' : 'Aggressor';
-      items.push(el('div', { class: 'lk-row' }, [el('i', { style: `background:${ROLE_COLOR[r]}` }), `endet auf ${name}`, el('b', {}, [`${Math.round((100 * n) / Math.max(1, this.lines.length))} %`])]));
+      items.push(el('div', { class: 'lk-row' }, [el('i', { style: `background:${ROLE_COLOR[r]}` }), tl`endet auf ${name}`, el('b', {}, [`${Math.round((100 * n) / Math.max(1, this.lines.length))} %`])]));
     }
-    items.push(el('div', { class: 'lk-row' }, [el('i', { style: 'background:rgba(235,245,255,0.8)' }), 'endet auf Masse']));
-    k.replaceChildren(el('div', { class: 'lk-title' }, ['Feldlinien']), ...items);
-    k.title = 'Jede Linie trägt denselben elektrischen Fluss. Der Anteil, der auf einer passiven Leitung endet, ist ihre Koppelkapazität relativ zur Gesamtladung (gezählt auf dem Bildausschnitt).';
+    items.push(el('div', { class: 'lk-row' }, [el('i', { style: 'background:rgba(235,245,255,0.8)' }), tl('endet auf Masse')]));
+    k.replaceChildren(el('div', { class: 'lk-title' }, [tl('Feldlinien')]), ...items);
+    k.title = tl('Jede Linie trägt denselben elektrischen Fluss. Der Anteil, der auf einer passiven Leitung endet, ist ihre Koppelkapazität relativ zur Gesamtladung (gezählt auf dem Bildausschnitt).');
     k.classList.remove('hidden');
   }
 
@@ -464,7 +465,7 @@ export class XCrossView {
     });
     if (st.topGround === null) {
       const y = this.wy(Math.max(...st.layers.map((l) => l.y1)));
-      const txt = 'Luft  εr 1';
+      const txt = tl('Luft  εr 1');
       ctx.fillStyle = 'rgba(200,210,220,0.5)';
       ctx.font = '500 11px var(--font-ui, system-ui)';
       ctx.fillText(txt, W - ctx.measureText(txt).width - 18, Math.max(16, y - 40));
@@ -597,7 +598,7 @@ export class XCrossView {
         return this.wx(c[1][0] + (c[2][0] - c[1][0]) * Math.min(1, Math.max(0, s)));
       };
       const inY = (y: number) => y >= top - 6 && y <= bot + 6;
-      const widthTitle = role === 'g' ? 'Breite der Guard-Leiterbahn ziehen' : 'Leiterbreite ziehen';
+      const widthTitle = role === 'g' ? tl('Breite der Guard-Leiterbahn ziehen') : tl('Leiterbreite ziehen');
       this.handles.push({ id: `edge-${ti}-L`, hit: (x, y) => inY(y) && Math.abs(x - L(y)) < tol, cursor: 'ew-resize', title: widthTitle });
       this.handles.push({ id: `edge-${ti}-R`, hit: (x, y) => inY(y) && Math.abs(x - R(y)) < tol, cursor: 'ew-resize', title: widthTitle });
       // the body moves the line (with aggressors on both sides the victim stays in the middle)
@@ -608,7 +609,7 @@ export class XCrossView {
           id: `body-${ti}`,
           hit: (x, y) => inY(y) && x > L(y) + tol && x < R(y) - tol,
           cursor: 'ew-resize',
-          title: stacked ? 'Ziehen: seitlicher Versatz X' : 'Ziehen: Abstand D zwischen Aggressor und Victim',
+          title: stacked ? tl('Ziehen: seitlicher Versatz X') : tl('Ziehen: Abstand D zwischen Aggressor und Victim'),
         });
       }
     });
@@ -896,8 +897,8 @@ export class XCrossView {
     const u = this.store.ui.unit;
     const solid = g.solid[idx];
     const rows: [string, string][] = [['x, y', `${fmtLen(wx, u, 4)}, ${fmtLen(wy, u, 4)} ${UNIT_LABEL[u]}`]];
-    if (solid > 0 && solid < 255) rows.push(['Leiter', `${condName(this.xs.layout, solid - 1)} · ${fmt(this.weights()[solid - 1] ?? 0, 3)} V`]);
-    else if (solid === 255) rows.push(['Bereich', 'Masse']);
+    if (solid > 0 && solid < 255) rows.push([tl('Leiter'), `${condName(this.xs.layout, solid - 1)} · ${fmt(this.weights()[solid - 1] ?? 0, 3)} V`]);
+    else if (solid === 255) rows.push([tl('Bereich'), tl('Masse')]);
     else {
       rows.push(['φ', `${fmt(g.phi[idx], 4)} V`]);
       rows.push(['|E|', `${fmt(Math.hypot(g.ex[idx], g.ey[idx]), 4)} V/mm`]);

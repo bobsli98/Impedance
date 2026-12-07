@@ -3,6 +3,7 @@
 
 import type { Params } from './types';
 import { trapWidths, effH2, isDiff } from './structure';
+import { tl } from '../i18n';
 
 const ETA0 = 376.730313668;
 
@@ -271,7 +272,7 @@ export function estimate(p: Params): Estimate[] {
       };
       const rescale = (z: number, e0: number, e1: number) => (z * Math.sqrt(e0)) / Math.sqrt(e1);
       const note =
-        p.topology === 'embedded' ? 'mit Abdeckungskorrektur' : p.mask ? 'Lötstopplack: angepasstes Füllfaktor-Modell' : undefined;
+        p.topology === 'embedded' ? tl('mit Abdeckungskorrektur') : p.mask ? tl('Lötstopplack: angepasstes Füllfaktor-Modell') : undefined;
       if (!diff) {
         const hj = microstripHJ(wEff, p.h1, t, p.er1);
         const eeff = cover(hj.eeff);
@@ -302,7 +303,7 @@ export function estimate(p: Params): Estimate[] {
         eeff = r.eeff;
       }
       if (!diff) {
-        out.push({ method: sym ? 'Wheeler (symmetrisch)' : 'Wheeler (versetzt, Kapazitätssumme)', z0, eeff });
+        out.push({ method: sym ? tl('Wheeler (symmetrisch)') : tl('Wheeler (versetzt, Kapazitätssumme)'), z0, eeff });
         const hNear = Math.min(p.h1, h2), hFar = Math.max(p.h1, h2);
         const ipc = sym
           ? (60 / Math.sqrt(p.er1)) * Math.log((1.9 * b) / (0.8 * wEff + t))
@@ -313,7 +314,7 @@ export function estimate(p: Params): Estimate[] {
           ? { ...coupledStripline(wEff, p.s, b, t, p.er1), eeffOdd: p.er1, eeffEven: p.er1 }
           : coupledStriplineOffset(wEff, p.s, t, p.h1, p.er1, h2, p.er2);
         out.push({
-          method: sym ? 'Cohn (gekoppelt, dick)' : 'Cohn, versetzt (Kapazitätssumme)',
+          method: sym ? tl('Cohn (gekoppelt, dick)') : tl('Cohn, versetzt (Kapazitätssumme)'),
           zdiff: 2 * c.zodd,
           zcomm: c.zeven / 2,
           zodd: c.zodd,
@@ -340,17 +341,17 @@ export function estimate(p: Params): Estimate[] {
       if (t === 0 && Math.abs(p.offset) < 1e-9 && !asym && p.ers === p.er1) {
         const b = p.h1 + h2 + p.hs;
         const c = broadsideCohn(wEff, p.hs, b, p.er1);
-        out.push({ method: 'Cohn 1960 (Broadside)', zdiff: 2 * c.zodd, zcomm: c.zeven / 2, zodd: c.zodd, zeven: c.zeven, eeffOdd: p.er1, eeffEven: p.er1, note: wEff / b < 0.35 ? 'außerhalb w/b ≥ 0,35' : undefined });
+        out.push({ method: 'Cohn 1960 (Broadside)', zdiff: 2 * c.zodd, zcomm: c.zeven / 2, zodd: c.zodd, zeven: c.zeven, eeffOdd: p.er1, eeffEven: p.er1, note: wEff / b < 0.35 ? tl('außerhalb w/b ≥ 0,35') : undefined });
       }
       out.push({
         method: 'Odd-Mode-Wandmodell',
         zdiff: odd1 + odd2,
         zodd: (odd1 + odd2) / 2,
         note: Math.abs(p.offset) > 1e-9
-          ? 'Formel gilt nur ohne Versatz'
+          ? tl('Formel gilt nur ohne Versatz')
           : asym
-            ? 'Asymmetrischer Aufbau: Mittelebene nur näherungsweise eine Wand'
-            : 'Näherung über Ersatz-Stripline',
+            ? tl('Asymmetrischer Aufbau: Mittelebene nur näherungsweise eine Wand')
+            : tl('Näherung über Ersatz-Stripline'),
       });
       break;
     }

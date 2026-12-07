@@ -7,8 +7,9 @@ import { zOfRho } from '../model';
 import { LineChart } from '../../ui/chart';
 import { fmt } from '../../app/units';
 import { el, segmented, download, icon } from '../../ui/dom';
+import { tl } from '../../i18n';
 
-const METHOD_HTML = `
+const METHOD_HTML = tl`
 <div class="method-grid">
   <div>
     <h4>Kette</h4>
@@ -103,11 +104,11 @@ export class ChBottom {
   constructor(private store: ChStore) {
     this.tabSeg = segmented<ChBottomTab>(
       [
-        { value: 'tdr', label: 'TDR', title: 'Impedanz entlang des Kanals (Reflexion eines Sprungs am Port 1)' },
-        { value: 'sparam', label: 'S-Parameter', title: 'Einfügedämpfung |S21| und Rückflussdämpfung |S11| über der Frequenz' },
-        { value: 'step', label: 'Sprungantwort', title: 'Was am Port 2 von einem Sprung ankommt' },
-        { value: 'eye', label: 'Augendiagramm', title: 'PRBS7 mit der eingestellten Datenrate' },
-        { value: 'method', label: 'Methode' },
+        { value: 'tdr', label: 'TDR', title: tl('Impedanz entlang des Kanals (Reflexion eines Sprungs am Port 1)') },
+        { value: 'sparam', label: tl('S-Parameter'), title: tl('Einfügedämpfung |S21| und Rückflussdämpfung |S11| über der Frequenz') },
+        { value: 'step', label: tl('Sprungantwort'), title: tl('Was am Port 2 von einem Sprung ankommt') },
+        { value: 'eye', label: tl('Augendiagramm'), title: tl('PRBS7 mit der eingestellten Datenrate') },
+        { value: 'method', label: tl('Methode') },
       ],
       () => store.ui.bottomTab,
       (v) => store.setUI({ bottomTab: v }),
@@ -121,9 +122,9 @@ export class ChBottom {
     const page = (note: HTMLElement, body: HTMLElement, ...tools: HTMLElement[]) =>
       el('div', { class: 'page' }, [el('div', { class: 'toolbar-row' }, [note, el('div', { class: 'tb-spacer' }), ...tools]), body]);
     this.pages = {
-      tdr: page(this.tdrNote, this.tdr.root, csv('TDR als CSV', () => this.csvTdr())),
-      sparam: page(this.spNote, this.sp.root, csv('S-Parameter als CSV', () => this.csvS())),
-      step: page(this.stepNote, this.step.root, csv('Sprungantwort als CSV', () => this.csvStep())),
+      tdr: page(this.tdrNote, this.tdr.root, csv(tl('TDR als CSV'), () => this.csvTdr())),
+      sparam: page(this.spNote, this.sp.root, csv(tl('S-Parameter als CSV'), () => this.csvS())),
+      step: page(this.stepNote, this.step.root, csv(tl('Sprungantwort als CSV'), () => this.csvStep())),
       eye: page(this.eyeNote, this.eyeBox),
       method: el('div', { class: 'page method', html: METHOD_HTML }),
     };
@@ -157,9 +158,9 @@ export class ChBottom {
 
   private emptyText(): [string, string] {
     const ev = this.ev;
-    if (!ev || !ev.params.elements.length) return ['Noch keine Elemente', 'Links Leiterbahnen, Vias, Leitungen oder Bauteile anfügen'];
-    if (ev.error) return ['Der Kanal lässt sich nicht rechnen', ev.error];
-    return ['Rechnet …', 'Die Modelle der Leiterbahnen und Vias werden berechnet'];
+    if (!ev || !ev.params.elements.length) return [tl('Noch keine Elemente'), tl('Links Leiterbahnen, Vias, Leitungen oder Bauteile anfügen')];
+    if (ev.error) return [tl('Der Kanal lässt sich nicht rechnen'), ev.error];
+    return [tl('Rechnet …'), tl('Die Modelle der Leiterbahnen und Vias werden berechnet')];
   }
 
   /** the shown time range: the round trip and a little of what follows */
@@ -200,7 +201,7 @@ export class ChBottom {
     ideal.push({ x: tEndIdeal, y: z0 * k }, { x: Math.min(end, time.t[last]), y: z0 * k });
     const bands = ev.items.map((it, i) => {
       const w = ev.windows![i];
-      const short = it.el.kind === 'trace' ? it.layerText || 'LB' : it.el.kind === 'via' ? 'Via' : it.label;
+      const short = it.el.kind === 'trace' ? it.layerText || tl('LB') : it.el.kind === 'via' ? 'Via' : it.label;
       // a part takes no time: its trace in the TDR is as wide as the edge
       const r = it.el.kind === 'part' ? Math.max(ev.params.rise / 2, w.t1 - w.t0) : 0;
       return r ? { x0: w.t0 + w.t1 - r, x1: w.t0 + w.t1 + r, label: `${i + 1}`, hi: it.el.id === this.hi } : { x0: 2 * w.t0, x1: Math.max(2 * w.t1, 2 * w.t0 + 0.5), label: `${i + 1} ${short}`, hi: it.el.id === this.hi };
@@ -209,10 +210,10 @@ export class ChBottom {
     this.tdr.set(
       [
         { name: ev.params.diff ? 'Z diff (TDR)' : 'Z (TDR)', color: ZC, points: pts },
-        { name: 'Elemente ohne Flanke', color: 'rgba(210,222,235,0.4)', dashed: true, points: ideal },
+        { name: tl('Elemente ohne Flanke'), color: 'rgba(210,222,235,0.4)', dashed: true, points: ideal },
       ],
       {
-        xLabel: 't (ps) Hin- und Rücklauf',
+        xLabel: tl('t (ps) Hin- und Rücklauf'),
         yLabel: ev.params.diff ? 'Z diff (Ω)' : 'Z (Ω)',
         xFormat: (v) => fmt(v, 4),
         yFormat: (v) => fmt(v, 4),
@@ -222,8 +223,8 @@ export class ChBottom {
       },
     );
     const s = ev.an.summary;
-    this.tdrNote.textContent = `Z ${fmt(s.zmin, 4)} … ${fmt(s.zmax, 4)} Ω · Laufzeit ${fmt(s.delay, 4)} ps, Rundlauf ${fmt(2 * s.delay, 4)} ps · t_r ${fmt(ev.params.rise, 3)} ps`;
-    this.tdrNote.title = 'Zeitachse: Hin- und Rücklauf. Mit dem Zeiger über dem Diagramm zeigt die Ansicht oben, wo der Sprung gerade ist.';
+    this.tdrNote.textContent = tl`Z ${fmt(s.zmin, 4)} … ${fmt(s.zmax, 4)} Ω · Laufzeit ${fmt(s.delay, 4)} ps, Rundlauf ${fmt(2 * s.delay, 4)} ps · t_r ${fmt(ev.params.rise, 3)} ps`;
+    this.tdrNote.title = tl('Zeitachse: Hin- und Rücklauf. Mit dem Zeiger über dem Diagramm zeigt die Ansicht oben, wo der Sprung gerade ist.');
   }
 
   // ---------------------------------------------------------------- S-parameters
@@ -240,9 +241,9 @@ export class ChBottom {
     const s0 = ev.sweep0;
     this.sp.set(
       [
-        ...(s0 ? [{ name: 'ohne Leiterverluste', color: 'rgba(95,212,255,0.45)', dashed: true, points: pts(s0.s21) }] : []),
-        { name: `|S${dd}21| Einfügung`, color: S21C, points: pts(sw.s21) },
-        { name: `|S${dd}11| Reflexion`, color: S11C, axis: 'right' as const, points: pts(sw.s11) },
+        ...(s0 ? [{ name: tl('ohne Leiterverluste'), color: 'rgba(95,212,255,0.45)', dashed: true, points: pts(s0.s21) }] : []),
+        { name: tl`|S${dd}21| Einfügung`, color: S21C, points: pts(sw.s21) },
+        { name: tl`|S${dd}11| Reflexion`, color: S11C, axis: 'right' as const, points: pts(sw.s11) },
       ],
       {
         xLabel: 'f (GHz)',
@@ -256,11 +257,11 @@ export class ChBottom {
     const s = ev.an.summary;
     const p = ev.params;
     const lc = ev.items.reduce((a, it) => a + (it.loss?.cond ?? 0), 0);
-    const condText = !p.cond ? 'ohne Leiterverluste' : s0 ? `davon Leiter ${fmt(lc, 3)} dB` : 'keine Leiterverluste angegeben';
-    this.spNote.textContent = `Nyquist f_N = ${fmt(s.fN, 3)} GHz: |S${dd}21| ${fmt(s.il, 3)} dB, |S${dd}11| ${fmt(s.rl, 3)} dB · ${condText}`;
+    const condText = !p.cond ? tl('ohne Leiterverluste') : s0 ? tl`davon Leiter ${fmt(lc, 3)} dB` : tl('keine Leiterverluste angegeben');
+    this.spNote.textContent = tl`Nyquist f_N = ${fmt(s.fN, 3)} GHz: |S${dd}21| ${fmt(s.il, 3)} dB, |S${dd}11| ${fmt(s.rl, 3)} dB · ${condText}`;
     this.spNote.title = p.cond
-      ? `Gestrichelte senkrechte Linie: Nyquist-Frequenz (halbe Datenrate). Blass gestrichelt: |S${dd}21| nur mit dielektrischen Verlusten. „davon Leiter“: Leiterdämpfung der Leiterbahnen und Leitungen bei f_N (angepasst gerechnet).`
-      : 'Gestrichelte Linie: Nyquist-Frequenz (halbe Datenrate). Leiterverluste sind ausgeschaltet (links unter „Verluste“).';
+      ? tl`Gestrichelte senkrechte Linie: Nyquist-Frequenz (halbe Datenrate). Blass gestrichelt: |S${dd}21| nur mit dielektrischen Verlusten. „davon Leiter“: Leiterdämpfung der Leiterbahnen und Leitungen bei f_N (angepasst gerechnet).`
+      : tl('Gestrichelte Linie: Nyquist-Frequenz (halbe Datenrate). Leiterverluste sind ausgeschaltet (links unter „Verluste“).');
   }
 
   // ---------------------------------------------------------------- step
@@ -283,14 +284,14 @@ export class ChBottom {
     }
     this.step.set(
       [
-        { name: 'Port 2 (Ausgang)', color: V2C, points: v2 },
-        { name: 'Port 1 (Eingang)', color: V1C, dashed: true, points: v1 },
+        { name: tl('Port 2 (Ausgang)'), color: V2C, points: v2 },
+        { name: tl('Port 1 (Eingang)'), color: V1C, dashed: true, points: v1 },
       ],
-      { xLabel: 't (ps)', yLabel: '% des einfallenden Sprungs', xFormat: (v) => fmt(v, 4), yFormat: (v) => fmt(v, 3), crossings: false },
+      { xLabel: 't (ps)', yLabel: tl('% des einfallenden Sprungs'), xFormat: (v) => fmt(v, 4), yFormat: (v) => fmt(v, 3), crossings: false },
     );
     const r = riseOf(time.t, time.v2, eye.level);
-    this.stepNote.textContent = `Ankunft (50 %) nach ${fmt(eye.t50, 4)} ps · Anstiegszeit am Ausgang ${r !== null ? fmt(r, 3) + ' ps' : '–'} (Eingang ${fmt(ev.params.rise, 3)} ps) · Pegel am Ende ${fmt(eye.level * 100, 3)} %`;
-    this.stepNote.title = 'Bezogen auf den einfallenden Sprung. Ohne Widerstand in Serie läuft der Pegel auf 100 %; Verluste lassen ihn langsam ansteigen, der Gleichstromwiderstand der Leiter hält ihn etwas darunter.';
+    this.stepNote.textContent = tl`Ankunft (50 %) nach ${fmt(eye.t50, 4)} ps · Anstiegszeit am Ausgang ${r !== null ? fmt(r, 3) + ' ps' : '–'} (Eingang ${fmt(ev.params.rise, 3)} ps) · Pegel am Ende ${fmt(eye.level * 100, 3)} %`;
+    this.stepNote.title = tl('Bezogen auf den einfallenden Sprung. Ohne Widerstand in Serie läuft der Pegel auf 100 %; Verluste lassen ihn langsam ansteigen, der Gleichstromwiderstand der Leiter hält ihn etwas darunter.');
   }
 
   // ---------------------------------------------------------------- eye
@@ -363,7 +364,7 @@ export class ChBottom {
     }
     ctx.fillStyle = text;
     ctx.textAlign = 'center';
-    ctx.fillText('t (ps) um die Bitmitte', pad.l + (W - pad.l - pad.r) / 2, H - 6);
+    ctx.fillText(tl('t (ps) um die Bitmitte'), pad.l + (W - pad.l - pad.r) / 2, H - 6);
     // traces
     ctx.save();
     ctx.beginPath();
@@ -399,7 +400,7 @@ export class ChBottom {
         ctx.stroke();
         ctx.setLineDash([]);
         const hx = ev.an!.summary.eyeHX ?? 0;
-        const lbl = hx > 0 ? `mit Übersprechen ${fmt(hx * 100, 3)} %` : 'mit Übersprechen geschlossen';
+        const lbl = hx > 0 ? tl`mit Übersprechen ${fmt(hx * 100, 3)} %` : tl('mit Übersprechen geschlossen');
         ctx.font = '600 11px var(--font-ui, system-ui)';
         const tw = ctx.measureText(lbl).width;
         const lx = Math.min(Math.max(xm + 8, pad.l + 4), W - pad.r - tw - 8);
@@ -440,16 +441,16 @@ export class ChBottom {
       ctx.fillStyle = '#f87171';
       ctx.textAlign = 'center';
       ctx.font = '600 13px var(--font-ui, system-ui)';
-      ctx.fillText('Auge geschlossen', pad.l + (W - pad.l - pad.r) / 2, pad.t + 18);
+      ctx.fillText(tl('Auge geschlossen'), pad.l + (W - pad.l - pad.r) / 2, pad.t + 18);
     }
     const p = ev.params;
     const xt = ev.an!.xt;
     this.eyeNote.textContent =
-      `PRBS7 · ${fmt(p.rate, 4)} Gbit/s, UI ${fmt(eye.ui, 4)} ps · Höhe ${fmt(eye.height * 100, 3)} % des Sprungs · Breite ${fmt(eye.width, 3)} ps (${fmt((eye.width / eye.ui) * 100, 3)} % UI)` +
-      (xt ? ` · Übersprechen −${fmt(xt.x * 100, 3)} %` : '');
+      tl`PRBS7 · ${fmt(p.rate, 4)} Gbit/s, UI ${fmt(eye.ui, 4)} ps · Höhe ${fmt(eye.height * 100, 3)} % des Sprungs · Breite ${fmt(eye.width, 3)} ps (${fmt((eye.width / eye.ui) * 100, 3)} % UI)` +
+      (xt ? tl` · Übersprechen −${fmt(xt.x * 100, 3)} %` : '');
     this.eyeNote.title = xt
-      ? 'Ohne Rauschen, Jitter und Entzerrung; Bezug 100 % = einfallender Sprung. Rot: was die Aggressoren im ungünstigsten Fall (Bitfolge, Phase) vom Auge nehmen.'
-      : 'Ohne Rauschen, Jitter und Entzerrung; Bezug 100 % = einfallender Sprung';
+      ? tl('Ohne Rauschen, Jitter und Entzerrung; Bezug 100 % = einfallender Sprung. Rot: was die Aggressoren im ungünstigsten Fall (Bitfolge, Phase) vom Auge nehmen.')
+      : tl('Ohne Rauschen, Jitter und Entzerrung; Bezug 100 % = einfallender Sprung');
   }
 
   // ---------------------------------------------------------------- CSV
@@ -461,7 +462,7 @@ export class ChBottom {
     const lines = [`t_ps;rho;Z${ev.params.diff ? 'diff' : ''}_ohm`];
     const stride = Math.max(1, Math.floor(time.t.length / 4000));
     for (let i = 0; i < time.t.length && time.t[i] <= end; i += stride) lines.push(`${time.t[i].toFixed(3)};${time.rho[i].toFixed(6)};${(zOfRho(time.rho[i], ev.z0) * ev.zk).toFixed(4)}`);
-    download('kanal-tdr.csv', lines.join('\n'), 'text/csv');
+    download(tl('kanal-tdr.csv'), lines.join('\n'), 'text/csv');
   }
 
   private csvS(): void {
@@ -469,9 +470,9 @@ export class ChBottom {
     if (!sw) return;
     const dd = this.ev!.params.diff ? 'dd' : '';
     const s0 = this.ev!.sweep0;
-    const lines = [`f_GHz;S${dd}21_dB;S${dd}11_dB${s0 ? `;S${dd}21_ohne_Leiterverluste_dB` : ''}`];
+    const lines = [`f_GHz;S${dd}21_dB;S${dd}11_dB${s0 ? tl`;S${dd}21_ohne_Leiterverluste_dB` : ''}`];
     sw.f.forEach((f, i) => lines.push(`${f.toFixed(5)};${sw.s21[i].toFixed(5)};${sw.s11[i].toFixed(5)}${s0 ? `;${s0.s21[i].toFixed(5)}` : ''}`));
-    download('kanal-s-parameter.csv', lines.join('\n'), 'text/csv');
+    download(tl('kanal-s-parameter.csv'), lines.join('\n'), 'text/csv');
   }
 
   private csvStep(): void {
@@ -481,7 +482,7 @@ export class ChBottom {
     const lines = ['t_ps;port1;port2'];
     const stride = Math.max(1, Math.floor(time.t.length / 4000));
     for (let i = 0; i < time.t.length; i += stride) lines.push(`${time.t[i].toFixed(3)};${(1 + time.rho[i]).toFixed(6)};${time.v2[i].toFixed(6)}`);
-    download('kanal-sprungantwort.csv', lines.join('\n'), 'text/csv');
+    download(tl('kanal-sprungantwort.csv'), lines.join('\n'), 'text/csv');
   }
 }
 

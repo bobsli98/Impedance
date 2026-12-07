@@ -8,6 +8,7 @@ import { NUM_DEFS } from '../app/paramDefs';
 import { DEFAULT_PARAMS } from '../app/defaults';
 import type { XParams, XLayout, CondInfo, Role } from './types';
 import { SIGNAL_KEYS } from './types';
+import { tl } from '../i18n';
 
 export const DEFAULT_X: XParams = {
   ...DEFAULT_PARAMS,
@@ -184,7 +185,7 @@ export function buildXStructure(p: XParams): XStructure {
       const wgMax = Math.max(...Object.values(trapWidths(p, p.wg)));
       const wvMax = Math.max(...Object.values(trapWidths(p, v.w))), waMax = Math.max(...Object.values(trapWidths(p, p.w)));
       const free = p.gap - wgMax - (wvMax - v.w) / 2 - (waMax - p.w) / 2;
-      if (free <= Math.max(1e-4, p.gap * 0.02)) throw new Error('Die Guard-Leiterbahn passt nicht in den Abstand D – D vergrößern oder W_G verkleinern');
+      if (free <= Math.max(1e-4, p.gap * 0.02)) throw new Error(tl('Die Guard-Leiterbahn passt nicht in den Abstand D – D vergrößern oder W_G verkleinern'));
       const cx = xl + p.gap / 2;
       traces.push(shape(p.wg, cx, tA.yb, downA, 0, true));
       groups.push({ role: 'g', x0: cx - p.wg / 2, x1: cx + p.wg / 2, y: tA.yb });

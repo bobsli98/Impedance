@@ -13,6 +13,7 @@ import { assemble, dirichletMatrix, factorIC, solvePotential, energyProduct, mat
 import { subdivide, mergeClose, levelScale, type Mesh, type Feat } from '../core/mesh';
 import { EPS0 } from '../core/solve';
 import { holeRadius, type ViaGeom } from './geometry';
+import { tl } from '../i18n';
 
 export interface ModeRadii {
   /** radius of the coaxial return shell (equivalent of the return vias) */
@@ -136,7 +137,7 @@ export function buildRZMesh(g: ViaGeom, m: ModeRadii, level: number, zExtra: num
   const erCell = new Float32Array(nq);
   const fixed = new Int32Array(N).fill(-1);
   const mark = (n: number, v: number) => {
-    if (fixed[n] >= 0 && fixed[n] !== v) throw new Error('Signal und Masse berühren sich (Kurzschluss)');
+    if (fixed[n] >= 0 && fixed[n] !== v) throw new Error(tl('Signal und Masse berühren sich (Kurzschluss)'));
     fixed[n] = v;
   };
   for (let k = 0; k < ny - 1; k++) {

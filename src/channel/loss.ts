@@ -12,6 +12,7 @@ import { buildStructure } from '../core/structure';
 import { planTasks, runTask } from '../core/solve';
 import { combineResults } from '../core/compute';
 import type { HatchLoss } from '../core/hatch';
+import { tl } from '../i18n';
 
 export const MU0 = 4e-7 * Math.PI;
 /** copper (S/m) */
@@ -41,7 +42,7 @@ export function recede(st: Structure, d: number, planesOnly = false): Structure 
   const top = topGround ?? lastY + d;
   return {
     ...st,
-    layers: [{ y0: 0, y1: top, er: 1, name: 'Vakuum' }],
+    layers: [{ y0: 0, y1: top, er: 1, name: tl('Vakuum') }],
     traces,
     mask: null,
     topGround,

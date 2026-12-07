@@ -4,6 +4,7 @@
 
 import type { Params, Topology } from '../core/types';
 import { spanDiel, traceEnvironment, type Stackup } from './stackup';
+import { tl } from '../i18n';
 
 export interface LayerMapping {
   topology: Topology;
@@ -21,7 +22,7 @@ export type LayerMappingResult = LayerMapping | { error: string };
  */
 export function traceFromLayer(s: Stackup, layer: number, cur: Pick<Params, 'topology' | 'diff'>): LayerMappingResult {
   const n = s.cu.length;
-  if (layer < 0 || layer >= n) return { error: 'Lage nicht vorhanden' };
+  if (layer < 0 || layer >= n) return { error: tl('Lage nicht vorhanden') };
   const env = traceEnvironment(s, layer);
   const t = s.cu[layer].t;
   // a pair keeps being a pair; broadside needs two layers and becomes edge-coupled
@@ -50,7 +51,7 @@ export function traceFromLayer(s: Stackup, layer: number, cur: Pick<Params, 'top
   // one reference only: mirror so that it lies below
   const refBelow = env.hBelow !== null;
   const h1 = refBelow ? env.hBelow : env.hAbove;
-  if (h1 === null) return { error: 'keine Bezugsebene' };
+  if (h1 === null) return { error: tl('keine Bezugsebene') };
   const er1 = refBelow ? env.erBelow : env.erAbove;
   const surface = refBelow ? layer === 0 : layer === n - 1;
   if (surface) {
@@ -84,13 +85,13 @@ export function traceFromLayer(s: Stackup, layer: number, cur: Pick<Params, 'top
  */
 export function dualFromLayers(s: Stackup, a: number, b: number): LayerMappingResult {
   const n = s.cu.length;
-  if (a < 0 || b < 0 || a >= n || b >= n) return { error: 'Lage nicht vorhanden' };
-  if (Math.abs(a - b) !== 1) return { error: `${s.cu[a].name} und ${s.cu[b].name} sind keine benachbarten Lagen` };
-  if (s.cu[a].role !== 'signal' || s.cu[b].role !== 'signal') return { error: 'beide Lagen müssen Signallagen sein' };
+  if (a < 0 || b < 0 || a >= n || b >= n) return { error: tl('Lage nicht vorhanden') };
+  if (Math.abs(a - b) !== 1) return { error: tl`${s.cu[a].name} und ${s.cu[b].name} sind keine benachbarten Lagen` };
+  if (s.cu[a].role !== 'signal' || s.cu[b].role !== 'signal') return { error: tl('beide Lagen müssen Signallagen sein') };
   const up = Math.min(a, b), low = Math.max(a, b);
   const envUp = traceEnvironment(s, up), envLow = traceEnvironment(s, low);
-  if (envUp.hAbove === null) return { error: `keine Ebene über ${s.cu[up].name}` };
-  if (envLow.hBelow === null) return { error: `keine Ebene unter ${s.cu[low].name}` };
+  if (envUp.hAbove === null) return { error: tl`keine Ebene über ${s.cu[up].name}` };
+  if (envLow.hBelow === null) return { error: tl`keine Ebene unter ${s.cu[low].name}` };
   const top = { h: envUp.hAbove, er: envUp.erAbove };
   const bottom = { h: envLow.hBelow, er: envLow.erBelow };
   // trace 1 is drawn below: its own plane is the one on its side of the pair

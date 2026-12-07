@@ -1,4 +1,5 @@
 // Minimal, crisp canvas line chart with hover crosshair and click-to-pick.
+import { tl } from '../i18n';
 export interface Series {
   name: string;
   color: string;
@@ -147,7 +148,7 @@ export class LineChart {
       ctx.fillStyle = text;
       ctx.textAlign = 'center';
       ctx.font = '12px var(--font-ui, system-ui)';
-      const [e1, e2] = this.opts.empty ?? ['Noch keine Daten – Sweep starten', 'Durchgezogen: Feldlöser · gestrichelt: Formel · Klick ins Diagramm übernimmt den Wert'];
+      const [e1, e2] = this.opts.empty ?? [tl('Noch keine Daten – Sweep starten'), tl('Durchgezogen: Feldlöser · gestrichelt: Formel · Klick ins Diagramm übernimmt den Wert')];
       ctx.fillText(e1, w / 2, h / 2 - 8);
       ctx.font = '11px var(--font-ui, system-ui)';
       ctx.globalAlpha = 0.6;

@@ -158,7 +158,7 @@ describe('channels in the project', () => {
     expect(r.items.map((i) => i.layerText)).toEqual(['L1', 'L1 → L6', 'L6']);
     expect(r.items.every((i) => !i.warn)).toBe(true);
     expect(r.items[0].tand).toBeCloseTo(0.02, 9);
-    expect(r.items[0].tandFrom).toBe('Lagenaufbau');
+    expect(r.items[0].tandFrom).toBe('stack');
     expect(channelAutoName(p, r.items)).toBe('L1 → Via → L6 · SE');
     expect(chainText(r.items, false, (mm) => `${mm} mm`)).toBe('L1 30 mm → Via L1 → L6 → L6 20 mm');
     // continuing on another layer than the via ends on

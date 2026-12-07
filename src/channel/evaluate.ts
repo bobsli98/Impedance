@@ -8,6 +8,7 @@ import { chainSweep, lineLoss, segDelay, segZ, segWindows, withoutCond, type ChS
 import { channelKey, resolveChannel, segOf, type ElInfo, type ElModels } from './resolve';
 import type { ChannelParams } from './types';
 import type { XtIn } from './xt';
+import { tl } from '../i18n';
 
 export interface ElState extends ElInfo {
   seg: Seg | null;
@@ -71,13 +72,13 @@ export function evaluate(
         xts.push({ id: info.el.id, key: inp.xt.key, sol, len: inp.xt.len, dir: inp.xt.dir });
         xtUsed = true;
       }
-      else if (failed) xtWarn = `Der Querschnitt des Aggressors ließ sich nicht berechnen (${failed}) – bleibt unberücksichtigt`;
+      else if (failed) xtWarn = tl`Der Querschnitt des Aggressors ließ sich nicht berechnen (${failed}) – bleibt unberücksichtigt`;
       else xtWait = xtPending = true;
     }
     const seg = inp && !info.error ? segOf(inp, models, p) : null;
     const key = inp && (inp.kind === 'trace' || inp.kind === 'via') ? inp.key : '';
     const failed = key ? models.error(key) : undefined;
-    const error = info.error ?? (failed ? `Konnte nicht berechnet werden: ${failed}` : undefined);
+    const error = info.error ?? (failed ? tl`Konnte nicht berechnet werden: ${failed}` : undefined);
     const zs = seg ? segZ(seg) : null;
     const gamma = zs !== null && prevZ !== null ? (zs - prevZ) / (zs + prevZ) : null;
     if (zs !== null) prevZ = zs;
@@ -98,7 +99,7 @@ export function evaluate(
     };
   });
   const bad = items.find((i) => i.error);
-  const error = !p.elements.length ? 'Der Kanal ist leer' : bad ? `${bad.kindLabel} ${items.indexOf(bad) + 1}: ${bad.error}` : undefined;
+  const error = !p.elements.length ? tl('Der Kanal ist leer') : bad ? `${bad.kindLabel} ${items.indexOf(bad) + 1}: ${bad.error}` : undefined;
   const complete = !error && items.every((i) => i.seg) && !xtWait;
   const ev: ChEval = { params: p, items, z0, zk, error, complete, key: '' };
   if (!complete) return ev;

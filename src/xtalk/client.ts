@@ -4,6 +4,7 @@
 import { CORES } from '../app/solverClient';
 import type { XParams } from './types';
 import type { XWorkerRequest, XWorkerResponse } from './xtalk.worker';
+import { tl, workerName } from '../i18n';
 
 export type XPoint = Extract<XWorkerResponse, { ok: true }> | Extract<XWorkerResponse, { ok: false }>;
 
@@ -43,7 +44,7 @@ export class XBatch {
   }
 
   private spawn(): Slot {
-    const w = new Worker(new URL('./xtalk.worker.ts', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('./xtalk.worker.ts', import.meta.url), { type: 'module', name: workerName() });
     const slot: Slot = { w, busy: false, id: 0 };
     const finish = (id: number, r: XPoint) => {
       slot.busy = false;
@@ -58,7 +59,7 @@ export class XBatch {
       ev.preventDefault();
       w.terminate();
       this.slots = this.slots.filter((s) => s !== slot);
-      finish(slot.id, { id: slot.id, ok: false, error: ev.message || 'Rechenfehler im Worker' });
+      finish(slot.id, { id: slot.id, ok: false, error: ev.message || tl('Rechenfehler im Worker') });
     };
     this.slots.push(slot);
     return slot;
@@ -75,6 +76,6 @@ export class XBatch {
     const open = [...this.pending.values(), ...this.queue.map((q) => q.done)];
     this.pending.clear();
     this.queue = [];
-    for (const f of open) f({ id: 0, ok: false, error: 'abgebrochen' });
+    for (const f of open) f({ id: 0, ok: false, error: tl('abgebrochen') });
   }
 }

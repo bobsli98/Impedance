@@ -8,6 +8,7 @@
 
 import type { Structure } from './types';
 import { inMask } from './structure';
+import { tl } from '../i18n';
 
 export interface MeshOptions {
   level: number; // 1..8, node count roughly doubles per level
@@ -383,7 +384,7 @@ function invalidReason(st: Structure): string | null {
   for (const tr of st.traces) {
     const lo = Math.min(tr.wb, tr.wt), hi = Math.max(tr.wb, tr.wt);
     if (tr.t > 0 && lo < 0.15 * hi)
-      return `Geometrie ungültig: Der Leiter ist fast dreieckig (schmale Seite ${um(lo)} bei ${um(hi)} Basis) – W vergrößern oder den Ätzabtrag verringern.`;
+      return tl`Geometrie ungültig: Der Leiter ist fast dreieckig (schmale Seite ${um(lo)} bei ${um(hi)} Basis) – W vergrößern oder den Ätzabtrag verringern.`;
   }
   return overlapReason(st, um);
 }
@@ -396,8 +397,8 @@ function overlapReason(st: Structure, um?: (v: number) => string): string | null
       const wa = Math.max(a.wb, a.wt) / 2, wb = Math.max(b.wb, b.wt) / 2;
       const gapX = Math.abs(a.cx - b.cx) - wa - wb;
       const gapY = Math.max(a.yb, b.yb) - Math.min(a.yb + a.t, b.yb + b.t);
-      if (gapX <= 0 && gapY <= 0) return 'Geometrie ungültig: Die Leiter überlappen oder berühren sich – Abstand vergrößern.';
-      if (um && gapY <= 0 && gapX < 1e-3) return `Geometrie ungültig: Die Leiter kommen sich an der breiten Seite zu nahe (${um(Math.max(0, gapX))}) – S vergrößern.`;
+      if (gapX <= 0 && gapY <= 0) return tl('Geometrie ungültig: Die Leiter überlappen oder berühren sich – Abstand vergrößern.');
+      if (um && gapY <= 0 && gapX < 1e-3) return tl`Geometrie ungültig: Die Leiter kommen sich an der breiten Seite zu nahe (${um(Math.max(0, gapX))}) – S vergrößern.`;
     }
   return null;
 }
@@ -431,7 +432,7 @@ function organizeTracks(tracks: Track[], Y: number[], tol: number): Track[] {
         changed = true;
         break;
       }
-      throw new Error('Geometrie ungültig: Leiter überlappen oder berühren sich.');
+      throw new Error(tl('Geometrie ungültig: Leiter überlappen oder berühren sich.'));
     }
     if (!changed) break;
   }

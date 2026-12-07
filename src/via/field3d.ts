@@ -19,6 +19,7 @@ import { mergeClose } from '../core/mesh';
 import { buildViaGeom, holeRadius, type Band, type ViaGeom } from './geometry';
 import { gndPositions, sigCentres, connection, blockedGnd, type Lane } from './slices';
 import type { ViaParams } from './types';
+import { tl } from '../i18n';
 
 export type { Lane };
 
@@ -265,8 +266,8 @@ export function solveGrid(
         if (kind !== CELL_DIEL) {
           for (const c of [n, n + 1, n + nx, n + nx + 1, n + nxy, n + nxy + 1, n + nxy + nx, n + nxy + nx + 1]) {
             if (fixed[c] && fixed[c] !== kind) {
-              if (fixed[c] === CELL_GND || kind === CELL_GND) throw new FieldError('Signal und Masse berühren sich im Feldmodell (Abstand zu klein)');
-              throw new FieldError('Die beiden Signal-Vias berühren sich im Feldmodell (Abstand zu klein)');
+              if (fixed[c] === CELL_GND || kind === CELL_GND) throw new FieldError(tl('Signal und Masse berühren sich im Feldmodell (Abstand zu klein)'));
+              throw new FieldError(tl('Die beiden Signal-Vias berühren sich im Feldmodell (Abstand zu klein)'));
             }
             fixed[c] = kind;
             val[c] = potOf(kind);

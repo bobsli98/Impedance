@@ -7,13 +7,14 @@ import {
 import { toUnit, fromUnit, fmt, UNIT_LABEL, OZ_MM, type LengthUnit } from '../app/units';
 import { el } from '../ui/dom';
 import './suite.css';
+import { tl } from '../i18n';
 
 export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s: Stackup) => void): void {
   let s: Stackup = structuredClone(start);
   const body = el('tbody');
   const total = el('span', { class: 'stk-total' });
-  const presetSel = el('select', { title: 'Vorlage laden' }) as HTMLSelectElement;
-  presetSel.append(el('option', { value: '' }, ['Vorlage laden …']));
+  const presetSel = el('select', { title: tl('Vorlage laden') }) as HTMLSelectElement;
+  presetSel.append(el('option', { value: '' }, [tl('Vorlage laden …')]));
   for (const p of STACK_PRESETS) presetSel.append(el('option', { value: p.id }, [p.label]));
   presetSel.addEventListener('change', () => {
     if (!presetSel.value) return;
@@ -59,19 +60,19 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
         c.name = name.value.replace(/[<>&"]/g, '').trim() || 'L' + (i + 1);
         s.preset = 'custom';
       });
-      const role = el('select', {}, [el('option', { value: 'signal' }, ['Signal']), el('option', { value: 'plane' }, ['Ebene (Masse/Versorgung)'])]) as HTMLSelectElement;
+      const role = el('select', {}, [el('option', { value: 'signal' }, ['Signal']), el('option', { value: 'plane' }, [tl('Ebene (Masse/Versorgung)')])]) as HTMLSelectElement;
       role.value = c.role;
       role.addEventListener('change', () => {
         c.role = role.value as CopperRole;
         s.preset = 'custom';
         render();
       });
-      const add = el('button', { type: 'button', class: 'btn small ghost', title: 'Lage darunter einfügen' }, ['+']);
+      const add = el('button', { type: 'button', class: 'btn small ghost', title: tl('Lage darunter einfügen') }, ['+']);
       add.addEventListener('click', () => {
         insertLayerBelow(s, i);
         render();
       });
-      const del = el('button', { type: 'button', class: 'btn small ghost', title: 'Lage entfernen', disabled: s.cu.length <= 2 }, ['−']);
+      const del = el('button', { type: 'button', class: 'btn small ghost', title: tl('Lage entfernen'), disabled: s.cu.length <= 2 }, ['−']);
       del.addEventListener('click', () => {
         removeLayer(s, i);
         render();
@@ -81,7 +82,7 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
           el('td', {}, [el('span', { class: 'stk-sw' })]),
           el('td', {}, [name]),
           el('td', {}, [role]),
-          el('td', { class: 'num' }, [lenInput(() => c.t, (v) => (c.t = v), 'Kupferdicke (auch 1oz)', true), el('span', { class: 'unit' }, [UNIT_LABEL[unit]])]),
+          el('td', { class: 'num' }, [lenInput(() => c.t, (v) => (c.t = v), tl('Kupferdicke (auch 1oz)'), true), el('span', { class: 'unit' }, [UNIT_LABEL[unit]])]),
           el('td', {}, []),
           el('td', {}, []),
           el('td', { class: 'muted small' }, [`z ${fmt(toUnit(z.cuTop[i], unit), 4)}`]),
@@ -101,9 +102,9 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
             el('td', {}, [el('span', { class: 'stk-sw' })]),
             el('td', {}, []),
             el('td', {}, [type]),
-            el('td', { class: 'num' }, [lenInput(() => d.h, (v) => (d.h = v), 'Dicke'), el('span', { class: 'unit' }, [UNIT_LABEL[unit]])]),
-            el('td', { class: 'num' }, [el('span', { class: 'lab' }, ['εr']), numInput(() => d.er, (v) => (d.er = v), 'Permittivität', 1, 20)]),
-            el('td', { class: 'num' }, [el('span', { class: 'lab' }, ['tan δ']), numInput(() => d.tand, (v) => (d.tand = v), 'Verlustfaktor', 0, 0.2)]),
+            el('td', { class: 'num' }, [lenInput(() => d.h, (v) => (d.h = v), tl('Dicke')), el('span', { class: 'unit' }, [UNIT_LABEL[unit]])]),
+            el('td', { class: 'num' }, [el('span', { class: 'lab' }, ['εr']), numInput(() => d.er, (v) => (d.er = v), tl('Permittivität'), 1, 20)]),
+            el('td', { class: 'num' }, [el('span', { class: 'lab' }, ['tan δ']), numInput(() => d.tand, (v) => (d.tand = v), tl('Verlustfaktor'), 0, 0.2)]),
             el('td', {}, []),
             el('td', {}, []),
           ]),
@@ -112,7 +113,7 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
     });
     body.replaceChildren(...rows);
     const planes = s.cu.filter((c) => c.role === 'plane').length;
-    total.textContent = `${s.cu.length} Lagen · ${planes} Ebenen · Gesamtdicke ${fmt(toUnit(z.H, unit), 4)} ${UNIT_LABEL[unit]}`;
+    total.textContent = tl`${s.cu.length} Lagen · ${planes} Ebenen · Gesamtdicke ${fmt(toUnit(z.H, unit), 4)} ${UNIT_LABEL[unit]}`;
   }
 
   const close = () => {
@@ -122,18 +123,18 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') close();
   };
-  const apply = el('button', { type: 'button', class: 'btn primary' }, ['Übernehmen']);
+  const apply = el('button', { type: 'button', class: 'btn primary' }, [tl('Übernehmen')]);
   apply.addEventListener('click', () => {
     renumber(s);
     onApply(sanitizeStackup(s));
     close();
   });
-  const cancel = el('button', { type: 'button', class: 'btn ghost' }, ['Abbrechen']);
+  const cancel = el('button', { type: 'button', class: 'btn ghost' }, [tl('Abbrechen')]);
   cancel.addEventListener('click', close);
-  const dialog = el('div', { class: 'modal stk-modal', role: 'dialog', 'aria-label': 'Lagenaufbau bearbeiten' }, [
-    el('header', { class: 'modal-head' }, [el('h3', {}, ['Lagenaufbau']), presetSel]),
+  const dialog = el('div', { class: 'modal stk-modal', role: 'dialog', 'aria-label': tl('Lagenaufbau bearbeiten') }, [
+    el('header', { class: 'modal-head' }, [el('h3', {}, [tl('Lagenaufbau')]), presetSel]),
     el('p', { class: 'muted small' }, [
-      'Gilt für die ganze Suite: das Via-Tool rechnet mit dem vollständigen Aufbau. Ebenen bekommen dort, wo ein Via sie durchquert, ein Antipad. Zwischen den Kupferstrukturen einer Lage liegt das Harz des angrenzenden Prepregs.',
+      tl('Gilt für die ganze Suite: das Via-Tool rechnet mit dem vollständigen Aufbau. Ebenen bekommen dort, wo ein Via sie durchquert, ein Antipad. Zwischen den Kupferstrukturen einer Lage liegt das Harz des angrenzenden Prepregs.'),
     ]),
     el('div', { class: 'stk-scroll' }, [el('table', { class: 'stk-table' }, [body])]),
     el('footer', { class: 'modal-foot' }, [total, el('div', { class: 'tb-spacer' }), cancel, apply]),

@@ -7,6 +7,7 @@ import { isDiff, trapWidths, etchDelta, hasTopPlane, hatchedPlanes, hatchOn, bui
 import { el, segmented, toggle } from './dom';
 import { openLayerPicker } from './layerPicker';
 import { LINK_KEYS, LINK_LABEL, linkLabel, linkSource, type LinkKey } from '../suite/project';
+import { tl } from '../i18n';
 
 const TOPO_ICONS: Record<Topology, string> = {
   microstrip: `<svg viewBox="0 0 64 40"><rect x="4" y="32" width="56" height="4" class="cu"/><rect x="4" y="16" width="56" height="16" class="die"/><path d="M24 16l2-4h12l2 4z" class="cu"/></svg>`,
@@ -75,9 +76,9 @@ export class ControlsPanel {
       head.append(h3, extra ?? '');
       return sec;
     }
-    const sum = el('div', { class: 'fold-sum', title: 'Aufklappen' });
+    const sum = el('div', { class: 'fold-sum', title: tl('Aufklappen') });
     const chev = el('span', { class: 'chev', html: '<svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg>' });
-    const btn = el('button', { type: 'button', class: 'fold-btn', title: 'Ein-/ausklappen' }, [chev, h3]);
+    const btn = el('button', { type: 'button', class: 'fold-btn', title: tl('Ein-/ausklappen') }, [chev, h3]);
     head.append(btn, extra ?? '');
     head.after(sum);
     sec.classList.add('foldable');
@@ -96,7 +97,7 @@ export class ControlsPanel {
       sec.classList.toggle('folded', f);
       btn.setAttribute('aria-expanded', String(!f));
       sum.textContent = f ? fold.summary() : '';
-      sum.title = sum.textContent ? `${sum.textContent} – aufklappen` : '';
+      sum.title = sum.textContent ? tl`${sum.textContent} – aufklappen` : '';
     });
     return sec;
   }
@@ -127,7 +128,7 @@ export class ControlsPanel {
     const topoGrid = el('div', { class: 'topo-grid' });
     const topoBtns = (Object.keys(TOPO_ICONS) as Topology[]).map((t) => {
       const b = el('button', { type: 'button', class: 'topo', title: TOPOLOGY_LABEL[t] }, []);
-      b.innerHTML = TOPO_ICONS[t] + `<span>${TOPOLOGY_LABEL[t].replace(' Microstrip', '<br>Microstrip').replace('-Stripline', '<br>Stripline')}</span>`;
+      b.innerHTML = TOPO_ICONS[t] + `<span>${TOPOLOGY_LABEL[t].replace(/[- ](microstrip|stripline)$/i, '<br>$1')}</span>`;
       b.addEventListener('click', () => {
         if (s.params.topology === t) return;
         const diff = t === 'broadside' ? true : s.params.diff;
@@ -139,8 +140,8 @@ export class ControlsPanel {
     this.syncers.push(() => topoBtns.forEach((b, i) => b.classList.toggle('on', (Object.keys(TOPO_ICONS) as Topology[])[i] === s.params.topology)));
     const modeSeg = segmented<'se' | 'diff'>(
       [
-        { value: 'se', label: 'Single', title: 'Single-ended: eine Leitung gegen Masse' },
-        { value: 'diff', label: 'Diff', title: 'Differenzielles Paar' },
+        { value: 'se', label: 'Single', title: tl('Single-ended: eine Leitung gegen Masse') },
+        { value: 'diff', label: 'Diff', title: tl('Differenzielles Paar') },
       ],
       () => (isDiff(s.params) ? 'diff' : 'se'),
       (v) => {
@@ -159,7 +160,7 @@ export class ControlsPanel {
       modeSeg.root.classList.toggle('disabled', s.params.topology === 'broadside');
     });
     this.root.append(
-      this.section('Leitungstyp', [topoGrid], modeSeg.root, 'topo-card', {
+      this.section(tl('Leitungstyp'), [topoGrid], modeSeg.root, 'topo-card', {
         id: 'topo',
         summary: () => TOPOLOGY_LABEL[s.params.topology],
       }),
@@ -174,7 +175,7 @@ export class ControlsPanel {
     }
     this.root.append(
       this.section(
-        'Leiter',
+        tl('Leiter'),
         [this.row('w'), this.row('s'), this.row('offset'), this.row('t'), ozChips],
         undefined,
         '',
@@ -185,9 +186,9 @@ export class ControlsPanel {
     // --- trapezoid / etch
     const etchSeg = segmented<Params['etchMode']>(
       [
-        { value: 'delta', label: 'Rückgang Δ', title: 'Ätzrückgang je Flanke (Δ = 0: rechteckig)' },
-        { value: 'angle', label: 'Winkel θ', title: 'Flankenwinkel zur Horizontalen (90°: rechteckig)' },
-        { value: 'factor', label: 'Ätzfaktor', title: 'Ätzfaktor T/Δ' },
+        { value: 'delta', label: tl('Rückgang Δ'), title: tl('Ätzrückgang je Flanke (Δ = 0: rechteckig)') },
+        { value: 'angle', label: tl('Winkel θ'), title: tl('Flankenwinkel zur Horizontalen (90°: rechteckig)') },
+        { value: 'factor', label: tl('Ätzfaktor'), title: tl('Ätzfaktor T/Δ') },
       ],
       () => s.params.etchMode,
       (v) => setP({ etchMode: v }),
@@ -195,9 +196,9 @@ export class ControlsPanel {
     );
     const refSeg = segmented<Params['widthRef']>(
       [
-        { value: 'base', label: 'Basis', title: 'W ist die Breite der breiten Seite (Basis)' },
-        { value: 'mid', label: 'Mitte', title: 'W ist die Breite auf halber Höhe' },
-        { value: 'narrow', label: 'Schmal', title: 'W ist die Breite der schmalen Seite' },
+        { value: 'base', label: tl('Basis'), title: tl('W ist die Breite der breiten Seite (Basis)') },
+        { value: 'mid', label: tl('Mitte'), title: tl('W ist die Breite auf halber Höhe') },
+        { value: 'narrow', label: tl('Schmal'), title: tl('W ist die Breite der schmalen Seite') },
       ],
       () => s.params.widthRef,
       (v) => setP({ widthRef: v }),
@@ -205,8 +206,8 @@ export class ControlsPanel {
     );
     const traceOnSeg = segmented<'lower' | 'upper'>(
       [
-        { value: 'lower', label: 'unten', title: 'Leiter auf dem unteren Dielektrikum geätzt (Basis unten), seitlich vom oberen umgeben' },
-        { value: 'upper', label: 'oben', title: 'Leiter auf dem oberen Dielektrikum geätzt (Basis oben), seitlich vom unteren umgeben' },
+        { value: 'lower', label: tl('unten'), title: tl('Leiter auf dem unteren Dielektrikum geätzt (Basis unten), seitlich vom oberen umgeben') },
+        { value: 'upper', label: tl('oben'), title: tl('Leiter auf dem oberen Dielektrikum geätzt (Basis oben), seitlich vom unteren umgeben') },
       ],
       () => s.params.traceOn,
       (v) => setP({ traceOn: v }),
@@ -214,8 +215,8 @@ export class ControlsPanel {
     );
     const coreSeg = segmented<'core' | 'pp'>(
       [
-        { value: 'core', label: 'Kern', title: 'Beide Leiter sind auf den Kern zwischen ihnen geätzt (Basis zum Kern)' },
-        { value: 'pp', label: 'Prepreg', title: 'Die Leiter liegen auf den äußeren Kernen, Prepreg füllt den Raum zwischen ihnen' },
+        { value: 'core', label: tl('Kern'), title: tl('Beide Leiter sind auf den Kern zwischen ihnen geätzt (Basis zum Kern)') },
+        { value: 'pp', label: 'Prepreg', title: tl('Die Leiter liegen auf den äußeren Kernen, Prepreg füllt den Raum zwischen ihnen') },
       ],
       () => (s.params.coreBetween ? 'core' : 'pp'),
       (v) => setP({ coreBetween: v === 'core' }),
@@ -237,7 +238,7 @@ export class ControlsPanel {
       etchSeg.root.style.display = flat ? 'none' : '';
       traceOnSeg.root.style.display = p.topology === 'stripline' || p.topology === 'embedded' ? '' : 'none';
       coreSeg.root.style.display = p.topology === 'broadside' ? '' : 'none';
-      orientLabel.textContent = p.topology === 'broadside' ? 'Dazwischen' : 'Geätzt auf';
+      orientLabel.textContent = p.topology === 'broadside' ? tl('Dazwischen') : tl('Geätzt auf');
       // the width reference only matters for a real trapezoid
       refWrap.style.display = flat || etchDelta(p) === 0 ? 'none' : '';
       const tw = trapWidths(p, p.w);
@@ -246,28 +247,28 @@ export class ControlsPanel {
       const u = s.ui.unit;
       const clipped = p.t > 0 && tw.narrow <= tw.base * 0.0201;
       etchInfo.innerHTML = flat
-        ? 'Leiter ohne Dicke (T = 0): Trapezform und Ausrichtung haben keine Wirkung.'
+        ? tl('Leiter ohne Dicke (T = 0): Trapezform und Ausrichtung haben keine Wirkung.')
         : d === 0
-          ? 'Rechteckiger Querschnitt (keine Ätzflanke)'
-          : `<span>Basis <b>${fmtLen(tw.base, u)}</b></span> · <span>Schmal <b>${fmtLen(tw.narrow, u)}</b> ${UNIT_LABEL[u]}</span> · <span>θ <b>${fmt(ang, 3)}°</b></span> · <span>Δ <b>${fmtLen(d, u, 3)}</b></span>` +
-            (clipped ? `<div class="warn">Ätzung größer als die Leiterbreite zulässt: schmale Seite auf 2 % der Basis begrenzt (Dreieck).</div>` : '');
+          ? tl('Rechteckiger Querschnitt (keine Ätzflanke)')
+          : tl`<span>Basis <b>${fmtLen(tw.base, u)}</b></span> · <span>Schmal <b>${fmtLen(tw.narrow, u)}</b> ${UNIT_LABEL[u]}</span> · <span>θ <b>${fmt(ang, 3)}°</b></span> · <span>Δ <b>${fmtLen(d, u, 3)}</b></span>` +
+            (clipped ? tl`<div class="warn">Ätzung größer als die Leiterbreite zulässt: schmale Seite auf 2 % der Basis begrenzt (Dreieck).</div>` : '');
     });
-    const refWrap = el('div', { class: 'subrow' }, [el('span', {}, ['Bezug W']), refSeg.root]);
+    const refWrap = el('div', { class: 'subrow' }, [el('span', {}, [tl('Bezug W')]), refSeg.root]);
     this.root.append(
-      this.section('Trapezform & Ätzung', [etchSeg.root, this.row('etchDelta'), this.row('etchAngle'), this.row('etchFactor'), refWrap, orientWrap, etchInfo], undefined, 'adv', {
+      this.section(tl('Trapezform & Ätzung'), [etchSeg.root, this.row('etchDelta'), this.row('etchAngle'), this.row('etchFactor'), refWrap, orientWrap, etchInfo], undefined, 'adv', {
         id: 'etch',
         summary: () => {
           const p = s.params;
-          if (p.t === 0) return 'ohne Wirkung bei T = 0';
-          if (etchDelta(p) === 0) return 'rechteckig (Δ = 0)';
-          const how = p.etchMode === 'angle' ? `θ ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? `Ätzfaktor ${fmt(p.etchFactor, 3)}` : `Δ ${fmtLen(p.etchDelta, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}`;
-          return `${how} · W an ${{ base: 'Basis', mid: 'Mitte', narrow: 'schmaler Seite' }[p.widthRef]}`;
+          if (p.t === 0) return tl('ohne Wirkung bei T = 0');
+          if (etchDelta(p) === 0) return tl('rechteckig (Δ = 0)');
+          const how = p.etchMode === 'angle' ? `θ ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? tl`Ätzfaktor ${fmt(p.etchFactor, 3)}` : `Δ ${fmtLen(p.etchDelta, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}`;
+          return `${how} · ${{ base: tl('W an der Basis'), mid: tl('W in der Mitte'), narrow: tl('W an der schmalen Seite') }[p.widthRef]}`;
         },
       }),
     );
 
     // --- dielectric
-    const symToggle = toggle('Symmetrisch', () => s.params.symmetric, (v) => setP({ symmetric: v, h2: s.params.h1 }), 'Leiter mittig zwischen den Ebenen (H₁ = H₂)');
+    const symToggle = toggle(tl('Symmetrisch'), () => s.params.symmetric, (v) => setP({ symmetric: v, h2: s.params.h1 }), tl('Leiter mittig zwischen den Ebenen (H₁ = H₂)'));
     symToggle.root.classList.add('small', 'hide-folded');
     this.syncers.push(() => {
       symToggle.sync();
@@ -275,7 +276,7 @@ export class ControlsPanel {
     });
     this.root.append(
       this.section(
-        'Dielektrikum',
+        tl('Dielektrikum'),
         [this.linkBar(), this.row('h1'), this.row('er1', MATERIALS), this.row('hs'), this.row('ers', MATERIALS), this.row('h2'), this.row('er2', MATERIALS)],
         symToggle.root,
         '',
@@ -291,8 +292,8 @@ export class ControlsPanel {
     );
 
     // --- solder mask
-    const maskToggle = toggle('', () => s.params.mask, (v) => setP({ mask: v }), 'Lötstopplack ein/aus');
-    const maskSec = this.section('Lötstopplack', [this.row('maskEr', MASK_MATERIALS), this.row('c1'), this.row('c2'), this.row('c3')], maskToggle.root, 'mask-card', {
+    const maskToggle = toggle('', () => s.params.mask, (v) => setP({ mask: v }), tl('Lötstopplack ein/aus'));
+    const maskSec = this.section(tl('Lötstopplack'), [this.row('maskEr', MASK_MATERIALS), this.row('c1'), this.row('c2'), this.row('c3')], maskToggle.root, 'mask-card', {
       id: 'mask',
       summary: () => (s.params.mask ? this.summary(['c1', 'c2', 'c3', 'maskEr']) : ''),
     });
@@ -308,31 +309,31 @@ export class ControlsPanel {
 
     // --- simple mode: what the hidden expert settings currently assume
     const assume = el('div', { class: 'assume-list' });
-    const toExpert = el('button', { type: 'button', class: 'link-btn hide-folded', title: 'Im Expertenmodus anpassen', onclick: () => s.setUI({ level: 'expert' }) }, ['Anpassen →']);
+    const toExpert = el('button', { type: 'button', class: 'link-btn hide-folded', title: tl('Im Expertenmodus anpassen'), onclick: () => s.setUI({ level: 'expert' }) }, [tl('Anpassen →')]);
     this.syncers.push(() => {
       const p = s.params;
       const u = s.ui.unit;
       const L = (v: number) => `${fmtLen(v, u)} ${UNIT_LABEL[u]}`;
       const items: [string, string][] = [];
-      if (etchDelta(p) === 0) items.push(['Querschnitt', p.t === 0 ? 'ohne Dicke' : 'rechteckig (Δ = 0)']);
+      if (etchDelta(p) === 0) items.push([tl('Querschnitt'), p.t === 0 ? tl('ohne Dicke') : tl('rechteckig (Δ = 0)')]);
       else {
         const how =
-          p.etchMode === 'angle' ? `Flanke ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? `Ätzfaktor ${fmt(p.etchFactor, 3)}` : `Δ ${L(etchDelta(p))} je Flanke`;
-        items.push(['Querschnitt', `Trapez, ${how}`]);
-        items.push(['W gemessen an', { base: 'breiter Seite', mid: 'Mitte', narrow: 'schmaler Seite' }[p.widthRef]]);
+          p.etchMode === 'angle' ? tl`Flanke ${fmt(p.etchAngle, 3)}°` : p.etchMode === 'factor' ? tl`Ätzfaktor ${fmt(p.etchFactor, 3)}` : tl`Δ ${L(etchDelta(p))} je Flanke`;
+        items.push([tl('Querschnitt'), tl`Trapez, ${how}`]);
+        items.push([tl('W gemessen an'), { base: tl('breiter Seite'), mid: tl('Mitte'), narrow: tl('schmaler Seite') }[p.widthRef]]);
       }
-      if (p.topology === 'broadside' && p.offset !== 0) items.push(['Seitlicher Versatz', L(p.offset)]);
-      if (p.topology === 'microstrip' && p.mask) items.push(['Lötstopplack', `εr ${fmt(p.maskEr, 3)}, ${L(p.c2)} auf Leiter`]);
-      if ((p.topology === 'stripline' || p.topology === 'embedded') && p.traceOn === 'upper') items.push(['Geätzt auf', 'oberem Dielektrikum']);
-      if (p.topology === 'broadside' && !p.coreBetween) items.push(['Aufbau', 'Prepreg zwischen den Leitern']);
+      if (p.topology === 'broadside' && p.offset !== 0) items.push([tl('Seitlicher Versatz'), L(p.offset)]);
+      if (p.topology === 'microstrip' && p.mask) items.push([tl('Lötstopplack'), tl`εr ${fmt(p.maskEr, 3)}, ${L(p.c2)} auf Leiter`]);
+      if ((p.topology === 'stripline' || p.topology === 'embedded') && p.traceOn === 'upper') items.push([tl('Geätzt auf'), tl('oberem Dielektrikum')]);
+      if (p.topology === 'broadside' && !p.coreBetween) items.push([tl('Aufbau'), tl('Prepreg zwischen den Leitern')]);
       if (hatchOn(p)) {
-        items.push(['Hinter der Hatch', p.hatchBackH > 0 ? `${L(p.hatchBackH)}, εr ${fmt(p.hatchBackEr, 3)}, dann ${p.hatchBackGnd ? 'Masse' : 'Luft'}` : p.hatchBackGnd ? 'Masse' : 'Luft']);
-        if (p.hatchOffset !== 0) items.push(['Hatch-Versatz', L(p.hatchOffset)]);
+        items.push([tl('Hinter der Hatch'), p.hatchBackH > 0 ? tl`${L(p.hatchBackH)}, εr ${fmt(p.hatchBackEr, 3)}, dann ${p.hatchBackGnd ? tl('Masse') : tl('Luft')}` : p.hatchBackGnd ? tl('Masse') : tl('Luft')]);
+        if (p.hatchOffset !== 0) items.push([tl('Hatch-Versatz'), L(p.hatchOffset)]);
       }
       assume.replaceChildren(...items.map(([k, v]) => el('div', { class: 'assume-item' }, [el('span', {}, [k]), el('b', {}, [v])])));
     });
     this.root.append(
-      this.section('Weitere Annahmen', [assume], toExpert, 'simple-only assume', {
+      this.section(tl('Weitere Annahmen'), [assume], toExpert, 'simple-only assume', {
         id: 'assume',
         summary: () => [...assume.querySelectorAll('b')].map((b) => b.textContent).join(' · '),
       }),
@@ -346,8 +347,8 @@ export class ControlsPanel {
     type H = Params['hatch'];
     const one = segmented<H>(
       [
-        { value: 'off', label: 'Massiv', title: 'Durchgehende Referenzfläche' },
-        { value: 'bottom', label: 'Gehacht', title: 'Referenzfläche als Gitter aus Stegen (Hatch), z. B. bei flexiblen Leiterplatten' },
+        { value: 'off', label: tl('Massiv'), title: tl('Durchgehende Referenzfläche') },
+        { value: 'bottom', label: tl('Gehacht'), title: tl('Referenzfläche als Gitter aus Stegen (Hatch), z. B. bei flexiblen Leiterplatten') },
       ],
       () => (s.params.hatch === 'off' ? 'off' : 'bottom'),
       (v) => setP({ hatch: v }),
@@ -355,10 +356,10 @@ export class ControlsPanel {
     );
     const two = segmented<H>(
       [
-        { value: 'off', label: 'Massiv', title: 'Beide Referenzflächen durchgehend' },
-        { value: 'bottom', label: 'Unten', title: 'Untere Referenzfläche gehacht' },
-        { value: 'top', label: 'Oben', title: 'Obere Referenzfläche gehacht' },
-        { value: 'both', label: 'Beide', title: 'Beide Referenzflächen gehacht' },
+        { value: 'off', label: tl('Massiv'), title: tl('Beide Referenzflächen durchgehend') },
+        { value: 'bottom', label: tl('Unten'), title: tl('Untere Referenzfläche gehacht') },
+        { value: 'top', label: tl('Oben'), title: tl('Obere Referenzfläche gehacht') },
+        { value: 'both', label: tl('Beide'), title: tl('Beide Referenzflächen gehacht') },
       ],
       () => s.params.hatch,
       (v) => setP({ hatch: v }),
@@ -366,32 +367,32 @@ export class ControlsPanel {
     );
     const angle = segmented<'45' | '90'>(
       [
-        { value: '45', label: '45°', title: 'Stege diagonal zur Leitung (üblich: die Leitung sieht im Mittel überall dasselbe Gitter)' },
-        { value: '90', label: '90°', title: 'Stege längs und quer zur Leitung' },
+        { value: '45', label: '45°', title: tl('Stege diagonal zur Leitung (üblich: die Leitung sieht im Mittel überall dasselbe Gitter)') },
+        { value: '90', label: '90°', title: tl('Stege längs und quer zur Leitung') },
       ],
       () => (s.params.hatchAngle === 90 ? '90' : '45'),
       (v) => setP({ hatchAngle: Number(v) }),
       'full small',
     );
-    const angleWrap = el('div', { class: 'subrow' }, [el('span', {}, ['Winkel']), angle.root]);
+    const angleWrap = el('div', { class: 'subrow' }, [el('span', {}, [tl('Winkel')]), angle.root]);
     const backGnd = toggle(
-      'Masse hinter der Hatch',
+      tl('Masse hinter der Hatch'),
       () => s.params.hatchBackGnd,
       (v) => setP({ hatchBackGnd: v }),
-      'Hinter dem Dielektrikum Hₕ liegt eine durchgehende Massefläche; sonst Luft (z. B. Außenlage einer Flex-Leiterplatte)',
+      tl('Hinter dem Dielektrikum Hₕ liegt eine durchgehende Massefläche; sonst Luft (z. B. Außenlage einer Flex-Leiterplatte)'),
     );
     backGnd.root.classList.add('small', 'adv');
     const info = el('div', { class: 'info-line' });
     const body = el('div', { class: 'hatch-body' }, [angleWrap, this.row('hatchPitch'), this.row('hatchBar'), this.row('hatchOffset'), this.row('hatchBackH'), this.row('hatchBackEr'), backGnd.root, info]);
-    const sec = this.section('Referenzfläche', [one.root, two.root, body], undefined, 'hatch-card', {
+    const sec = this.section(tl('Referenzfläche'), [one.root, two.root, body], undefined, 'hatch-card', {
       id: 'hatch',
       summary: () => {
         const p = s.params;
-        if (!hatchOn(p)) return 'massiv';
+        if (!hatchOn(p)) return tl('massiv');
         const u = s.ui.unit;
         const hp = hatchedPlanes(p);
-        const which = hasTopPlane(p) ? (hp.top && hp.bottom ? 'beide ' : hp.top ? 'oben ' : 'unten ') : '';
-        return `${which}gehacht ${p.hatchAngle === 90 ? 90 : 45}° · P ${fmtLen(p.hatchPitch, u)} / B ${fmtLen(p.hatchBar, u)} ${UNIT_LABEL[u]} · ${fmt(fillOf(p.hatchPitch, p.hatchBar) * 100, 2)} % Cu`;
+        const which = hasTopPlane(p) ? (hp.top && hp.bottom ? tl('beide ') : hp.top ? tl('oben ') : tl('unten ')) : '';
+        return tl`${which}gehacht ${p.hatchAngle === 90 ? 90 : 45}° · P ${fmtLen(p.hatchPitch, u)} / B ${fmtLen(p.hatchBar, u)} ${UNIT_LABEL[u]} · ${fmt(fillOf(p.hatchPitch, p.hatchBar) * 100, 2)} % Cu`;
       },
     });
     this.syncers.push(() => {
@@ -409,7 +410,7 @@ export class ControlsPanel {
       const u = s.ui.unit;
       const L = (v: number) => `${fmtLen(v, u)} ${UNIT_LABEL[u]}`;
       if (!(p.hatchBar < p.hatchPitch)) {
-        info.innerHTML = '<div class="warn">Steg ≥ Raster: keine Öffnungen, die Fläche ist massiv.</div>';
+        info.innerHTML = tl('<div class="warn">Steg ≥ Raster: keine Öffnungen, die Fläche ist massiv.</div>');
         return;
       }
       // the line sees the hatch as an average only when the cell is small against its height
@@ -426,10 +427,10 @@ export class ControlsPanel {
       }
       const coarse = isFinite(hMin) && p.hatchPitch > (p.hatchAngle === 90 ? 3 : 4) * hMin;
       info.innerHTML =
-        `<span>Kupfer <b>${fmt(fillOf(p.hatchPitch, p.hatchBar) * 100, 3)} %</b></span> · <span>Öffnung <b>${L(p.hatchPitch - p.hatchBar)}</b></span>` +
-        `<div class="note">3D-Rechnung einer Gitterzelle: Z, εeff, L, C und Leiterverluste mit Hatch (Mittel über die Zelle).</div>` +
+        tl`<span>Kupfer <b>${fmt(fillOf(p.hatchPitch, p.hatchBar) * 100, 3)} %</b></span> · <span>Öffnung <b>${L(p.hatchPitch - p.hatchBar)}</b></span>` +
+        tl`<div class="note">3D-Rechnung einer Gitterzelle: Z, εeff, L, C und Leiterverluste mit Hatch (Mittel über die Zelle).</div>` +
         (coarse
-          ? `<div class="warn">Raster groß gegen den Abstand zur Fläche (${L(hMin)}): die Impedanz schwankt entlang der Leitung um diesen Mittelwert.</div>`
+          ? tl`<div class="warn">Raster groß gegen den Abstand zur Fläche (${L(hMin)}): die Impedanz schwankt entlang der Leitung um diesen Mittelwert.</div>`
           : '');
     });
     return sec;
@@ -450,7 +451,7 @@ export class ControlsPanel {
     });
     const head = el('div', { class: 'prow-head' }, [sym, lbl, mark, num]);
     if (presets) {
-      const sel = el('select', { class: 'preset', title: 'Material wählen' }) as HTMLSelectElement;
+      const sel = el('select', { class: 'preset', title: tl('Material wählen') }) as HTMLSelectElement;
       sel.append(el('option', { value: '' }, ['▾']));
       presets.forEach((m, i) => sel.append(el('option', { value: String(i) }, [`${m.name} (${m.er})`])));
       sel.addEventListener('change', () => {
@@ -626,7 +627,7 @@ export class ControlsPanel {
     const shown = row.def.kind === 'len' ? `${fmtLen(v, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(v, 4);
     m.className = 'link-mark ' + (over ? 'over' : 'from');
     m.textContent = over ? '↺' : layer;
-    m.title = over ? `Lokal überschrieben – im Lagenaufbau ${layer}: ${shown}. Klicken: Wert aus dem Lagenaufbau übernehmen` : `Aus dem Lagenaufbau (${layer}). Eine Änderung hier gilt nur für dieses Profil.`;
+    m.title = over ? tl`Lokal überschrieben – im Lagenaufbau ${layer}: ${shown}. Klicken: Wert aus dem Lagenaufbau übernehmen` : tl`Aus dem Lagenaufbau (${layer}). Eine Änderung hier gilt nur für dieses Profil.`;
     row.root.classList.toggle('linked', !over);
     row.root.classList.toggle('overridden', over);
   }
@@ -635,9 +636,9 @@ export class ControlsPanel {
   private linkBar(): HTMLElement {
     const s = this.store;
     const chain = '<svg viewBox="0 0 16 16" class="ic"><path d="M6.5 9.5l3-3M5 8.2 3.6 9.6a2.3 2.3 0 0 0 3.2 3.2L8.2 11.4M11 7.8l1.4-1.4a2.3 2.3 0 0 0-3.2-3.2L7.8 4.6"/></svg>';
-    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: 'H, εr, T und Leitungsart aus einer Signallage (Broadside: aus zwei benachbarten) des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten', onclick: () => openLayerPicker(s) });
-    const change = el('button', { type: 'button', class: 'link-btn', title: 'Andere Lage wählen oder Lagenaufbau bearbeiten', onclick: () => openLayerPicker(s) }, ['Ändern']);
-    const release = el('button', { type: 'button', class: 'link-btn', title: 'Verknüpfung lösen: die Werte bleiben, folgen aber dem Lagenaufbau nicht mehr', onclick: () => s.unlink() }, ['Lösen']);
+    const pick = el('button', { type: 'button', class: 'btn ghost small link-pick', title: tl('H, εr, T und Leitungsart aus einer Signallage (Broadside: aus zwei benachbarten) des gemeinsamen Lagenaufbaus übernehmen und verknüpft halten'), onclick: () => openLayerPicker(s) });
+    const change = el('button', { type: 'button', class: 'link-btn', title: tl('Andere Lage wählen oder Lagenaufbau bearbeiten'), onclick: () => openLayerPicker(s) }, [tl('Ändern')]);
+    const release = el('button', { type: 'button', class: 'link-btn', title: tl('Verknüpfung lösen: die Werte bleiben, folgen aber dem Lagenaufbau nicht mehr'), onclick: () => s.unlink() }, [tl('Lösen')]);
     const head = el('div', { class: 'link-head' }, [pick, change, release]);
     const note = el('div', { class: 'link-note' });
     const bar = el('div', { class: 'link-bar' }, [head, note]);
@@ -650,27 +651,27 @@ export class ControlsPanel {
         pick.append(el('span', {}, parts));
       };
       if (!s.link || !info) {
-        label(s.params.topology === 'broadside' ? 'Mit Lagen verknüpfen …' : 'Mit Lage verknüpfen …');
+        label(s.params.topology === 'broadside' ? tl('Mit Lagen verknüpfen …') : tl('Mit Lage verknüpfen …'));
         note.replaceChildren();
         return;
       }
       if ('error' in info) {
-        label(`${linkLabel(s.stack, s.link)} nicht verwendbar`);
+        label(tl`${linkLabel(s.stack, s.link)} nicht verwendbar`);
         note.className = 'link-note warn';
-        note.textContent = info.error + '. Die Werte bleiben, bis eine andere Lage gewählt oder die Verknüpfung gelöst wird.';
+        note.textContent = info.error + tl('. Die Werte bleiben, bis eine andere Lage gewählt oder die Verknüpfung gelöst wird.');
         return;
       }
-      label('Verknüpft mit ', el('b', {}, [linkLabel(s.stack, s.link)]));
+      label(tl('Verknüpft mit '), el('b', {}, [linkLabel(s.stack, s.link)]));
       note.className = 'link-note';
       const over = s.overrides;
       if (over.length) {
-        const reset = el('button', { type: 'button', class: 'link-btn', onclick: () => s.resetOverrides() }, ['zurücksetzen']);
-        note.replaceChildren(`Lokal überschrieben: ${over.map((k) => LINK_LABEL[k]).join(', ')} · `, reset);
+        const reset = el('button', { type: 'button', class: 'link-btn', onclick: () => s.resetOverrides() }, [tl('zurücksetzen')]);
+        note.replaceChildren(tl`Lokal überschrieben: ${over.map((k) => LINK_LABEL[k]).join(', ')} · `, reset);
       } else
         note.textContent =
           info.idx2 !== undefined
-            ? `Leiterbahn 1 auf ${s.stack.cu[info.idx].name}, Leiterbahn 2 auf ${s.stack.cu[info.idx2].name}. Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.`
-            : 'Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.';
+            ? tl`Leiterbahn 1 auf ${s.stack.cu[info.idx].name}, Leiterbahn 2 auf ${s.stack.cu[info.idx2].name}. Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.`
+            : tl('Werte folgen dem Lagenaufbau; Änderungen hier gelten nur für dieses Profil.');
     });
     return bar;
   }

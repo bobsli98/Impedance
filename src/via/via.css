@@ -77,9 +77,6 @@
   font-size: 12px;
   color: var(--muted);
 }
-.target-fixed::before {
-  content: 'Anpassen: ';
-}
 .via-app .target-key {
   flex: 1;
 }

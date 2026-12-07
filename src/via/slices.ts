@@ -13,6 +13,7 @@ import { solveBem, type Body } from './bem';
 import type { ViaParams } from './types';
 import type { ViaGeom } from './geometry';
 import type { ModeRadii } from './rz';
+import { tl } from '../i18n';
 
 export class SliceError extends Error {}
 
@@ -125,25 +126,25 @@ export function checkLayout(p: ViaParams, g: ViaGeom): string[] {
   const a = g.a, ag = p.gndDrill / 2, rAp = p.antipad / 2;
   const sig = sigCentres(p), gnd = gndPositions(p);
   if (p.diff) {
-    if (!(p.pitch > p.pad)) throw new SliceError('Pitch muss größer als der Pad-Durchmesser sein');
-    if (p.antipadShape === 'round' && !(p.pitch > p.antipad)) throw new SliceError('Runde Antipads überlappen – gemeinsames ovales Antipad wählen oder Pitch vergrößern');
+    if (!(p.pitch > p.pad)) throw new SliceError(tl('Pitch muss größer als der Pad-Durchmesser sein'));
+    if (p.antipadShape === 'round' && !(p.pitch > p.antipad)) throw new SliceError(tl('Runde Antipads überlappen – gemeinsames ovales Antipad wählen oder Pitch vergrößern'));
   }
   if (gnd.length) {
-    if (!(ag > 0)) throw new SliceError('Bohrdurchmesser der Masse-Vias muss positiv sein');
+    if (!(ag > 0)) throw new SliceError(tl('Bohrdurchmesser der Masse-Vias muss positiv sein'));
     const clear = Math.max(rAp, ...g.holes.map((h) => h.r));
     for (const [gx, gy] of gnd) {
       for (const [sx, sy] of sig) {
         const dd = Math.hypot(gx - sx, gy - sy);
-        if (!(dd > Math.max(a, g.rPad) + ag)) throw new SliceError('Masse-Via berührt das Signal-Via');
-        if (!(dd - ag > rAp)) throw new SliceError('Masse-Vias liegen im Antipad – Abstand vergrößern oder Antipad verkleinern');
-        if (!(dd - ag > clear)) warn.push('Masse-Vias liegen in der Rückbohrung');
+        if (!(dd > Math.max(a, g.rPad) + ag)) throw new SliceError(tl('Masse-Via berührt das Signal-Via'));
+        if (!(dd - ag > rAp)) throw new SliceError(tl('Masse-Vias liegen im Antipad – Abstand vergrößern oder Antipad verkleinern'));
+        if (!(dd - ag > clear)) warn.push(tl('Masse-Vias liegen in der Rückbohrung'));
       }
     }
     for (let i = 0; i < gnd.length; i++)
       for (let j = i + 1; j < gnd.length; j++)
-        if (!(Math.hypot(gnd[i][0] - gnd[j][0], gnd[i][1] - gnd[j][1]) > 2 * ag)) throw new SliceError('Masse-Vias überlappen sich');
+        if (!(Math.hypot(gnd[i][0] - gnd[j][0], gnd[i][1] - gnd[j][1]) > 2 * ag)) throw new SliceError(tl('Masse-Vias überlappen sich'));
     const n = blockedGnd(p, connection(p).lanes).filter(Boolean).length;
-    if (n) warn.push(`${n === 1 ? 'Ein Masse-Via liegt' : `${n} Masse-Vias liegen`} auf der Leiterbahn der Anbindung – Abstand vergrößern oder Anzahl ändern`);
+    if (n) warn.push(tl`${n === 1 ? tl('Ein Masse-Via liegt') : tl`${n} Masse-Vias liegen`} auf der Leiterbahn der Anbindung – Abstand vergrößern oder Anzahl ändern`);
   }
   return [...new Set(warn)];
 }
@@ -178,7 +179,7 @@ export function equivalentRadii(p: ViaParams, g: ViaGeom): Equivalent {
   const rAp = p.antipad / 2;
   const nG = gndPositions(p).length;
   if (!p.diff) {
-    if (nG === 0) throw new SliceError('Mindestens ein Masse-Via als Rückstrompfad nötig');
+    if (nG === 0) throw new SliceError(tl('Mindestens ein Masse-Via als Rückstrompfad nötig'));
     const gs = solveBem(gapBodies(p, a), [[1]]);
     const q = gs.Q[0][0];
     const R = radiusFrom(a, q);

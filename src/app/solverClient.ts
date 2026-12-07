@@ -4,9 +4,10 @@ import { buildStructure } from '../core/structure';
 import { planTasks, type TaskResult, type TaskSpec } from '../core/solve';
 import { hatchParts, hatchSpec, combineHatch, type HatchCorrection, type HatchLevel, type HatchPart, type HatchPartResult } from '../core/hatch';
 import type { WorkerRequest, WorkerResponse } from '../worker/protocol';
+import { tl, workerName } from '../i18n';
 
 function makeWorker(): Worker {
-  return new Worker(new URL('../worker/solver.worker.ts', import.meta.url), { type: 'module' });
+  return new Worker(new URL('../worker/solver.worker.ts', import.meta.url), { type: 'module', name: workerName() });
 }
 
 export const CORES = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
@@ -150,7 +151,7 @@ export class LiveSolver<P = Params, R = ComputeResult> {
       slot.item = undefined;
       if (j) {
         j.running--;
-        j.failed = 'Worker-Fehler';
+        j.failed = tl('Worker-Fehler');
         this.check(j);
       }
       this.pump();

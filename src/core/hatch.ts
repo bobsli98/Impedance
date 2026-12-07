@@ -33,6 +33,7 @@ import { buildStructure, inMask, hatchedPlanes } from './structure';
 export { hasTopPlane, hatchedPlanes, hatchOn } from './structure';
 import { grid1d, stencil7, micFactor, micApply, stencilApply, pcg, type Zone, type Stencil7 } from './fit3d';
 import { EPS0, C0 as C_LIGHT, modalEeff } from './solve';
+import { tl } from '../i18n';
 
 export const MU0 = 4e-7 * Math.PI;
 
@@ -345,7 +346,7 @@ function nodeKinds(c: Cells): Uint8Array {
         if (kd === K_DIEL) continue;
         const n = (k * ny + j) * nx + i;
         for (const m of [n, n + 1, n + nx, n + nx + 1, n + nxy, n + nxy + 1, n + nxy + nx, n + nxy + nx + 1]) {
-          if (nk[m] && nk[m] !== kd) throw new HatchError('Leiter berühren sich im 3D-Modell der gehachten Fläche (Abstand zu klein)');
+          if (nk[m] && nk[m] !== kd) throw new HatchError(tl('Leiter berühren sich im 3D-Modell der gehachten Fläche (Abstand zu klein)'));
           nk[m] = kd;
         }
       }
@@ -471,7 +472,7 @@ function magnetic(g: HatchGrid, c: Cells, nC: number, tol: number, start?: Float
         for (const m of [n, n + nx, n + nxy, n + nxy + nx]) fixed[m] = 1;
         for (const m of [n, n + 1, n + nxy, n + nxy + 1]) fixed[OY + m] = 1;
         for (const m of [n, n + 1, n + nx, n + nx + 1]) {
-          if (zCond[m] && zCond[m] !== kd) throw new HatchError('Leiter berühren sich im 3D-Modell der gehachten Fläche (Abstand zu klein)');
+          if (zCond[m] && zCond[m] !== kd) throw new HatchError(tl('Leiter berühren sich im 3D-Modell der gehachten Fläche (Abstand zu klein)'));
           zCond[m] = kd;
           fixed[OZ + m] = 1;
         }
@@ -889,7 +890,7 @@ const onGrid = (L: Layout, g: HatchGrid): Layout => (g.traces ? { ...L, st: { ..
 /** The grid of the electric or magnetic parts (diagnostics, tests). */
 export function hatchGrid(p: Params, level: HatchLevel = 'live', kind: 'E' | 'M' = 'E'): HatchGrid {
   const hs = hatchSpec(p);
-  if (!hs) throw new HatchError('Keine gehachte Fläche');
+  if (!hs) throw new HatchError(tl('Keine gehachte Fläche'));
   const L = layout(buildStructure(p), hs);
   const lv = HATCH_LEVELS[level];
   return kind === 'M' ? buildGrid(L, lv.mMax, lv.m) : buildGrid(L, lv.eMax, lv.e);
@@ -899,7 +900,7 @@ export function solveHatchPart(p: Params, part: HatchPart, level: HatchLevel = '
   const t0 = performance.now();
   const st = buildStructure(p);
   const hs = hatchSpec(p);
-  if (!hs) throw new HatchError('Keine gehachte Fläche');
+  if (!hs) throw new HatchError(tl('Keine gehachte Fläche'));
   const tol = o.tol ?? (part === 'E' || part === 'E0' ? 1e-7 : 1e-5);
   const lv = HATCH_LEVELS[level];
   if (part === 'M9') return edgeShare(st, hs, level, o, tol, t0);

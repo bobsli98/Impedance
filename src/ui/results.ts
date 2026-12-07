@@ -8,11 +8,12 @@ import type { BatchRunner, Stage } from '../app/solverClient';
 import { NUM_DEFS, DEF_BY_KEY, isShown, type NumKey } from '../app/paramDefs';
 import { fmt, fmtLen, UNIT_LABEL } from '../app/units';
 import { el, icon, toast, toggle } from './dom';
+import { tl } from '../i18n';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** line parameters shown in simple mode */
-const SIMPLE_ITEMS = new Set(['εeff', 'Laufzeit', 'L′', 'C′', 'Z_odd', 'Z_cm', 'εeff odd', 'Laufzeit odd', 'Z massiv', 'Δ Hatch']);
+const SIMPLE_ITEMS = new Set(['εeff', tl('Laufzeit'), 'L′', 'C′', 'Z_odd', 'Z_cm', 'εeff odd', tl('Laufzeit odd'), tl('Z massiv'), 'Δ Hatch']);
 
 export class ResultsPanel {
   readonly root: HTMLElement;
@@ -43,12 +44,12 @@ export class ResultsPanel {
     this.heroValue = el('div', { class: 'hero-value' });
     this.heroSub = el('div', { class: 'hero-sub' });
     this.statusChip = el('span', { class: 'chip status' });
-    this.preciseBtn = el('button', { type: 'button', class: 'btn precise', title: 'Feines Netz mit der gewählten Präzision rechnen (Strg+Enter)' }) as HTMLButtonElement;
+    this.preciseBtn = el('button', { type: 'button', class: 'btn precise', title: tl('Feines Netz mit der gewählten Präzision rechnen (Strg+Enter)') }) as HTMLButtonElement;
     this.preciseBtn.addEventListener('click', () => this.onPrecise());
     this.autoToggle = toggle('Auto', () => store.ui.autoPrecise, (v) => {
       store.setUI({ autoPrecise: v });
       if (v) this.onPrecise();
-    }, 'Präzise Rechnung nach jeder Änderung automatisch starten');
+    }, tl('Präzise Rechnung nach jeder Änderung automatisch starten'));
     this.autoToggle.root.classList.add('small');
     this.hero = el('section', { class: 'card hero' }, [
       el('div', { class: 'hero-top' }, [this.heroLabel, this.statusChip]),
@@ -63,8 +64,8 @@ export class ResultsPanel {
     this.root = el('div', { class: 'results' }, [
       this.hero,
       this.targetBox,
-      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Leitungsparameter'])]), this.grid]),
-      el('section', { class: 'card adv' }, [el('header', { class: 'card-head' }, [el('h3', {}, ['Vergleich mit Formeln'])]), this.formulas]),
+      el('section', { class: 'card' }, [el('header', { class: 'card-head' }, [el('h3', {}, [tl('Leitungsparameter')])]), this.grid]),
+      el('section', { class: 'card adv' }, [el('header', { class: 'card-head' }, [el('h3', {}, [tl('Vergleich mit Formeln')])]), this.formulas]),
       this.info,
     ]);
   }
@@ -83,13 +84,13 @@ export class ResultsPanel {
     };
     this.targetInput.addEventListener('change', commit);
     this.targetInput.addEventListener('keydown', (e) => e.key === 'Enter' && commit());
-    this.targetKey = el('select', { class: 'target-key', title: 'Parameter, der variiert wird' }) as HTMLSelectElement;
-    this.targetBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('target'), 'Anpassen']) as HTMLButtonElement;
+    this.targetKey = el('select', { class: 'target-key', title: tl('Parameter, der variiert wird') }) as HTMLSelectElement;
+    this.targetBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('target'), tl('Anpassen')]) as HTMLButtonElement;
     this.targetBtn.addEventListener('click', () => this.runTarget());
     this.targetDev = el('div', { class: 'target-dev' });
     this.targetProgress = el('div', { class: 'target-progress' });
     return el('section', { class: 'card target' }, [
-      el('header', { class: 'card-head' }, [el('h3', {}, ['Zielimpedanz'])]),
+      el('header', { class: 'card-head' }, [el('h3', {}, [tl('Zielimpedanz')])]),
       el('div', { class: 'target-row' }, [
         el('label', { class: 'target-label' }, [el('span', { class: 'tq' }), this.targetInput, el('span', { class: 'unit' }, ['Ω'])]),
         this.targetDev,
@@ -112,7 +113,7 @@ export class ResultsPanel {
     if (this.batch.running) {
       this.batch.cancel();
       this.targetBtn.classList.remove('busy');
-      this.targetProgress.textContent = 'Abgebrochen';
+      this.targetProgress.textContent = tl('Abgebrochen');
       return;
     }
     const key = this.targetKey.value as NumKey;
@@ -120,16 +121,16 @@ export class ResultsPanel {
     const q = this.targetQuantity();
     const p0 = { ...s.params };
     this.targetBtn.classList.add('busy');
-    this.targetProgress.textContent = 'Suche …';
+    this.targetProgress.textContent = tl('Suche …');
     let steps = 0;
     // hatched planes: between the steps the unit cell is solved again, which takes a while
     let lastStep = performance.now();
-    let stepText = 'Suche …';
+    let stepText = tl('Suche …');
     const hatch = hatchOn(p0);
     const tick = hatch
       ? window.setInterval(() => {
           if (!this.targetBtn.classList.contains('busy')) return window.clearInterval(tick);
-          if (performance.now() - lastStep > 1200) this.targetProgress.textContent = `${stepText} · gehachte Fläche wird gerechnet …`;
+          if (performance.now() - lastStep > 1200) this.targetProgress.textContent = tl`${stepText} · gehachte Fläche wird gerechnet …`;
         }, 400)
       : 0;
     const done = () => {
@@ -143,7 +144,7 @@ export class ResultsPanel {
         steps++;
         const def = DEF_BY_KEY[key];
         const xv = def.kind === 'len' ? `${fmtLen(m.x, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(m.x, 4);
-        stepText = `Schritt ${steps}: ${def.symbol(p0)} = ${xv} → ${fmt(m.z, 5)} Ω`;
+        stepText = tl`Schritt ${steps}: ${def.symbol(p0)} = ${xv} → ${fmt(m.z, 5)} Ω`;
         this.targetProgress.textContent = stepText;
         lastStep = performance.now();
       } else if (m.type === 'target') {
@@ -155,11 +156,11 @@ export class ResultsPanel {
         const def = DEF_BY_KEY[key];
         const xv = def.kind === 'len' ? `${fmtLen(r.value, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(r.value, 4);
         if (r.ok) toast(`${def.symbol(p0)} = ${xv} → ${fmt(r.achieved, 5)} Ω`);
-        else toast(`${r.message ?? 'Kein exaktes Ergebnis'} (${fmt(r.achieved, 4)} Ω)`, 'err');
+        else toast(`${r.message ?? tl('Kein exaktes Ergebnis')} (${fmt(r.achieved, 4)} Ω)`, 'err');
       } else if (m.type === 'error') {
         done();
         this.targetProgress.textContent = '';
-        toast('Fehler: ' + m.message, 'err');
+        toast(tl('Fehler: ') + m.message, 'err');
       }
     });
   }
@@ -177,15 +178,15 @@ export class ResultsPanel {
     const busy = this.busy;
     const precise = this.isPrecise();
     this.statusChip.className = 'chip status ' + (busy ? (busy === 'final' ? 'refining' : 'busy') : this.error ? 'error' : precise ? 'done' : 'live');
-    this.statusChip.textContent = busy === 'final' ? 'präzise …' : busy ? 'live …' : this.error ? 'Fehler' : precise ? 'präzise' : 'live';
+    this.statusChip.textContent = busy === 'final' ? tl('präzise …') : busy ? 'live …' : this.error ? tl('Fehler') : precise ? tl('präzise') : 'live';
     const b = this.preciseBtn;
     b.replaceChildren();
     b.disabled = busy === 'final' || precise || !!this.error;
     b.classList.toggle('done', precise && busy !== 'final');
     b.classList.toggle('running', busy === 'final');
-    if (busy === 'final') b.append(el('span', { class: 'spinner' }), 'Rechnet …');
-    else if (precise) b.append(icon('check'), 'Aktuell');
-    else b.append(icon('zap'), 'Präzise berechnen');
+    if (busy === 'final') b.append(el('span', { class: 'spinner' }), tl('Rechnet …'));
+    else if (precise) b.append(icon('check'), tl('Aktuell'));
+    else b.append(icon('zap'), tl('Präzise berechnen'));
     this.autoToggle.sync();
   }
 
@@ -224,7 +225,7 @@ export class ResultsPanel {
       return;
     }
     if (!this.last) {
-      this.heroLabel.textContent = diff ? 'Differenzielle Impedanz' : 'Wellenwiderstand Z₀';
+      this.heroLabel.textContent = diff ? tl('Differenzielle Impedanz') : tl('Wellenwiderstand Z₀');
       this.heroValue.innerHTML = '<span class="muted">…</span>';
       return;
     }
@@ -232,25 +233,25 @@ export class ResultsPanel {
     const b = r.best;
     const lastDiff = b.nCond === 2;
     const z = lastDiff ? b.zdiff! : b.z0;
-    this.heroLabel.textContent = lastDiff ? 'Differenzielle Impedanz' : 'Wellenwiderstand Z₀';
+    this.heroLabel.textContent = lastDiff ? tl('Differenzielle Impedanz') : tl('Wellenwiderstand Z₀');
     const stale = JSON.stringify(params) !== JSON.stringify(p);
     this.hero.classList.toggle('stale', stale);
     this.heroValue.innerHTML = `${fmt(z, 5, true)}<span class="unit">Ω</span>`;
     const unc = isFinite(r.relErr) ? r.relErr * z : NaN;
     // the numerical error of the solution only; what the manufacturing spread does is in the tolerance analysis
-    this.heroSub.innerHTML = `${this.last.stage === 'final' ? 'Präzise' : 'Live-Ergebnis'} · Rechenfehler ±${fmt(Math.max(unc, 0.0005), 1)} Ω <span class="muted">(${fmt(r.relErr * 100, 1)} %)</span>`;
+    this.heroSub.innerHTML = tl`${this.last.stage === 'final' ? tl('Präzise') : tl('Live-Ergebnis')} · numerischer Fehler ±${fmt(Math.max(unc, 0.0005), 1)} Ω <span class="muted">(${fmt(r.relErr * 100, 1)} %)</span>`;
     this.heroSub.title =
-      'Geschätzter numerischer Fehler der Feldlösung (Unterschied der Netzstufen nach Richardson-Extrapolation). ' +
-      'Nicht enthalten: Fertigungsstreuung von Breite, Dicke, Höhe und εr – die zeigt die Toleranzanalyse unten.';
+      tl('Geschätzter numerischer Fehler der Feldlösung (Unterschied der Netzstufen nach Richardson-Extrapolation). ') +
+      tl('Nicht enthalten: Fertigungsstreuung von Breite, Dicke, Höhe und εr – die zeigt die Toleranzanalyse unten.');
     // hatched planes: where the value stands
     const hs = r.hatch;
     let hatchNote = '';
-    if (r.hatchError) hatchNote = `<div class="hatch-note err">Gehachte Fläche nicht berechenbar (${esc(r.hatchError)}): Wert für massive Fläche</div>`;
-    else if (r.hatchPending) hatchNote = `<div class="hatch-note pending"><span class="spinner"></span>Gehachte Fläche wird gerechnet … Wert für massive Fläche</div>`;
-    else if (hs?.approx) hatchNote = `<div class="hatch-note pending"><span class="spinner"></span>Hatch-Wirkung geschätzt (letzte Zellrechnung), wird nachgerechnet …</div>`;
+    if (r.hatchError) hatchNote = tl`<div class="hatch-note err">Gehachte Fläche nicht berechenbar (${esc(r.hatchError)}): Wert für massive Fläche</div>`;
+    else if (r.hatchPending) hatchNote = tl`<div class="hatch-note pending"><span class="spinner"></span>Gehachte Fläche wird gerechnet … Wert für massive Fläche</div>`;
+    else if (hs?.approx) hatchNote = tl`<div class="hatch-note pending"><span class="spinner"></span>Hatch-Wirkung geschätzt (letzte Zellrechnung), wird nachgerechnet …</div>`;
     else if (hs) {
       const zs = lastDiff ? hs.solid.zdiff! : hs.solid.z0;
-      hatchNote = `<div class="hatch-note">mit gehachter Fläche · massiv ${fmt(zs, 4, true)} Ω (${z >= zs ? '+' : '−'}${fmt(Math.abs(z - zs), 3)} Ω)${hs.level === 'live' ? ' · Hatch-Zelle grob' : ''}</div>`;
+      hatchNote = tl`<div class="hatch-note">mit gehachter Fläche · massiv ${fmt(zs, 4, true)} Ω (${z >= zs ? '+' : '−'}${fmt(Math.abs(z - zs), 3)} Ω)${hs.level === 'live' ? tl(' · Hatch-Zelle grob') : ''}</div>`;
     }
     this.heroSub.insertAdjacentHTML('beforeend', hatchNote);
 
@@ -262,7 +263,7 @@ export class ResultsPanel {
       this.targetDev.className = 'target-dev ' + cls;
       this.targetDev.innerHTML =
         Math.abs(dev) < 5e-4
-          ? `✓ <span>getroffen</span>`
+          ? tl`✓ <span>getroffen</span>`
           : `${dev >= 0 ? '+' : '−'}${fmt(Math.abs(dev), 3)} Ω <span>(${rel >= 0 ? '+' : '−'}${fmt(Math.abs(rel) * 100, 2)} %)</span>`;
     }
 
@@ -271,35 +272,35 @@ export class ResultsPanel {
     const ee = b.eeff;
     const delayPsMm = (Math.sqrt(lastDiff ? b.eeffOdd! : ee) / C0) * 1e9; // ps per mm
     if (lastDiff) {
-      items.push(['Z_odd', `${fmt(b.zodd!, 5, true)} Ω`, 'Odd-Mode-Impedanz (= Z_diff/2)']);
-      items.push(['Z_even', `${fmt(b.zeven!, 5, true)} Ω`, 'Even-Mode-Impedanz']);
-      items.push(['Z_cm', `${fmt(b.zcomm!, 5, true)} Ω`, 'Gleichtaktimpedanz (= Z_even/2)']);
+      items.push(['Z_odd', `${fmt(b.zodd!, 5, true)} Ω`, tl('Odd-Mode-Impedanz (= Z_diff/2)')]);
+      items.push(['Z_even', `${fmt(b.zeven!, 5, true)} Ω`, tl('Even-Mode-Impedanz')]);
+      items.push(['Z_cm', `${fmt(b.zcomm!, 5, true)} Ω`, tl('Gleichtaktimpedanz (= Z_even/2)')]);
       const k = (b.zeven! - b.zodd!) / (b.zeven! + b.zodd!);
-      items.push(['Kopplung k', fmt(k, 4, true), 'Kopplungsfaktor (Z_even − Z_odd)/(Z_even + Z_odd)']);
+      items.push([tl('Kopplung k'), fmt(k, 4, true), tl('Kopplungsfaktor (Z_even − Z_odd)/(Z_even + Z_odd)')]);
       items.push(['εeff odd', fmt(b.eeffOdd!, 5, true)]);
       items.push(['εeff even', fmt(b.eeffEven!, 5, true)]);
       const delayEven = (Math.sqrt(b.eeffEven!) / C0) * 1e9;
-      items.push(['Laufzeit odd', `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
-      items.push(['Laufzeit even', `${fmt(delayEven, 4, true)} ps/mm`, `${fmt(delayEven * 25.4, 4, true)} ps/inch`]);
+      items.push([tl('Laufzeit odd'), `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
+      items.push([tl('Laufzeit even'), `${fmt(delayEven, 4, true)} ps/mm`, `${fmt(delayEven * 25.4, 4, true)} ps/inch`]);
       const [L11, L12, , L22] = b.L;
       const [C11, C12, , C22] = b.C;
       const kb = 0.25 * (Math.abs(C12) / Math.sqrt(C11 * C22) + Math.abs(L12) / Math.sqrt(L11 * L22));
-      items.push(['NEXT', `${fmt(kb * 100, 3, true)} %`, 'Sättigendes Nahnebensprechen K_b = ¼(C_m/C + L_m/L) aus den Matrizen']);
+      items.push(['NEXT', `${fmt(kb * 100, 3, true)} %`, tl('Sättigendes Nahnebensprechen K_b = ¼(C_m/C + L_m/L) aus den Matrizen')]);
       // far-end crosstalk: half the odd/even delay difference (zero in a homogeneous dielectric)
       const kf = (delayPsMm - delayEven) / 2;
-      items.push(['FEXT K_f', `${fmt(kf, 3, true)} ps/mm`, 'Fernnebensprechen: V_FEXT/V ≈ K_f · Länge / Anstiegszeit (0 bei homogenem Dielektrikum)']);
-      items.push(['L₁₁ / L₁₂', `${fmt(L11 * 1e6, 4, true)} / ${fmt(L12 * 1e6, 4, true)} nH/mm`, 'Induktivitätsmatrix', 'wide']);
-      items.push(['C₁₁ / C₁₂', `${fmt(C11 * 1e9, 4, true)} / ${fmt(C12 * 1e9, 4, true)} pF/mm`, 'Maxwell-Kapazitätsmatrix', 'wide']);
+      items.push(['FEXT K_f', `${fmt(kf, 3, true)} ps/mm`, tl('Fernnebensprechen: V_FEXT/V ≈ K_f · Länge / Anstiegszeit (0 bei homogenem Dielektrikum)')]);
+      items.push(['L₁₁ / L₁₂', `${fmt(L11 * 1e6, 4, true)} / ${fmt(L12 * 1e6, 4, true)} nH/mm`, tl('Induktivitätsmatrix'), 'wide']);
+      items.push(['C₁₁ / C₁₂', `${fmt(C11 * 1e9, 4, true)} / ${fmt(C12 * 1e9, 4, true)} pF/mm`, tl('Maxwell-Kapazitätsmatrix'), 'wide']);
     } else {
-      items.push(['εeff', fmt(ee, 5, true), 'Effektive Permittivität']);
-      items.push(['v/c', fmt(1 / Math.sqrt(ee), 4, true), 'Ausbreitungsgeschwindigkeit relativ zu c₀']);
-      items.push(['Laufzeit', `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
-      items.push(['L′', `${fmt(b.L[0] * 1e6, 4, true)} nH/mm`, 'Induktivitätsbelag']);
-      items.push(['C′', `${fmt(b.C[0] * 1e9, 4, true)} pF/mm`, 'Kapazitätsbelag']);
-      items.push(['C′ (Luft)', `${fmt(b.C0[0] * 1e9, 4, true)} pF/mm`]);
+      items.push(['εeff', fmt(ee, 5, true), tl('Effektive Permittivität')]);
+      items.push(['v/c', fmt(1 / Math.sqrt(ee), 4, true), tl('Ausbreitungsgeschwindigkeit relativ zu c₀')]);
+      items.push([tl('Laufzeit'), `${fmt(delayPsMm, 4, true)} ps/mm`, `${fmt(delayPsMm * 25.4, 4, true)} ps/inch`]);
+      items.push(['L′', `${fmt(b.L[0] * 1e6, 4, true)} nH/mm`, tl('Induktivitätsbelag')]);
+      items.push(['C′', `${fmt(b.C[0] * 1e9, 4, true)} pF/mm`, tl('Kapazitätsbelag')]);
+      items.push([tl('C′ (Luft)'), `${fmt(b.C0[0] * 1e9, 4, true)} pF/mm`]);
       const lam = 1000 * (C0 / 1e9) / Math.sqrt(ee);
-      items.push(['λ bei 1 GHz', `${fmt(lam, 4, true)} mm`]);
-      items.push(['λ/10 bei 1 GHz', `${fmt(lam / 10, 4, true)} mm`, 'Grenze für „elektrisch kurz“']);
+      items.push([tl('λ bei 1 GHz'), `${fmt(lam, 4, true)} mm`]);
+      items.push([tl('λ/10 bei 1 GHz'), `${fmt(lam / 10, 4, true)} mm`, tl('Grenze für „elektrisch kurz“')]);
     }
     if (hs) {
       const sb = hs.solid;
@@ -308,18 +309,18 @@ export class ResultsPanel {
       const L = (m: number[]) => (lastDiff ? m[0] - m[1] : m[0]);
       const C = (m: number[]) => (lastDiff ? m[0] - m[1] : m[0]);
       const sg = z >= zs ? '+' : '−';
-      items.push(['Z massiv', `${fmt(zs, 5, true)} Ω`, 'Dieselbe Leitung über massiven Flächen'], [
+      items.push([tl('Z massiv'), `${fmt(zs, 5, true)} Ω`, tl('Dieselbe Leitung über massiven Flächen')], [
         'Δ Hatch',
         `${sg}${fmt((Math.abs(z - zs) / zs) * 100, 3, true)} %`,
-        `Änderung der Impedanz durch die Öffnungen der gehachten Fläche: ${sg}${fmt(Math.abs(z - zs), 4)} Ω`,
+        tl`Änderung der Impedanz durch die Öffnungen der gehachten Fläche: ${sg}${fmt(Math.abs(z - zs), 4)} Ω`,
       ]);
-      items.push(['L′ / massiv', ratio(L(b.L), L(sb.L)), lastDiff ? 'Odd-Mode-Induktivität gegen massive Flächen' : 'Induktivitätsbelag gegen massive Flächen: das Magnetfeld greift durch die Öffnungen']);
-      items.push(['C′ / massiv', ratio(C(b.C), C(sb.C)), lastDiff ? 'Odd-Mode-Kapazität gegen massive Flächen' : 'Kapazitätsbelag gegen massive Flächen']);
+      items.push([tl('L′ / massiv'), ratio(L(b.L), L(sb.L)), lastDiff ? tl('Odd-Mode-Induktivität gegen massive Flächen') : tl('Induktivitätsbelag gegen massive Flächen: das Magnetfeld greift durch die Öffnungen')]);
+      items.push([tl('C′ / massiv'), ratio(C(b.C), C(sb.C)), lastDiff ? tl('Odd-Mode-Kapazität gegen massive Flächen') : tl('Kapazitätsbelag gegen massive Flächen')]);
       const lo = hs.corr.loss;
       const plane = lastDiff ? lo.planeOdd ?? lo.planeSe : lo.planeSe;
       const trace = lastDiff ? lo.traceOdd ?? lo.traceSe : lo.traceSe;
-      items.push(['Verlust Fläche', `× ${fmt(plane, 3, true)}`, 'Leiterverluste in der Referenzfläche gegen massiv (Strom drängt sich in die Stege) – wirkt im Kanal-Tool']);
-      items.push(['Verlust Leiter', `× ${fmt(trace, 3, true)}`, 'Leiterverluste in der Leiterbahn gegen massive Flächen']);
+      items.push([tl('Verlust Fläche'), `× ${fmt(plane, 3, true)}`, tl('Leiterverluste in der Referenzfläche gegen massiv (Strom drängt sich in die Stege) – wirkt im Kanal-Tool')]);
+      items.push([tl('Verlust Leiter'), `× ${fmt(trace, 3, true)}`, tl('Leiterverluste in der Leiterbahn gegen massive Flächen')]);
     }
     this.grid.innerHTML = '';
     const shown = expert ? items : items.filter(([k]) => SIMPLE_ITEMS.has(k));
@@ -329,12 +330,12 @@ export class ResultsPanel {
     const est = estimate(params);
     this.formulas.innerHTML = '';
     const tbl = el('table', { class: 'ftable' });
-    tbl.append(el('tr', {}, [el('th', {}, ['Methode']), el('th', {}, [lastDiff ? 'Z_diff' : 'Z₀']), el('th', {}, ['Abw.'])]));
+    tbl.append(el('tr', {}, [el('th', {}, [tl('Methode')]), el('th', {}, [lastDiff ? 'Z_diff' : 'Z₀']), el('th', {}, [tl('Abw.')])]));
     // the formulas know only solid planes: compared with the solid-plane field result
     const zRef = hs ? (lastDiff ? hs.solid.zdiff! : hs.solid.z0) : z;
-    if (hs) tbl.append(el('tr', { class: 'solver' }, [el('td', {}, ['Feldlöser mit Hatch']), el('td', {}, [`${fmt(z, 5, true)} Ω`]), el('td', {}, ['—'])]));
+    if (hs) tbl.append(el('tr', { class: 'solver' }, [el('td', {}, [tl('Feldlöser mit Hatch')]), el('td', {}, [`${fmt(z, 5, true)} Ω`]), el('td', {}, ['—'])]));
     tbl.append(
-      el('tr', { class: 'solver' }, [el('td', {}, [hs ? 'Feldlöser, massiv' : 'Feldlöser (FEM)']), el('td', {}, [`${fmt(zRef, 5, true)} Ω`]), el('td', {}, ['—'])]),
+      el('tr', { class: 'solver' }, [el('td', {}, [hs ? tl('Feldlöser, massiv') : tl('Feldlöser (FEM)')]), el('td', {}, [`${fmt(zRef, 5, true)} Ω`]), el('td', {}, ['—'])]),
     );
     for (const e of est) {
       const ez = lastDiff ? e.zdiff : e.z0;
@@ -352,12 +353,12 @@ export class ResultsPanel {
     this.formulas.append(tbl);
     const notes = est.filter((e) => e.note).map((e) => e.note!);
     if (notes.length) this.formulas.append(el('div', { class: 'muted small' }, ['* ' + notes.join(' · ')]));
-    if (hs) this.formulas.append(el('div', { class: 'muted small' }, ['Die Formeln gelten für massive Flächen.']));
+    if (hs) this.formulas.append(el('div', { class: 'muted small' }, [tl('Die Formeln gelten für massive Flächen.')]));
 
     // solver info
     const lv = r.levels.join('+');
-    this.info.innerHTML = `<span>${fmt(r.fine.nodes / 1000, 3)}k Knoten</span><span>Stufen ${lv}</span><span>${fmt(r.ms, 3)} ms</span><span>Richardson-extrapoliert</span>`;
+    this.info.innerHTML = tl`<span>${fmt(r.fine.nodes / 1000, 3)}k Knoten</span><span>Stufen ${lv}</span><span>${fmt(r.ms, 3)} ms</span><span>Richardson-extrapoliert</span>`;
     if (hs && !hs.approx)
-      this.info.innerHTML += `<span>Hatch-Zelle ${hs.level === 'fine' ? 'fein' : 'grob'}: ${fmt(hs.corr.nodes / 1000, 3)}k Unbekannte, ${fmt(hs.corr.ms / 1000, 2)} s</span>`;
+      this.info.innerHTML += tl`<span>Hatch-Zelle ${hs.level === 'fine' ? tl('fein') : tl('grob')}: ${fmt(hs.corr.nodes / 1000, 3)}k Unbekannte, ${fmt(hs.corr.ms / 1000, 2)} s</span>`;
   }
 }

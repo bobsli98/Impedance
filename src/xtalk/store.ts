@@ -8,6 +8,7 @@ import { applyLink, followLink, linkedValues, makeLink, relink, type LinkKey, ty
 import type { Params } from '../core/types';
 import { DEFAULT_X, sanitizeX } from './geometry';
 import type { XParams } from './types';
+import { tl } from '../i18n';
 
 export interface XState {
   params: XParams;
@@ -93,7 +94,7 @@ export function sanitizeXUI(raw: Partial<XUI>): XUI {
 
 type Listener = (what: { params: boolean; ui: boolean }) => void;
 
-const TOPO_NAME = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: 'Nachbarlage' } as const;
+const TOPO_NAME = { microstrip: 'Microstrip', embedded: 'Embedded Microstrip', stripline: 'Stripline', broadside: tl('Nachbarlage') } as const;
 
 export class XStore {
   params: XParams;
