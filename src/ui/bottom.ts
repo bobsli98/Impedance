@@ -489,6 +489,21 @@ const METHOD_HTML = `
     </ul>
   </div>
   <div>
+    <h4>Gehachte Bezugsflächen</h4>
+    <p>Eine gitterförmige Fläche (Hatch) wiederholt sich entlang der Leitung. Gerechnet wird eine <b>3D-Gitterzelle</b>
+    zwischen zwei Spiegelebenen (Länge P/2 bei 90°, P/√2 bei 45°) mit finiter Integration auf einem Rechteckgitter:
+    Elektrostatik für <b>C</b> und <b>C₀</b>, Magnetostatik mit idealen Leitern für <b>L</b> – das Magnetfeld greift
+    stärker durch die Öffnungen als das elektrische, daher gilt mit Hatch L·C₀ ≠ μ₀ε₀.</p>
+    <p>Dieselbe Zelle ohne Öffnungen dient als Bezug: ihr Verhältnis überträgt die Wirkung auf das genaue 2D-Ergebnis,
+    Netzfehler der Zelle heben sich so weitgehend auf. Bei 45° liegen die Stege als Treppe auf dem Gitter; zwischen den
+    zwei nächsten darstellbaren Stegbreiten wird interpoliert. Die Leiterverluste folgen aus der Wheeler-Regel auf dem
+    Gitter (Oberflächen verschieben), getrennt für Fläche und Leiter; das Kanal-Tool übernimmt beide Faktoren.</p>
+    <p class="muted">Quasi-statisch: gültig, solange das Raster klein gegen die Wellenlänge ist. Angezeigt wird der Mittelwert
+    über die Zelle – ist das Raster groß gegen den Abstand zur Fläche, schwankt die Impedanz entlang der Leitung.
+    Live mit grober, präzise mit feinerer Zelle (Unterschied typisch unter 0,3 %). Das Feldbild zeigt die massive Fläche;
+    das Crosstalk-Tool rechnet mit massiven Flächen.</p>
+  </div>
+  <div>
     <h4>Näherungsformeln zum Vergleich</h4>
     <ul>
       <li><b>Microstrip:</b> Hammerstad-Jensen mit Dickenkorrektur, IPC-2141; Paare nach Kirschning-Jansen

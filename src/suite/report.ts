@@ -5,7 +5,7 @@
 import type { LengthUnit } from '../app/units';
 import { fmt, fmtLen, toUnit, UNIT_LABEL } from '../app/units';
 import { layerZ, type Stackup } from './stackup';
-import { etchDelta, effH2 } from '../core/structure';
+import { etchDelta, effH2, hatchLabel } from '../core/structure';
 import { deviation, traceIsDiff, traceName, viaAutoName, xtalkName, type LinkKey } from './project';
 import type { ReportModel, TraceRow, ViaRow, XtalkRow, ChannelRow } from './reportData';
 import { chainText, channelAutoName, channelLength } from '../channel/resolve';
@@ -66,13 +66,16 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
         : p.mask
           ? `<span class="note">Lötstopplack εr ${fmt(p.maskEr, 3)}, ${L(p.c2)} auf Leiter</span>`
           : '';
-      const extra = res && diff ? `Z<sub>odd</sub> ${fmt(res.zodd!, 4)} · Z<sub>cm</sub> ${fmt(res.zcomm!, 4)}` : '';
+      const hl = hatchLabel(p);
+      const hatchNote = hl ? `<div class="note">${hl}, P ${L(p.hatchPitch)} / B ${L(p.hatchBar)}</div>` : '';
+      const solid = res?.zSolid !== undefined && hl ? `massiv ${fmt(res.zSolid, 4)}` : '';
+      const extra = [res && diff ? `Z<sub>odd</sub> ${fmt(res.zodd!, 4)} · Z<sub>cm</sub> ${fmt(res.zcomm!, 4)}` : '', solid].filter(Boolean).join('<br>');
       const eeff = res ? fmt(diff ? res.eeffOdd! : res.eeff, 4) : '';
       return `<tr>
         <td class="num">T${i + 1}</td>
         <td><b>${esc(traceName(r.profile, m.shared))}</b>${r.linkError ? `<div class="note warn">${esc(r.linkError)}</div>` : ''}</td>
         <td>${r.profile.link ? esc(r.layer) : '<span class="muted">eigene Werte</span>'}</td>
-        <td>${esc(r.refs)}</td>
+        <td>${esc(r.refs)}${hatchNote}</td>
         <td>${traceCell(r, 'topology', TOPO[p.topology])}<div class="note">${diff ? 'differenziell' : 'single-ended'}</div></td>
         <td class="num">${L(p.w)}${wNote}</td>
         <td class="num">${sCell}</td>
@@ -86,6 +89,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
     })
     .join('');
   const anyOverride = m.traces.some((r) => r.profile.link && r.profile.overrides.length);
+  const anyHatch = m.traces.some((r) => hatchLabel(r.params));
   const traceTable = m.traces.length
     ? `<h2>Leiterbahnen</h2>
       <table class="grid">
@@ -99,7 +103,9 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
       </table>
       <p class="foot">W an der angegebenen Seite des trapezförmigen Leiters, Δ Ätzrückgang je Flanke; H₁ vom Leiter bis zur unteren Bezugsebene, H₂ bis zur oberen (Embedded: bis zur Oberfläche); Broadside: Abstand der beiden Leiter. ${
         anyOverride ? '<sup>*</sup> lokal abweichend vom Lagenaufbau. ' : ''
-      }Z bei differenziellen Paaren: Z<sub>diff</sub>.</p>`
+      }Z bei differenziellen Paaren: Z<sub>diff</sub>.${
+        anyHatch ? ' Gehachte Bezugsflächen (P Raster, B Stegbreite) als 3D-Gitterzelle gerechnet; „massiv“: dieselbe Leitung über massiven Flächen.' : ''
+      }</p>`
     : '';
 
   // ------------------------------------------------------------ vias

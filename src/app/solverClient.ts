@@ -69,6 +69,16 @@ function traceModel(): SolveModel<Params, ComputeResult> {
 
 type Item = { t: 'task'; spec: TaskSpec } | { t: 'hatch'; job: HatchJob };
 
+/**
+ * Order of the work: the slowest unit-cell part first (it sets the time of
+ * the job), then the 2D excitations (their result is shown meanwhile), then
+ * the other unit-cell parts.
+ */
+function queue(hatch: HatchJob[], tasks: TaskSpec[]): Item[] {
+  const h = hatch.map((job): Item => ({ t: 'hatch', job }));
+  return [...h.slice(0, 1), ...tasks.map((spec): Item => ({ t: 'task', spec })), ...h.slice(1)];
+}
+
 interface Job<P> {
   id: number;
   st: Structure;
@@ -80,6 +90,9 @@ interface Job<P> {
   results: TaskResult[];
   hatch: HatchPartResult[];
   hatchError?: string;
+  /** excitation tasks of the job; with unit-cell parts the result is sent once without them first */
+  nTasks: number;
+  interim: boolean;
   failed: string | null;
   t0: number;
   cancelled: boolean;
@@ -193,20 +206,19 @@ export class LiveSolver<P = Params, R = ComputeResult> {
     }
     const lv = this.levels();
     const levels = lv[stage];
+    const tasks = planTasks(st, levels, true);
     const job: Job<P> = {
       id: this.nextId++,
       st,
       params,
       stage,
       levels,
-      // the unit-cell parts are the slowest: first
-      pending: [
-        ...(this.model.hatchJobs?.(params, stage) ?? []).map((job): Item => ({ t: 'hatch', job })),
-        ...planTasks(st, levels, true).map((spec): Item => ({ t: 'task', spec })),
-      ],
+      pending: queue(this.model.hatchJobs?.(params, stage) ?? [], tasks),
       running: 0,
       results: [],
       hatch: [],
+      nTasks: tasks.length,
+      interim: false,
       failed: null,
       t0: performance.now(),
       cancelled: false,
@@ -262,7 +274,18 @@ export class LiveSolver<P = Params, R = ComputeResult> {
       this.busyChanged(false, null);
       return;
     }
-    if (job.pending.length || job.running) return;
+    if (job.pending.length || job.running) {
+      // the 2D part is done, the unit cell is not: show it with the last correction meanwhile
+      if (!job.interim && job.stage !== 'drag' && job.results.length === job.nTasks && !job.failed) {
+        job.interim = true;
+        try {
+          this.onUpdate({ stage: 'drag', result: this.model.combine(job.st, job.levels, job.results, job.t0, job.params, []), params: job.params });
+        } catch {
+          /* the full result reports it */
+        }
+      }
+      return;
+    }
     this.job = null;
     let result: R;
     try {

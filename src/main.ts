@@ -86,7 +86,9 @@ const solver = new LiveSolver(
     if (JSON.stringify(u.params) === JSON.stringify(store.params)) {
       const prev = book.active?.result;
       const key = traceKey(u.params);
-      if (u.stage === 'final' || !prev || prev.key !== key || !prev.precise) book.updateActive({ result: traceSummary(u.result, key, u.stage === 'final') });
+      // a hatched plane still being computed: the profile keeps its last value
+      const settled = !u.result.hatchPending && !u.result.hatch?.approx;
+      if (settled && (u.stage === 'final' || !prev || prev.key !== key || !prev.precise)) book.updateActive({ result: traceSummary(u.result, key, u.stage === 'final') });
       tabs.render();
     }
     results.setResult(u.result, u.params, u.stage);

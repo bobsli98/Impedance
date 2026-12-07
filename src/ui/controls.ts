@@ -3,7 +3,7 @@ import type { Store } from '../app/store';
 import { NUM_DEFS, DEF_BY_KEY, type NumDef, type NumKey, TOPOLOGY_LABEL, isShown } from '../app/paramDefs';
 import { MATERIALS, MASK_MATERIALS, topologyDefaults } from '../app/defaults';
 import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM, type LengthUnit } from '../app/units';
-import { isDiff, trapWidths, etchDelta } from '../core/structure';
+import { isDiff, trapWidths, etchDelta, hasTopPlane, hatchedPlanes, hatchOn, buildStructure } from '../core/structure';
 import { el, segmented, toggle } from './dom';
 import { openLayerPicker } from './layerPicker';
 import { LINK_KEYS, LINK_LABEL, linkLabel, linkSource, type LinkKey } from '../suite/project';
@@ -16,7 +16,13 @@ const TOPO_ICONS: Record<Topology, string> = {
 };
 
 /** sections folded by default (rarely changed details) */
-const DEFAULT_FOLDED = new Set(['etch', 'mask']);
+const DEFAULT_FOLDED = new Set(['etch', 'mask', 'hatch']);
+
+/** copper share of a hatched plane (same as core/hatch, without loading the solver) */
+const fillOf = (pitch: number, bar: number) => {
+  const o = Math.max(0, pitch - bar) / pitch;
+  return 1 - o * o;
+};
 const FOLD_KEY = 'impedance-folded';
 
 function loadFolds(): Record<string, boolean> {
@@ -297,6 +303,9 @@ export class ControlsPanel {
     });
     this.root.append(maskSec);
 
+    // --- hatched reference planes
+    this.root.append(this.hatchCard());
+
     // --- simple mode: what the hidden expert settings currently assume
     const assume = el('div', { class: 'assume-list' });
     const toExpert = el('button', { type: 'button', class: 'link-btn hide-folded', title: 'Im Expertenmodus anpassen', onclick: () => s.setUI({ level: 'expert' }) }, ['Anpassen →']);
@@ -316,6 +325,10 @@ export class ControlsPanel {
       if (p.topology === 'microstrip' && p.mask) items.push(['Lötstopplack', `εr ${fmt(p.maskEr, 3)}, ${L(p.c2)} auf Leiter`]);
       if ((p.topology === 'stripline' || p.topology === 'embedded') && p.traceOn === 'upper') items.push(['Geätzt auf', 'oberem Dielektrikum']);
       if (p.topology === 'broadside' && !p.coreBetween) items.push(['Aufbau', 'Prepreg zwischen den Leitern']);
+      if (hatchOn(p)) {
+        items.push(['Hinter der Hatch', p.hatchBackH > 0 ? `${L(p.hatchBackH)}, εr ${fmt(p.hatchBackEr, 3)}, dann ${p.hatchBackGnd ? 'Masse' : 'Luft'}` : p.hatchBackGnd ? 'Masse' : 'Luft']);
+        if (p.hatchOffset !== 0) items.push(['Hatch-Versatz', L(p.hatchOffset)]);
+      }
       assume.replaceChildren(...items.map(([k, v]) => el('div', { class: 'assume-item' }, [el('span', {}, [k]), el('b', {}, [v])])));
     });
     this.root.append(
@@ -324,6 +337,102 @@ export class ControlsPanel {
         summary: () => [...assume.querySelectorAll('b')].map((b) => b.textContent).join(' · '),
       }),
     );
+  }
+
+  /** solid or hatched reference planes */
+  private hatchCard(): HTMLElement {
+    const s = this.store;
+    const setP = (patch: Partial<Params>) => s.setParams(patch);
+    type H = Params['hatch'];
+    const one = segmented<H>(
+      [
+        { value: 'off', label: 'Massiv', title: 'Durchgehende Referenzfläche' },
+        { value: 'bottom', label: 'Gehacht', title: 'Referenzfläche als Gitter aus Stegen (Hatch), z. B. bei flexiblen Leiterplatten' },
+      ],
+      () => (s.params.hatch === 'off' ? 'off' : 'bottom'),
+      (v) => setP({ hatch: v }),
+      'full',
+    );
+    const two = segmented<H>(
+      [
+        { value: 'off', label: 'Massiv', title: 'Beide Referenzflächen durchgehend' },
+        { value: 'bottom', label: 'Unten', title: 'Untere Referenzfläche gehacht' },
+        { value: 'top', label: 'Oben', title: 'Obere Referenzfläche gehacht' },
+        { value: 'both', label: 'Beide', title: 'Beide Referenzflächen gehacht' },
+      ],
+      () => s.params.hatch,
+      (v) => setP({ hatch: v }),
+      'full',
+    );
+    const angle = segmented<'45' | '90'>(
+      [
+        { value: '45', label: '45°', title: 'Stege diagonal zur Leitung (üblich: die Leitung sieht im Mittel überall dasselbe Gitter)' },
+        { value: '90', label: '90°', title: 'Stege längs und quer zur Leitung' },
+      ],
+      () => (s.params.hatchAngle === 90 ? '90' : '45'),
+      (v) => setP({ hatchAngle: Number(v) }),
+      'full small',
+    );
+    const angleWrap = el('div', { class: 'subrow' }, [el('span', {}, ['Winkel']), angle.root]);
+    const backGnd = toggle(
+      'Masse hinter der Hatch',
+      () => s.params.hatchBackGnd,
+      (v) => setP({ hatchBackGnd: v }),
+      'Hinter dem Dielektrikum Hₕ liegt eine durchgehende Massefläche; sonst Luft (z. B. Außenlage einer Flex-Leiterplatte)',
+    );
+    backGnd.root.classList.add('small', 'adv');
+    const info = el('div', { class: 'info-line' });
+    const body = el('div', { class: 'hatch-body' }, [angleWrap, this.row('hatchPitch'), this.row('hatchBar'), this.row('hatchOffset'), this.row('hatchBackH'), this.row('hatchBackEr'), backGnd.root, info]);
+    const sec = this.section('Referenzfläche', [one.root, two.root, body], undefined, 'hatch-card', {
+      id: 'hatch',
+      summary: () => {
+        const p = s.params;
+        if (!hatchOn(p)) return 'massiv';
+        const u = s.ui.unit;
+        const hp = hatchedPlanes(p);
+        const which = hasTopPlane(p) ? (hp.top && hp.bottom ? 'beide ' : hp.top ? 'oben ' : 'unten ') : '';
+        return `${which}gehacht ${p.hatchAngle === 90 ? 90 : 45}° · P ${fmtLen(p.hatchPitch, u)} / B ${fmtLen(p.hatchBar, u)} ${UNIT_LABEL[u]} · ${fmt(fillOf(p.hatchPitch, p.hatchBar) * 100, 2)} % Cu`;
+      },
+    });
+    this.syncers.push(() => {
+      const p = s.params;
+      const top = hasTopPlane(p);
+      one.sync();
+      two.sync();
+      angle.sync();
+      backGnd.sync();
+      one.root.style.display = top ? 'none' : '';
+      two.root.style.display = top ? '' : 'none';
+      const on = hatchOn(p);
+      body.style.display = on ? '' : 'none';
+      if (!on) return info.replaceChildren();
+      const u = s.ui.unit;
+      const L = (v: number) => `${fmtLen(v, u)} ${UNIT_LABEL[u]}`;
+      if (!(p.hatchBar < p.hatchPitch)) {
+        info.innerHTML = '<div class="warn">Steg ≥ Raster: keine Öffnungen, die Fläche ist massiv.</div>';
+        return;
+      }
+      // the line sees the hatch as an average only when the cell is small against its height
+      let hMin = Infinity;
+      try {
+        const st = buildStructure(p);
+        const hp = hatchedPlanes(p);
+        for (const tr of st.traces) {
+          if (hp.bottom) hMin = Math.min(hMin, tr.yb);
+          if (hp.top && st.topGround !== null) hMin = Math.min(hMin, st.topGround - tr.yb - tr.t);
+        }
+      } catch {
+        /* invalid geometry: no hint */
+      }
+      const coarse = isFinite(hMin) && p.hatchPitch > (p.hatchAngle === 90 ? 3 : 4) * hMin;
+      info.innerHTML =
+        `<span>Kupfer <b>${fmt(fillOf(p.hatchPitch, p.hatchBar) * 100, 3)} %</b></span> · <span>Öffnung <b>${L(p.hatchPitch - p.hatchBar)}</b></span>` +
+        `<div class="note">3D-Rechnung einer Gitterzelle: Z, εeff, L, C und Leiterverluste mit Hatch (Mittel über die Zelle).</div>` +
+        (coarse
+          ? `<div class="warn">Raster groß gegen den Abstand zur Fläche (${L(hMin)}): die Impedanz schwankt entlang der Leitung um diesen Mittelwert.</div>`
+          : '');
+    });
+    return sec;
   }
 
   private row(key: NumKey, presets?: { name: string; er: number; note?: string }[]): HTMLElement {

@@ -44,7 +44,17 @@ export const hasTopPlane = (p: Pick<Params, 'topology'>): boolean => p.topology 
 /** Which planes are hatched (the upper one only where there is one). */
 export function hatchedPlanes(p: Pick<Params, 'topology' | 'hatch'>): { bottom: boolean; top: boolean } {
   const h = p.hatch ?? 'off';
-  return { bottom: h === 'bottom' || h === 'both', top: hasTopPlane(p) && (h === 'top' || h === 'both') };
+  // with a single plane (microstrip, embedded) every hatch setting means that plane
+  if (!hasTopPlane(p)) return { bottom: h !== 'off', top: false };
+  return { bottom: h === 'bottom' || h === 'both', top: h === 'top' || h === 'both' };
+}
+
+/** "gehacht 45°", "oben gehacht 90°", … or null for solid planes */
+export function hatchLabel(p: Pick<Params, 'topology' | 'hatch' | 'hatchAngle'>): string | null {
+  const h = hatchedPlanes(p);
+  if (!h.bottom && !h.top) return null;
+  const where = !hasTopPlane(p) ? '' : h.bottom && h.top ? 'beide ' : h.top ? 'oben ' : 'unten ';
+  return `${where}gehacht ${p.hatchAngle === 90 ? 90 : 45}°`;
 }
 
 /** Is a plane hatched (the hatch settings apply)? */

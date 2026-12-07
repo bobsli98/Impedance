@@ -6,6 +6,7 @@ import { FieldGL } from './fieldGL';
 import { scalarField, contourSegments, SampleGrid, fieldLines, potentialRange, type FieldLine, type ScalarField } from './fieldTools';
 import { cssGradient } from './colormaps';
 import { el } from './dom';
+import { hatchSpec, hatchCopper, hatchFill, cellLength, type HatchSpec } from '../core/hatch';
 
 interface Cam {
   cx: number;
@@ -74,8 +75,12 @@ export class CrossSectionView {
   onDragEnd: () => void = () => {};
   onAutoFitChange: (on: boolean) => void = () => {};
 
+  /** hatched reference planes, if any */
+  private hs: HatchSpec | null = null;
+
   constructor(private store: Store) {
     this.st = buildStructure(store.params);
+    this.hs = hatchSpec(store.params);
     const glCanvas = el('canvas', { class: 'view-gl' }) as HTMLCanvasElement;
     this.overlay = el('canvas', { class: 'view-overlay' }) as HTMLCanvasElement;
     this.legend = el('div', { class: 'legend' });
@@ -91,6 +96,7 @@ export class CrossSectionView {
   // ------------------------------------------------------------ public API
   setParams(p: Params): void {
     this.st = buildStructure(p);
+    this.hs = hatchSpec(p);
     this.stale = this.field !== null && JSON.stringify(p) !== this.fieldKey;
     const first = this.prevParams === null;
     // the detail lens pops up while the trace shape is being changed
@@ -282,7 +288,17 @@ export class CrossSectionView {
     const top = st.topGround !== null ? st.topGround + plane : yTop + Math.max(H * 0.9, span * 0.25);
     // minimum side margin: open structures need room for the fringing field
     const mxMin = st.topGround !== null ? Math.max(H * 0.45, span * 0.15, 0.03) : Math.max(H * 1.0, span * 0.3, 0.05);
-    return { x0: x0 - mx, x1: x1 + mx, y0: -plane, y1: top, minW: span + 2 * Math.min(mx, mxMin) };
+    const back = this.hatchBack();
+    const hs = this.hs;
+    return { x0: x0 - mx, x1: x1 + mx, y0: -plane - (hs?.bottom ? back : 0), y1: top + (hs?.top ? back : 0), minW: span + 2 * Math.min(mx, mxMin) };
+  }
+
+  /** what is drawn behind a hatched plane: its dielectric, then the ground (or a strip of air) */
+  private hatchBack(): number {
+    const hs = this.hs;
+    if (!hs) return 0;
+    const pt = this.planeThickness();
+    return Math.max(hs.backH, pt * 0.5) + pt;
   }
 
   private planeThickness(): number {
@@ -418,6 +434,7 @@ export class CrossSectionView {
     this.drawMask(sf);
     this.drawTraces(sf);
     if (ui.showDims) this.drawDimensions();
+    this.drawHatchInset();
     this.drawLens();
     this.drawHover();
   }
@@ -560,16 +577,139 @@ export class CrossSectionView {
       }
       ctx.restore();
     };
-    fillBeyond(-pt, false);
-    if (st.topGround !== null) fillBeyond(st.topGround + pt, true);
-    draw(-pt, 0);
-    if (st.topGround !== null) draw(st.topGround, st.topGround + pt);
+    const hs = this.hs;
+    const back = this.hatchBack();
+    /**
+     * A hatched plane, cut between the bars across the line: copper only on
+     * the bars, the dielectric behind it in the openings; behind that its
+     * layer and the ground or air.
+     */
+    const hatched = (y0: number, y1: number, up: boolean) => {
+      const h = hs!;
+      const dir = up ? 1 : -1;
+      const yPlane = up ? y1 : y0; // outer face of the plane
+      const yBack = yPlane + dir * (back - pt);
+      const a = this.wy(Math.max(yPlane, yBack)), b = this.wy(Math.min(yPlane, yBack));
+      ctx.fillStyle = h.backH > 0 ? dielectricColor(h.backEr, 1) : '#0d131b';
+      ctx.fillRect(0, a, this.cam.w, b - a);
+      if (h.backGnd) draw(Math.min(yBack, yBack + dir * pt), Math.max(yBack, yBack + dir * pt));
+      else {
+        const ya = this.wy(up ? yBack + pt : yBack), yb = this.wy(up ? yBack : yBack - pt);
+        ctx.fillStyle = '#0d131b';
+        ctx.fillRect(0, Math.min(ya, yb), this.cam.w, Math.abs(yb - ya));
+      }
+      // the openings: the material behind shows through
+      ctx.fillStyle = h.backH > 0 ? dielectricColor(h.backEr, 1) : '#0d131b';
+      ctx.fillRect(0, this.wy(y1), this.cam.w, this.wy(y0) - this.wy(y1));
+      // the bars in the cut (90°: between the cross bars; 45°: half way between crossings)
+      const zc = h.angle === 90 ? h.pitch / 2 : cellLength(h) / 2;
+      ctx.save();
+      ctx.beginPath();
+      let run = -1;
+      for (let px = 0; px <= this.cam.w; px++) {
+        const cu = px < this.cam.w && hatchCopper(h, this.sx(px + 0.5), zc);
+        if (cu && run < 0) run = px;
+        if (!cu && run >= 0) {
+          ctx.rect(run, this.wy(y1), px - run, this.wy(y0) - this.wy(y1));
+          run = -1;
+        }
+      }
+      ctx.clip();
+      draw(y0, y1);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(243,192,138,0.55)';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-2, this.wy(y1) + 0.5, this.cam.w + 4, this.wy(y0) - this.wy(y1) - 1);
+      ctx.setLineDash([]);
+    };
+    const bottomH = !!hs?.bottom, topH = !!hs?.top;
+    fillBeyond(-pt - (bottomH ? back : 0), false);
+    if (st.topGround !== null) fillBeyond(st.topGround + pt + (topH ? back : 0), true);
+    if (bottomH) hatched(-pt, 0, false);
+    else draw(-pt, 0);
+    if (st.topGround !== null) {
+      if (topH) hatched(st.topGround, st.topGround + pt, true);
+      else draw(st.topGround, st.topGround + pt);
+    }
     ctx.font = '600 10px var(--font-ui, system-ui)';
-    ctx.fillStyle = 'rgba(40,20,5,0.75)';
-    const lbl = 'GND';
-    if (this.wy(-pt) - this.wy(0) > 11) ctx.fillText(lbl, 10, (this.wy(0) + this.wy(-pt)) / 2 + 4);
-    if (st.topGround !== null && this.wy(st.topGround) - this.wy(st.topGround + pt) > 11)
-      ctx.fillText(lbl, 10, (this.wy(st.topGround) + this.wy(st.topGround + pt)) / 2 + 4);
+    const label = (txt: string, y0: number, y1: number, hatch: boolean) => {
+      if (this.wy(y0) - this.wy(y1) <= 11) return;
+      const y = (this.wy(y0) + this.wy(y1)) / 2 + 4;
+      if (hatch) {
+        const w = ctx.measureText(txt).width;
+        ctx.fillStyle = 'rgba(8,12,18,0.7)';
+        roundRect(ctx, 6, y - 11, w + 8, 14, 4);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(243,192,138,0.95)';
+      } else ctx.fillStyle = 'rgba(40,20,5,0.75)';
+      ctx.fillText(txt, 10, y);
+    };
+    const hl = hs ? `GND gehacht ${hs.angle}°` : 'GND';
+    label(bottomH ? hl : 'GND', -pt, 0, bottomH);
+    if (st.topGround !== null) label(topH ? hl : 'GND', st.topGround, st.topGround + pt, topH);
+    // the layer behind the hatch
+    if (hs && hs.backH > 0 && this.highlight === 'hatchBack') {
+      const u = this.store.ui.unit;
+      const x = this.cam.w * 0.3;
+      const txt = `Hₕ ${fmtLen(hs.backH, u, 4)} ${UNIT_LABEL[u]}`;
+      if (bottomH) this.dimV(x, -pt - (back - pt), -pt, txt, 'hatchBack', 'right');
+      if (topH && st.topGround !== null) this.dimV(x, st.topGround + pt, st.topGround + back, txt, 'hatchBack', 'right');
+    }
+  }
+
+  /** top view of the hatch with the traces, in a corner */
+  private drawHatchInset(): void {
+    const hs = this.hs;
+    if (!hs || this.inLens) return;
+    const ctx = this.ctx;
+    const S = 116, m = 12;
+    const x0 = m, y0 = 48; // below the title of the view
+    const st = this.st;
+    // window: about two pitches or the traces, whichever is larger
+    const span = Math.max(...st.traces.map((t) => Math.abs(t.cx) + Math.max(t.wb, t.wt) / 2)) * 2;
+    const win = Math.max(2.2 * hs.pitch, span * 1.6);
+    const sc = S / win;
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,12,18,0.82)';
+    const sf = this.showField();
+    roundRect(ctx, x0 - 6, y0 - 6, S + 12, S + (sf ? 42 : 30), 8);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.rect(x0, y0, S, S);
+    ctx.clip();
+    ctx.fillStyle = hs.backH > 0 ? dielectricColor(hs.backEr, 1) : '#0d131b';
+    ctx.fillRect(x0, y0, S, S);
+    ctx.fillStyle = COPPER;
+    const n = 2; // px per sample
+    for (let j = 0; j < S; j += n)
+      for (let i = 0; i < S; i += n) {
+        const x = (i + n / 2 - S / 2) / sc, z = (S / 2 - j - n / 2) / sc;
+        if (hatchCopper(hs, x, z)) ctx.fillRect(x0 + i, y0 + j, n, n);
+      }
+    // the traces run along z (up)
+    ctx.fillStyle = 'rgba(95,212,255,0.42)';
+    ctx.strokeStyle = 'rgba(95,212,255,0.9)';
+    ctx.lineWidth = 1;
+    for (const t of st.traces) {
+      const w = ((t.wb + t.wt) / 2) * sc;
+      const cx = x0 + S / 2 + t.cx * sc;
+      ctx.fillRect(cx - w / 2, y0, w, S);
+      ctx.strokeRect(cx - w / 2 + 0.5, y0 - 1, w - 1, S + 2);
+    }
+    ctx.restore();
+    if (this.highlight === 'hatch') {
+      ctx.strokeStyle = '#5fd4ff';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(x0 - 0.5, y0 - 0.5, S + 1, S + 1);
+    }
+    ctx.font = '500 10px var(--font-ui, system-ui)';
+    ctx.fillStyle = 'rgba(200,210,220,0.75)';
+    ctx.fillText(`Draufsicht · ${fmt(hatchFill(hs.pitch, hs.bar) * 100, 2)} % Cu`, x0, y0 + S + 16);
+    if (sf) {
+      ctx.fillStyle = 'rgba(200,210,220,0.5)';
+      ctx.fillText('Feldbild: massive Fläche', x0, y0 + S + 29);
+    }
   }
 
   private drawMask(sf: boolean): void {

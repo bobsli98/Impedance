@@ -57,6 +57,18 @@ npm test         # Genauigkeits- und Funktionstests
   oben geätzt.
 - **Lötstopplack** mit eigenem εr und den Dicken C₁ (über dem Substrat),
   C₂ (über dem Leiter) und C₃ (zwischen den Leitern).
+- **Gehachte Bezugsflächen** (Karte „Referenzfläche“): die Ebene als Gitter aus
+  Stegen, wie bei flexiblen Leiterplatten. Einstellbar: welche Ebene (bei
+  Stripline und Broadside unten, oben oder beide), 45° oder 90°, Raster P
+  (Mitte–Mitte) und Stegbreite B; im Expertenmodus der Versatz des Gitters zum
+  Leiter und was hinter der Fläche liegt (Dielektrikum Hₕ mit εr, dann Luft oder
+  eine durchgehende Masse). Die Karte zeigt Kupferanteil und Öffnung und warnt,
+  wenn das Raster groß gegen den Abstand zur Fläche ist. Der Querschnitt zeigt
+  die Fläche als Schnitt durch die Stege, dazu eine Draufsicht auf Gitter und
+  Leiter. Die Ergebnisse nennen Z über massiven Flächen, die Änderung durch die
+  Hatch, L′ und C′ gegen massiv und die Faktoren der Leiterverluste von Fläche
+  und Leiter. Zielsuche, Sweep und Toleranzanalyse rechnen mit der Hatch, auch
+  über P und B selbst.
 - **Eingabe** per Slider (logarithmisch für Längen), per Textfeld mit Einheiten
   und Rechenausdrücken (`5mil`, `0.1+0.02`, `35um`, bei der Kupferdicke auch `1oz`),
   per Pfeiltasten oder Mausrad und per Ziehen direkt im Querschnitt (Kanten,
@@ -140,6 +152,45 @@ groben Netzen: Stufen 1+2 beim Ziehen, 2+3 nach dem Loslassen, typisch auf 0.05 
 genau. Die präzise Lösung startet über den Knopf **Präzise berechnen**
 (Strg+Enter) oder auf Wunsch automatisch nach jeder Änderung. Bereits präzise
 berechnete Parametersätze kommen aus einem Cache.
+
+### Gehachte Bezugsflächen
+
+Eine gitterförmige Fläche wiederholt sich entlang der Leitung. Die App rechnet
+deshalb eine 3D-Gitterzelle zwischen zwei Spiegelebenen (Länge P/2 bei 90°,
+P/√2 bei 45°) mit finiter Integration auf einem Rechteckgitter:
+
+- **C und C₀** aus der Elektrostatik (Potential an den Knoten, MIC(0)-CG).
+- **L** aus der Magnetostatik mit idealen Leitern (Vektorpotential auf den
+  Kanten, Eichung über einen Gradient-Divergenz-Term). Das Magnetfeld greift
+  stärker durch die Öffnungen als das elektrische, mit Hatch gilt daher nicht
+  mehr L·C₀ = μ₀ε₀. Das Verhältnis K = Γ·(c²C₀)⁻¹ der Zelle konvergiert schon
+  auf groben Gittern; daraus folgt L zum genauen C₀.
+- **Übertrag:** Dieselbe Zelle ohne Öffnungen ist der Bezug. Ihr Verhältnis
+  überträgt die Wirkung auf das genaue 2D-Ergebnis
+  (C = C₂D · C₃D,hatch / C₃D,massiv, bei Paaren als Matrix), so heben sich die
+  Netzfehler der Zelle weitgehend auf. Leiter gehen als Rechteck gleicher
+  Fläche ein; eine Leiterkante dicht an einer Linie des Musters rückt auf
+  diese, damit keine Splitterzellen entstehen.
+- **45°:** Die Stege liegen als Treppe auf dem Gitter und könnten ihre Breite
+  nur in Stufen ändern. Gerechnet wird daher mit den zwei nächsten darstellbaren
+  Breiten, dazwischen interpoliert; die Werte gehen stetig mit B, P und W.
+- **Leiterverluste:** Wheelers Regel auf dem Gitter: die Gitterlinien an den
+  Oberflächen der Fläche werden um ±dn verschoben, getrennt für Fläche und
+  Leiter. Die Kanten der 45°-Stege kommen aus einer 90°-Zelle mit denselben
+  Stegen. Das Kanal-Tool übernimmt beide Faktoren.
+- **Ablauf:** Die Zelle läuft in Teilen (Magnetostatik je Stegbreite,
+  Kantenanteil, C, C₀) parallel zu den 2D-Aufgaben. Bis sie fertig ist, zeigt
+  die App das 2D-Ergebnis mit der letzten Korrektur als Schätzung. Live mit
+  grober Zelle (Microstrip etwa 1–2 s), präzise mit feinerer (Unterschied
+  typisch unter 0,3 %). Die Unsicherheit enthält einen Anteil von 4 % (fein)
+  bzw. 8 % (grob) der Änderung durch die Hatch.
+
+Grenzen: quasi-statisch, also gültig, solange das Raster klein gegen die
+Wellenlänge ist. Angezeigt wird der Mittelwert über die Zelle; ist das Raster
+groß gegen den Abstand zur Fläche, schwankt die Impedanz entlang der Leitung.
+Das Feldbild zeigt die massive Fläche, das Crosstalk-Tool rechnet mit massiven
+Flächen. Die Tests in `tests/hatch.test.ts` prüfen Richtung und Größe der
+Wirkung, die Grenzfälle, die Stetigkeit und die Zielsuche.
 
 Die Ansicht folgt der Geometrie mit einem animierten Auto-Zoom. Wer selbst zoomt
 oder verschiebt, schaltet ihn ab; `F` oder ein Doppelklick schaltet ihn wieder
@@ -411,6 +462,9 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   X′ = R′_ac; Rauheit nach Groiss, K = 1 + exp(−(δ/(2·R_q))^1,6) (höchstens
   ×2); zu tiefen Frequenzen hin R′ = √(R′_dc² + R′_ac²) mit dem Querschnitt der
   Leiterbahn. Die Leitung: γ = jω√(L′C′)·√((1 + (R′ + jX′)/(jωL′))·(1 − j·tan δ)).
+  Bei gehachten Bezugsflächen wird ∂L′/∂n in den Anteil der Ebenen und den der
+  Leiterbahn geteilt und jeder mit dem Faktor der Gitterzelle gewichtet;
+  Impedanz und Laufzeit kommen ebenfalls aus der Zelle.
 - **Übersprechen:** Der Querschnitt des Crosstalk-Profils wird im Worker
   gelöst (Standardpräzision), die gekoppelten Leitungen mit angepassten Enden
   ergeben für die Flanke des Kanals das Rauschen s(t) am Opfer (FEXT am
@@ -465,8 +519,11 @@ markiert und zunächst abgewählt.
   Leiterbahnen, Vias, Crosstalk-Profile und Kanäle (mit Kette, Laufzeit,
   Z-Bereich aus dem TDR, |S21|/|S11| bei der Nyquist-Frequenz und Augenöffnung). Lokal überschriebene Werte sind mit
   * markiert, Abweichungen vom Ziel bzw. Überschreitungen des Grenzwerts farbig.
+  Gehachte Bezugsflächen stehen mit Winkel, Raster und Stegbreite beim Bezug,
+  daneben Z über massiven Flächen.
 - **CSV:** dieselben Tabellen für die Tabellenkalkulation (Semikolon,
-  Dezimalkomma, UTF-8).
+  Dezimalkomma, UTF-8), mit den Spalten Bezugsfläche, Raster P, Steg B und
+  Z massiv.
 - **HTML:** der Bericht als Datei.
 - **Projekt speichern / laden:** Lagenaufbau und alle Profile als JSON-Datei,
   z. B. zur Ablage beim Layout oder zur Weitergabe.
@@ -486,7 +543,8 @@ den Strukturen einer Kupferlage liegt das Harz des angrenzenden Prepregs.
 ```
 src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt,
               Projekt und Profile, Verknüpfung, Bericht, CSV, Export-Dialog
-src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz
+src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz,
+              3D-Gitterzelle gehachter Flächen (hatch.ts, fit3d.ts)
 src/worker/   Web-Worker-Protokoll und Solver-Worker (Leiterbahn)
 src/app/      Zustand (Undo, URL, Persistenz), Parameterdefinitionen, Einheiten
 src/ui/       Querschnittsansicht (WebGL + Canvas), Bedienfelder, Ergebnisse, Diagramm

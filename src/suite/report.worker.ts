@@ -1,6 +1,6 @@
 // Computes the profiles for the report that have no current result.
 
-import { compute } from '../core/compute';
+import { computeHatched } from '../core/compute';
 import { computeVia } from '../via/compute';
 import type { Params } from '../core/types';
 import type { ViaParams } from '../via/types';
@@ -11,7 +11,7 @@ import { solveX } from '../xtalk/solve';
 import { analyse } from '../xtalk/mtl';
 import type { ChannelParams } from '../channel/types';
 import { segOf, type ElInput, type TraceModel } from '../channel/resolve';
-import { condModel } from '../channel/loss';
+import { traceModelOf } from '../channel/traceModel';
 import { xtSol } from '../channel/xtsolve';
 import type { XtSol, XtIn } from '../channel/xt';
 import type { ModeLine } from '../via/types';
@@ -29,7 +29,7 @@ const xtModels = new Map<string, XtSol>();
 
 function channel(j: Extract<ReportJob, { kind: 'channel' }>) {
   for (const inp of j.inputs) {
-    if (inp.kind === 'trace' && !traceModels.has(inp.key)) traceModels.set(inp.key, { ...traceSummary(compute(inp.params, j.traceLevels), inp.key, true), cond: condModel(inp.params, j.traceLevels) });
+    if (inp.kind === 'trace' && !traceModels.has(inp.key)) traceModels.set(inp.key, traceModelOf(inp.params, j.traceLevels, inp.key));
     if (inp.kind === 'via' && !viaModels.has(inp.key)) viaModels.set(inp.key, computeVia(inp.stack, inp.params, j.viaLevels).odd);
     if (inp.kind === 'trace' && inp.xt && !xtModels.has(inp.xt.key)) {
       // an aggressor that cannot be solved is left out, as on the page
@@ -53,7 +53,7 @@ function channel(j: Extract<ReportJob, { kind: 'channel' }>) {
 }
 
 function summarise(j: ReportJob) {
-  if (j.kind === 'trace') return traceSummary(compute(j.params, j.levels), j.key, true);
+  if (j.kind === 'trace') return traceSummary(computeHatched(j.params, j.levels, 'fine'), j.key, true);
   if (j.kind === 'via') return viaSummary(computeVia(j.stack, j.params, j.levels), j.params, j.key, true);
   if (j.kind === 'channel') return channel(j);
   const sol = solveX(j.params, j.levels);

@@ -14,7 +14,7 @@ import type { ChannelParams } from '../channel/types';
 import type { StackMode } from '../via/store';
 import { sanitizeQuick, sanitizeStackup, layerZ, type QuickStack, type Stackup } from './stackup';
 import { traceFromLayer, dualFromLayers, dualPairs } from './traceLink';
-import { etchDelta, effH2 } from '../core/structure';
+import { etchDelta, effH2, hatchLabel } from '../core/structure';
 
 // ---------------------------------------------------------------- types
 export const LINK_KEYS = ['topology', 't', 'h1', 'er1', 'h2', 'er2', 'symmetric', 'traceOn', 'hs', 'ers', 'coreBetween'] as const;
@@ -65,6 +65,8 @@ export interface TraceSummary {
   eeffOdd?: number;
   eeffEven?: number;
   relErr: number;
+  /** hatched planes: the headline impedance over solid planes */
+  zSolid?: number;
 }
 
 export interface TraceProfile {
@@ -655,7 +657,8 @@ export function profilesCSV(inp: CsvRowsInput): string {
   rows.push([
     'Nr', 'Profil', 'Lage', 'Bezugsebenen', 'Leitungsart', 'Modus', `W [${u.label}]`, 'W gemessen an', `Ätzrückgang Δ [${u.label}]`, `S [${u.label}]`, `T [${u.label}]`,
     `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', `Hs [${u.label}]`, 'εrs', 'Lötstopplack εr', `Lack auf Leiter [${u.label}]`,
-    'Ziel [Ω]', 'Z [Ω]', 'Abweichung [%]', 'Z_odd [Ω]', 'Z_even [Ω]', 'Z_cm [Ω]', 'εeff', 'Lokal überschrieben',
+    'Bezugsfläche', `Raster P [${u.label}]`, `Steg B [${u.label}]`,
+    'Ziel [Ω]', 'Z [Ω]', 'Abweichung [%]', 'Z_odd [Ω]', 'Z_even [Ω]', 'Z_cm [Ω]', 'εeff', 'Z massiv [Ω]', 'Lokal überschrieben',
   ]);
   const REF: Record<string, string> = { base: 'breite Seite', mid: 'Mitte', narrow: 'schmale Seite' };
   inp.traces.forEach((t, i) => {
@@ -668,12 +671,15 @@ export function profilesCSV(inp: CsvRowsInput): string {
     const bs = p.topology === 'broadside';
     const mask = p.topology === 'microstrip' && p.mask;
     const d = p.t > 0 ? etchDelta(p) : 0;
+    const hl = hatchLabel(p);
     rows.push([
       String(i + 1), traceName(t.profile, inp.stack), t.profile.link ? t.layer : 'eigene Werte', t.refs, TOPO_LABEL[p.topology], diff ? 'differenziell' : 'single-ended',
       L(p.w), d > 0 ? REF[p.widthRef] : '', L(d), diff && !bs ? L(p.s) : '', L(p.t), L(p.h1), n(p.er1), twoSided ? L(effH2(p)) : '', twoSided ? n(p.er2) : '',
       bs ? L(p.hs) : '', bs ? n(p.ers) : '', mask ? n(p.maskEr) : '', mask ? L(p.c2) : '',
+      hl ?? 'massiv', hl ? L(p.hatchPitch) : '', hl ? L(p.hatchBar) : '',
       n(target), n(z, 5), n(deviation(z, target) ?? undefined, 3), r?.zodd !== undefined ? n(r.zodd, 5) : '', r?.zeven !== undefined ? n(r.zeven, 5) : '',
-      r?.zcomm !== undefined ? n(r.zcomm, 5) : '', n(diff ? r?.eeffOdd : r?.eeff, 4), t.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
+      r?.zcomm !== undefined ? n(r.zcomm, 5) : '', n(diff ? r?.eeffOdd : r?.eeff, 4), hl && r?.zSolid !== undefined ? n(r.zSolid, 5) : '',
+      t.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
     ]);
   });
   rows.push([]);

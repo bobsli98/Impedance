@@ -170,6 +170,8 @@ export interface HatchGrid {
   Lc: number;
   /** 45°: the lattice the pattern is decided on */
   snap?: number;
+  /** the traces with their edges on the grid (moved onto a nearby line of the pattern) */
+  traces?: TraceShape[];
 }
 
 /**
@@ -229,28 +231,45 @@ function buildGrid(L: Layout, budget: number, scale: number): HatchGrid {
   const hh0 = Math.min(Math.min(b, hole) / (hs.angle === 90 ? 2 : 3), Lc / 4);
   let hf = hf0 * scale, hh = hh0 * scale;
   const G = 1.3;
+  // the hatch is resolved out to here
+  const Xh = span / 2 + 2 * Math.min(hRef, 2 * hBelow) + P / 2;
   let x: number[] = [], y: number[] = [], z: number[] = [];
   let snap = 0;
+  let traces = st.traces;
   for (let attempt = 0; attempt < 60; attempt++) {
-    // x: trace edges, bar edges (90°), fine over the traces and over the hatch near them
-    const linesX: number[] = [0];
-    const zonesX: Zone[] = [];
-    for (const tr of st.traces) {
-      linesX.push(tr.cx - tr.wb / 2, tr.cx + tr.wb / 2, tr.cx - tr.wt / 2, tr.cx + tr.wt / 2);
-      const hw = Math.max(tr.wb, tr.wt) / 2;
-      zonesX.push({ a: tr.cx - hw - hf, b: tr.cx + hw + hf, h: hf });
-    }
-    const Xh = span / 2 + 2 * Math.min(hRef, 2 * hBelow) + P / 2;
-    zonesX.push({ a: -Xh, b: Xh, h: hh });
-    // 45°: uniform cells on the lattice of the pattern (Lc = n·h), so the
-    // staircase of the bars does not change when the trace moves or widens
+    // x: the lines of the pattern (45°: uniform cells on its lattice, Lc = n·h,
+    // so the staircase of the bars does not change when the trace moves or
+    // widens; 90°: the bar edges), trace edges, fine over the traces and
+    // over the hatch near them
     const nz = Math.max(4, Math.ceil(Lc / hh - 1e-9));
     const h45 = Lc / nz;
     snap = hs.angle === 90 ? 0 : h45;
+    const pattern: number[] = [];
     if (hs.angle === 90)
       for (let m = Math.floor((-X - hs.offset) / P) - 1; m <= Math.ceil((X - hs.offset) / P) + 1; m++)
-        linesX.push(hs.offset + m * P - b / 2, hs.offset + m * P + b / 2);
-    else for (let m = Math.ceil((-Xh - hs.offset) / h45); hs.offset + m * h45 <= Xh; m++) linesX.push(hs.offset + m * h45);
+        pattern.push(hs.offset + m * P - b / 2, hs.offset + m * P + b / 2);
+    else for (let m = Math.ceil((-Xh - hs.offset) / h45); hs.offset + m * h45 <= Xh; m++) pattern.push(hs.offset + m * h45);
+    // a trace edge close to a line of the pattern would leave a sliver of a
+    // cell (slow and poorly conditioned): it moves onto the line. The cell
+    // gives ratios, which hardly change with such a small change of width.
+    const near = 0.25 * (hs.angle === 90 ? Math.min(hh, b / 2) : h45);
+    const onto = (e: number) => {
+      let best = e, d = near;
+      for (const q of pattern) if (Math.abs(q - e) < d) (d = Math.abs(q - e)), (best = q);
+      return best;
+    };
+    traces = st.traces.map((tr) => {
+      const l = onto(tr.cx - tr.wb / 2), r = onto(tr.cx + tr.wb / 2);
+      return r - l > tr.wb / 2 ? { ...tr, cx: (l + r) / 2, wb: r - l, wt: r - l } : tr;
+    });
+    const linesX: number[] = [...pattern];
+    const zonesX: Zone[] = [];
+    for (const tr of traces) {
+      linesX.push(tr.cx - tr.wb / 2, tr.cx + tr.wb / 2);
+      const hw = tr.wb / 2;
+      zonesX.push({ a: tr.cx - hw - hf, b: tr.cx + hw + hf, h: hf });
+    }
+    zonesX.push({ a: -Xh, b: Xh, h: hh });
     x = grid1d(-X, X, linesX, zonesX, Math.max(X / 8, hh), G);
     // y: every interface; fine at the traces and at the hatched planes
     const linesY = [L.yBot, L.yTop, 0, -hs.tp, -hs.tp - hs.backH];
@@ -275,7 +294,7 @@ function buildGrid(L: Layout, budget: number, scale: number): HatchGrid {
     hf = Math.min(hf * 1.1, Math.max(hf0, hBelow / 2));
     hh = Math.min(hh * 1.1, Lc / 2);
   }
-  return { x, y, z, Lc, snap };
+  return { x, y, z, Lc, snap, traces };
 }
 
 interface Cells {
@@ -844,6 +863,18 @@ export interface HatchOptions {
   tol?: number;
 }
 
+/** the layout with the traces as the grid has them */
+const onGrid = (L: Layout, g: HatchGrid): Layout => (g.traces ? { ...L, st: { ...L.st, traces: g.traces } } : L);
+
+/** The grid of the electric or magnetic parts (diagnostics, tests). */
+export function hatchGrid(p: Params, level: HatchLevel = 'live', kind: 'E' | 'M' = 'E'): HatchGrid {
+  const hs = hatchSpec(p);
+  if (!hs) throw new HatchError('Keine gehachte Fläche');
+  const L = layout(buildStructure(p), hs);
+  const lv = HATCH_LEVELS[level];
+  return kind === 'M' ? buildGrid(L, lv.mMax, lv.m) : buildGrid(L, lv.eMax, lv.e);
+}
+
 export function solveHatchPart(p: Params, part: HatchPart, level: HatchLevel = 'live', o: HatchOptions = {}): HatchPartResult {
   const t0 = performance.now();
   const st = buildStructure(p);
@@ -851,10 +882,11 @@ export function solveHatchPart(p: Params, part: HatchPart, level: HatchLevel = '
   if (!hs) throw new HatchError('Keine gehachte Fläche');
   const tol = o.tol ?? (part === 'E' || part === 'E0' ? 1e-7 : 1e-5);
   const lv = HATCH_LEVELS[level];
-  const L = layout(st, hs);
   if (part === 'M9') return edgeShare(st, hs, level, o, tol, t0);
   const mag = part === 'M' || part === 'Mh';
-  const g = mag ? buildGrid(L, o.scale ? Infinity : lv.mMax, o.scale ?? lv.m) : buildGrid(L, o.scale ? Infinity : lv.eMax, o.scale ?? lv.e);
+  const L0 = layout(st, hs);
+  const g = mag ? buildGrid(L0, o.scale ? Infinity : lv.mMax, o.scale ?? lv.m) : buildGrid(L0, o.scale ? Infinity : lv.eMax, o.scale ?? lv.e);
+  const L = onGrid(L0, g);
   const vacuum = part !== 'E';
   const all = variants(L, g);
   const vs = !mag ? all : part === 'M' ? all.slice(0, 1) : all.slice(1);
@@ -936,9 +968,10 @@ function blend(vs: { w: number }[], xs: number[][]): number[] {
 function edgeShare(st: Structure, hs: HatchSpec, level: HatchLevel, o: HatchOptions, tol: number, t0: number): HatchPartResult {
   const nC = st.nCond;
   const lv = HATCH_LEVELS[level];
-  const L9 = layout(st, { ...hs, angle: 90 });
+  const L90 = layout(st, { ...hs, angle: 90 });
+  const g9 = buildGrid(L90, o.scale ? Infinity : lv.mMax, o.scale ?? lv.m);
+  const L9 = onGrid(L90, g9);
   const keep = L9.st.traces.flatMap((tr) => [tr.cx - tr.wb / 2, tr.cx + tr.wb / 2]);
-  const g9 = buildGrid(L9, o.scale ? Infinity : lv.mMax, o.scale ?? lv.m);
   const c9 = classify(g9, (x, y, z) => material(L9, true, true, x, y, z));
   const mf = moveIndex(g9, planeMoves(L9, true, 'faces'), keep), me = moveIndex(g9, planeMoves(L9, true, 'edges'), keep);
   const d9 = 0.1 * Math.min(mf.hmin, me.hmin);

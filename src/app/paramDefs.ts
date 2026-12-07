@@ -159,12 +159,12 @@ export const NUM_DEFS: NumDef[] = [
   },
   {
     key: 'hatchBackH', advanced: true, kind: 'len', min: 0, max: 1, hardMin: 0, hardMax: 20,
-    symbol: () => 'Hₕ', label: () => 'Dielektrikum hinter der Fläche',
+    symbol: () => 'Hₕ', label: () => 'Dielektrikum dahinter',
     visible: hatched, sweepable: true, dim: 'hatchBack',
   },
   {
     key: 'hatchBackEr', advanced: true, kind: 'er', min: 1, max: 12, hardMin: 1, hardMax: 100,
-    symbol: () => 'εr,h', label: () => 'Hinter der Fläche',
+    symbol: () => 'εr,h', label: () => 'Permittivität dahinter',
     visible: (p) => hatched(p) && p.hatchBackH > 0, sweepable: true, dim: 'hatchBack',
   },
 ];

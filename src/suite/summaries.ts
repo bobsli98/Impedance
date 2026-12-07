@@ -25,6 +25,7 @@ export function traceSummary(r: ComputeResult, key: string, precise: boolean): T
     eeffOdd: b.eeffOdd,
     eeffEven: b.eeffEven,
     relErr: r.relErr,
+    ...(r.hatch ? { zSolid: r.hatch.solid.nCond === 2 ? r.hatch.solid.zdiff : r.hatch.solid.z0 } : {}),
   };
 }
 

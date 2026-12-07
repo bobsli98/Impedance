@@ -1,7 +1,7 @@
 import type { Params } from '../core/types';
 import type { ComputeResult, Quantity } from '../core/compute';
 import { estimate } from '../core/analytic';
-import { isDiff } from '../core/structure';
+import { isDiff, hatchOn } from '../core/structure';
 import { C0 } from '../core/solve';
 import { PRECISION_LEVELS, type Store } from '../app/store';
 import type { BatchRunner, Stage } from '../app/solverClient';
@@ -9,8 +9,10 @@ import { NUM_DEFS, DEF_BY_KEY, isShown, type NumKey } from '../app/paramDefs';
 import { fmt, fmtLen, UNIT_LABEL } from '../app/units';
 import { el, icon, toast, toggle } from './dom';
 
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
 /** line parameters shown in simple mode */
-const SIMPLE_ITEMS = new Set(['εeff', 'Laufzeit', 'L′', 'C′', 'Z_odd', 'Z_cm', 'εeff odd', 'Laufzeit odd']);
+const SIMPLE_ITEMS = new Set(['εeff', 'Laufzeit', 'L′', 'C′', 'Z_odd', 'Z_cm', 'εeff odd', 'Laufzeit odd', 'Z massiv', 'Δ Hatch']);
 
 export class ResultsPanel {
   readonly root: HTMLElement;
@@ -120,6 +122,20 @@ export class ResultsPanel {
     this.targetBtn.classList.add('busy');
     this.targetProgress.textContent = 'Suche …';
     let steps = 0;
+    // hatched planes: between the steps the unit cell is solved again, which takes a while
+    let lastStep = performance.now();
+    let stepText = 'Suche …';
+    const hatch = hatchOn(p0);
+    const tick = hatch
+      ? window.setInterval(() => {
+          if (!this.targetBtn.classList.contains('busy')) return window.clearInterval(tick);
+          if (performance.now() - lastStep > 1200) this.targetProgress.textContent = `${stepText} · gehachte Fläche wird gerechnet …`;
+        }, 400)
+      : 0;
+    const done = () => {
+      if (tick) window.clearInterval(tick);
+      this.targetBtn.classList.remove('busy');
+    };
     // polish on the chosen precision, so the precise result afterwards hits the target
     const levels = PRECISION_LEVELS[s.ui.precision];
     this.batch.run({ type: 'target', params: p0, key, quantity: q, target, levels }, (m) => {
@@ -127,9 +143,11 @@ export class ResultsPanel {
         steps++;
         const def = DEF_BY_KEY[key];
         const xv = def.kind === 'len' ? `${fmtLen(m.x, s.ui.unit)} ${UNIT_LABEL[s.ui.unit]}` : fmt(m.x, 4);
-        this.targetProgress.textContent = `Schritt ${steps}: ${def.symbol(p0)} = ${xv} → ${fmt(m.z, 5)} Ω`;
+        stepText = `Schritt ${steps}: ${def.symbol(p0)} = ${xv} → ${fmt(m.z, 5)} Ω`;
+        this.targetProgress.textContent = stepText;
+        lastStep = performance.now();
       } else if (m.type === 'target') {
-        this.targetBtn.classList.remove('busy');
+        done();
         const r = m.result;
         s.setParams({ [key]: r.value } as Partial<Params>);
         this.onPrecise();
@@ -139,7 +157,7 @@ export class ResultsPanel {
         if (r.ok) toast(`${def.symbol(p0)} = ${xv} → ${fmt(r.achieved, 5)} Ω`);
         else toast(`${r.message ?? 'Kein exaktes Ergebnis'} (${fmt(r.achieved, 4)} Ω)`, 'err');
       } else if (m.type === 'error') {
-        this.targetBtn.classList.remove('busy');
+        done();
         this.targetProgress.textContent = '';
         toast('Fehler: ' + m.message, 'err');
       }
@@ -193,7 +211,7 @@ export class ResultsPanel {
     const tv = diff ? s.ui.targetDiff : s.ui.target;
     if (document.activeElement !== this.targetInput) this.targetInput.value = fmt(tv, 4);
     const expert = s.ui.level === 'expert';
-    const keys = NUM_DEFS.filter((d) => d.sweepable && isShown(d, p, expert) && d.kind === 'len' && d.key !== 'offset');
+    const keys = NUM_DEFS.filter((d) => d.sweepable && isShown(d, p, expert) && d.kind === 'len' && d.key !== 'offset' && d.key !== 'hatchOffset');
     const prev = this.targetKey.value;
     this.targetKey.innerHTML = '';
     for (const d of keys) this.targetKey.append(el('option', { value: d.key }, [`${d.symbol(p)} – ${d.label(p)}`]));
@@ -220,6 +238,17 @@ export class ResultsPanel {
     this.heroValue.innerHTML = `${fmt(z, 5, true)}<span class="unit">Ω</span>`;
     const unc = isFinite(r.relErr) ? r.relErr * z : NaN;
     this.heroSub.innerHTML = `${this.last.stage === 'final' ? 'Präzise' : 'Live-Ergebnis'} · ±${fmt(Math.max(unc, 0.0005), 1)} Ω <span class="muted">(${fmt(r.relErr * 100, 1)} %)</span>`;
+    // hatched planes: where the value stands
+    const hs = r.hatch;
+    let hatchNote = '';
+    if (r.hatchError) hatchNote = `<div class="hatch-note err">Gehachte Fläche nicht berechenbar (${esc(r.hatchError)}): Wert für massive Fläche</div>`;
+    else if (r.hatchPending) hatchNote = `<div class="hatch-note pending"><span class="spinner"></span>Gehachte Fläche wird gerechnet … Wert für massive Fläche</div>`;
+    else if (hs?.approx) hatchNote = `<div class="hatch-note pending"><span class="spinner"></span>Hatch-Wirkung geschätzt (letzte Zellrechnung), wird nachgerechnet …</div>`;
+    else if (hs) {
+      const zs = lastDiff ? hs.solid.zdiff! : hs.solid.z0;
+      hatchNote = `<div class="hatch-note">mit gehachter Fläche · massiv ${fmt(zs, 4, true)} Ω (${z >= zs ? '+' : '−'}${fmt(Math.abs(z - zs), 3)} Ω)${hs.level === 'live' ? ' · Hatch-Zelle grob' : ''}</div>`;
+    }
+    this.heroSub.insertAdjacentHTML('beforeend', hatchNote);
 
     // target deviation
     if (lastDiff === diff) {
@@ -268,6 +297,26 @@ export class ResultsPanel {
       items.push(['λ bei 1 GHz', `${fmt(lam, 4, true)} mm`]);
       items.push(['λ/10 bei 1 GHz', `${fmt(lam / 10, 4, true)} mm`, 'Grenze für „elektrisch kurz“']);
     }
+    if (hs) {
+      const sb = hs.solid;
+      const zs = lastDiff ? sb.zdiff! : sb.z0;
+      const ratio = (a: number, b: number) => `× ${fmt(a / b, 4, true)}`;
+      const L = (m: number[]) => (lastDiff ? m[0] - m[1] : m[0]);
+      const C = (m: number[]) => (lastDiff ? m[0] - m[1] : m[0]);
+      const sg = z >= zs ? '+' : '−';
+      items.push(['Z massiv', `${fmt(zs, 5, true)} Ω`, 'Dieselbe Leitung über massiven Flächen'], [
+        'Δ Hatch',
+        `${sg}${fmt((Math.abs(z - zs) / zs) * 100, 3, true)} %`,
+        `Änderung der Impedanz durch die Öffnungen der gehachten Fläche: ${sg}${fmt(Math.abs(z - zs), 4)} Ω`,
+      ]);
+      items.push(['L′ / massiv', ratio(L(b.L), L(sb.L)), lastDiff ? 'Odd-Mode-Induktivität gegen massive Flächen' : 'Induktivitätsbelag gegen massive Flächen: das Magnetfeld greift durch die Öffnungen']);
+      items.push(['C′ / massiv', ratio(C(b.C), C(sb.C)), lastDiff ? 'Odd-Mode-Kapazität gegen massive Flächen' : 'Kapazitätsbelag gegen massive Flächen']);
+      const lo = hs.corr.loss;
+      const plane = lastDiff ? lo.planeOdd ?? lo.planeSe : lo.planeSe;
+      const trace = lastDiff ? lo.traceOdd ?? lo.traceSe : lo.traceSe;
+      items.push(['Verlust Fläche', `× ${fmt(plane, 3, true)}`, 'Leiterverluste in der Referenzfläche gegen massiv (Strom drängt sich in die Stege) – wirkt im Kanal-Tool']);
+      items.push(['Verlust Leiter', `× ${fmt(trace, 3, true)}`, 'Leiterverluste in der Leiterbahn gegen massive Flächen']);
+    }
     this.grid.innerHTML = '';
     const shown = expert ? items : items.filter(([k]) => SIMPLE_ITEMS.has(k));
     for (const [k, v, t, c] of shown) this.grid.append(el('div', { class: 'kv ' + (c ?? ''), title: t ?? '' }, [el('span', {}, [k]), el('b', {}, [v])]));
@@ -277,13 +326,16 @@ export class ResultsPanel {
     this.formulas.innerHTML = '';
     const tbl = el('table', { class: 'ftable' });
     tbl.append(el('tr', {}, [el('th', {}, ['Methode']), el('th', {}, [lastDiff ? 'Z_diff' : 'Z₀']), el('th', {}, ['Abw.'])]));
+    // the formulas know only solid planes: compared with the solid-plane field result
+    const zRef = hs ? (lastDiff ? hs.solid.zdiff! : hs.solid.z0) : z;
+    if (hs) tbl.append(el('tr', { class: 'solver' }, [el('td', {}, ['Feldlöser mit Hatch']), el('td', {}, [`${fmt(z, 5, true)} Ω`]), el('td', {}, ['—'])]));
     tbl.append(
-      el('tr', { class: 'solver' }, [el('td', {}, ['Feldlöser (FEM)']), el('td', {}, [`${fmt(z, 5, true)} Ω`]), el('td', {}, ['—'])]),
+      el('tr', { class: 'solver' }, [el('td', {}, [hs ? 'Feldlöser, massiv' : 'Feldlöser (FEM)']), el('td', {}, [`${fmt(zRef, 5, true)} Ω`]), el('td', {}, ['—'])]),
     );
     for (const e of est) {
       const ez = lastDiff ? e.zdiff : e.z0;
       if (ez === undefined) continue;
-      const dev = (ez - z) / z;
+      const dev = (ez - zRef) / zRef;
       const cls = Math.abs(dev) < 0.01 ? 'good' : Math.abs(dev) < 0.04 ? 'warn' : 'bad';
       tbl.append(
         el('tr', { title: e.note ?? '' }, [
@@ -296,9 +348,12 @@ export class ResultsPanel {
     this.formulas.append(tbl);
     const notes = est.filter((e) => e.note).map((e) => e.note!);
     if (notes.length) this.formulas.append(el('div', { class: 'muted small' }, ['* ' + notes.join(' · ')]));
+    if (hs) this.formulas.append(el('div', { class: 'muted small' }, ['Die Formeln gelten für massive Flächen.']));
 
     // solver info
     const lv = r.levels.join('+');
     this.info.innerHTML = `<span>${fmt(r.fine.nodes / 1000, 3)}k Knoten</span><span>Stufen ${lv}</span><span>${fmt(r.ms, 3)} ms</span><span>Richardson-extrapoliert</span>`;
+    if (hs && !hs.approx)
+      this.info.innerHTML += `<span>Hatch-Zelle ${hs.level === 'fine' ? 'fein' : 'grob'}: ${fmt(hs.corr.nodes / 1000, 3)}k Unbekannte, ${fmt(hs.corr.ms / 1000, 2)} s</span>`;
   }
 }

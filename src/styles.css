@@ -1630,3 +1630,36 @@ body.simple .mask-card .fold-btn {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------ hatched reference planes */
+.hatch-card .seg.full {
+  margin-bottom: 6px;
+}
+.hatch-card .subrow {
+  margin: 2px 0 6px;
+}
+.info-line .note {
+  margin-top: 4px;
+  color: var(--faint);
+}
+.info-line .warn {
+  margin-top: 4px;
+}
+.hatch-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.hatch-note.pending {
+  color: var(--accent);
+}
+.hatch-note.err {
+  color: var(--warn);
+}
+.hatch-note .spinner {
+  width: 9px;
+  height: 9px;
+  border-width: 1.5px;
+}
