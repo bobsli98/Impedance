@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { compute } from '../src/core/compute';
-import { striplineCohn, coupledStripline, microstripHJ } from '../src/core/analytic';
+import { striplineCohn, coupledStripline, microstripHJ, broadsideCohn, striplineWheeler, estimate } from '../src/core/analytic';
 import { DEFAULT_PARAMS } from '../src/app/defaults';
 import type { Params } from '../src/core/types';
 
@@ -46,6 +46,68 @@ describe('field solver vs. exact solutions', () => {
     }
   });
 
+  test.each([
+    [0.5, 0.1],
+    [0.8, 0.1],
+    [0.4, 0.2],
+  ])('broadside-coupled stripline t=0, w/b=%f s/b=%f (Cohn 1960, exact mapping)', (w, s) => {
+    const h = (1 - s) / 2;
+    const p: Params = { ...base, topology: 'broadside', diff: true, w, t: 0, h1: h, hs: s, h2: h, er1: 4, er2: 4, ers: 4, offset: 0 };
+    const r = compute(p, [3, 4]);
+    const ex = broadsideCohn(w, s, 1, 4);
+    expect(rel(r.best.zodd!, ex.zodd)).toBeLessThan(2e-4);
+    expect(rel(r.best.zeven!, ex.zeven)).toBeLessThan(2e-4);
+    // the formula table shows it for zero thickness only
+    const cohn = (q: Params) => estimate(q).find((e) => e.method.startsWith('Cohn 1960'));
+    expect(cohn(p)?.zodd).toBeCloseTo(ex.zodd, 9);
+    expect(cohn({ ...p, t: 0.005 })).toBeUndefined();
+  });
+});
+
+describe('closed forms against published data', () => {
+  // Rogers Corp., "Design equations for broadside and edgewise stripline" (Cohn 1960):
+  // laminate, εr, outer and centre dielectric, width (inch) → coupling D (dB), Z₀ = √(Z₀e·Z₀o) (Ω)
+  test.each([
+    ['RT/duroid 5880', 2.2, 0.031, 0.005, 0.2, 1.47, 9.83],
+    ['RT/duroid 6002', 2.94, 0.03, 0.005, 0.06, 1.88, 23.53],
+    ['RT/duroid 6006', 6.15, 0.05, 0.01, 0.1, 2.22, 17.5],
+    ['TMM 10', 9.2, 0.05, 0.015, 0.175, 2.82, 10.68],
+  ])('broadside: formula and field solver reproduce the %s example', (_name, er, outer, center, w, D, Z0) => {
+    const figs = (ze: number, zo: number) => ({ z0: Math.sqrt(ze * zo), d: 20 * Math.log10((ze + zo) / (ze - zo)) });
+    const c = broadsideCohn(w, center, 2 * outer + center, er);
+    const mm = 25.4;
+    const p: Params = { ...base, topology: 'broadside', diff: true, w: w * mm, t: 0, h1: outer * mm, hs: center * mm, h2: outer * mm, er1: er, er2: er, ers: er, offset: 0 };
+    const r = compute(p, [3, 4]).best;
+    for (const f of [figs(c.zeven, c.zodd), figs(r.zeven!, r.zodd!)]) {
+      expect(Math.abs(f.z0 - Z0)).toBeLessThan(0.015); // published to 0.01 Ω
+      expect(Math.abs(f.d - D)).toBeLessThan(0.006); // and 0.01 dB
+    }
+  });
+});
+
+describe('field solver vs. thick-strip formulas', () => {
+  test.each([
+    [0.2, 0.2, 0.035],
+    [0.1, 0.15, 0.035],
+    [0.15, 0.1, 0.018],
+    [0.5, 0.2, 0.07],
+  ])('centred stripline w=%f h=%f t=%f within the 0.5 % of Wheeler 1978', (w, h, t) => {
+    const p: Params = { ...base, topology: 'stripline', diff: false, w, t, h1: h, h2: h, er1: 4, er2: 4, symmetric: true };
+    expect(rel(compute(p, [3, 4]).best.z0, striplineWheeler(w, 2 * h + t, t, 4))).toBeLessThan(6e-3);
+  });
+
+  test('thick microstrip within the accuracy of Hammerstad-Jensen', () => {
+    for (const [w, h, t] of [[0.3, 0.17, 0.035], [0.1, 0.1, 0.035], [1.0, 0.5, 0.035], [0.3, 0.2, 0.07]]) {
+      const p: Params = { ...base, topology: 'microstrip', diff: false, w, t, h1: h, er1: 4.3 };
+      const r = compute(p, [3, 4]).best;
+      const hj = microstripHJ(w, h, t, 4.3);
+      expect(rel(r.z0, hj.z0)).toBeLessThan(3e-3);
+      expect(rel(r.eeff, hj.eeff)).toBeLessThan(5e-3);
+    }
+  });
+});
+
+describe('convergence', () => {
   test('Richardson extrapolation converges with refinement', () => {
     const p: Params = { ...base, topology: 'stripline', w: 0.2, t: 0, h1: 0.2, h2: 0.2, er1: 4, er2: 4 };
     const exact = striplineCohn(0.2, 0.4, 4);

@@ -237,7 +237,11 @@ export class ResultsPanel {
     this.hero.classList.toggle('stale', stale);
     this.heroValue.innerHTML = `${fmt(z, 5, true)}<span class="unit">Ω</span>`;
     const unc = isFinite(r.relErr) ? r.relErr * z : NaN;
-    this.heroSub.innerHTML = `${this.last.stage === 'final' ? 'Präzise' : 'Live-Ergebnis'} · ±${fmt(Math.max(unc, 0.0005), 1)} Ω <span class="muted">(${fmt(r.relErr * 100, 1)} %)</span>`;
+    // the numerical error of the solution only; what the manufacturing spread does is in the tolerance analysis
+    this.heroSub.innerHTML = `${this.last.stage === 'final' ? 'Präzise' : 'Live-Ergebnis'} · Rechenfehler ±${fmt(Math.max(unc, 0.0005), 1)} Ω <span class="muted">(${fmt(r.relErr * 100, 1)} %)</span>`;
+    this.heroSub.title =
+      'Geschätzter numerischer Fehler der Feldlösung (Unterschied der Netzstufen nach Richardson-Extrapolation). ' +
+      'Nicht enthalten: Fertigungsstreuung von Breite, Dicke, Höhe und εr – die zeigt die Toleranzanalyse unten.';
     // hatched planes: where the value stands
     const hs = r.hatch;
     let hatchNote = '';

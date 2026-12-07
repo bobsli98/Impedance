@@ -17,8 +17,11 @@ const METHOD_HTML = `
     <ul>
       <li><b>Leiterbahn:</b> Z und εeff aus dem 2D-Feldlöser des Leiterbahn-Profils (mit
       Verknüpfung zum Lagenaufbau), als Leitung der gewählten Länge. Die dielektrischen
-      Verluste folgen aus tan δ der Lagen zwischen den Bezugsebenen: C → C·(1 − j·tan δ),
-      die Leiterverluste aus dem Feld (siehe rechts).</li>
+      Verluste: C → C·(1 − j·tan δ<sub>eff</sub>) mit tan δ<sub>eff</sub> = Σ tan δ<sub>i</sub>·W<sub>i</sub>/W,
+      jedes Dielektrikum (H₁, H₂, Hₛ, Lötstopplack) gewichtet mit seinem Anteil an der
+      elektrischen Feldenergie aus dem Feldlöser. Luft ist verlustfrei – eine Microstrip hat
+      deshalb weniger dielektrische Verluste als tan δ ihres Substrats. Der Lötstopplack
+      bekommt tan δ des Substrats. Die Leiterverluste kommen aus dem Feld (siehe rechts).</li>
       <li><b>Via:</b> das Scheibenmodell des Via-Tools (axialsymmetrisch bzw. 3D-Feld) mit Pads,
       Antipads und Stubs, also auch die Resonanz eines Stubs.</li>
       <li><b>Leitung:</b> eine Leitung mit eigenen Werten, z. B. Kabel oder Steckverbinder;

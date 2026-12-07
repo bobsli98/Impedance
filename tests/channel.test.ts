@@ -5,7 +5,8 @@ import { sParams } from '../src/via/line';
 import { computeVia } from '../src/via/compute';
 import { DEFAULT_VIA } from '../src/via/defaults';
 import { presetStackup, DEFAULT_QUICK } from '../src/suite/stackup';
-import { sanitizeChannel, resolveChannel, segOf, channelKey, channelAutoName, chainText, layerTand } from '../src/channel/resolve';
+import { sanitizeChannel, resolveChannel, segOf, channelKey, channelAutoName, chainText, layerTand, traceTands, uniformTands } from '../src/channel/resolve';
+import { dielShares, effTand } from '../src/core/dielShare';
 import { analyseChannel, traceSummary } from '../src/suite/summaries';
 import { channelRow, reportModel } from '../src/suite/reportData';
 import { reportHTML } from '../src/suite/report';
@@ -202,6 +203,50 @@ describe('channels in the project', () => {
     const broken = channelRow({ ...c, params: ch([{ kind: 'via', ref: 'nope' }]) }, prj, st8);
     expect(broken.error).toMatch(/^Via 1:/);
     expect(broken.key).toBe('');
+  });
+});
+
+describe('dielectric loss by field energy', () => {
+  const ms = { ...DEFAULT_PARAMS, topology: 'microstrip' as const, diff: false, mask: false, er1: 4.3, w: 0.3, h1: 0.17, t: 0.035 };
+
+  test('the energy shares are those of the solver: ∂ln εeff/∂ln εr', () => {
+    // W_diel/W = εr·∂C/∂εr / C (the field is stationary in the energy)
+    const sh = dielShares(ms, 3);
+    const d = 1e-3;
+    const e0 = compute(ms, [2, 3]).best.eeff, e1 = compute({ ...ms, er1: ms.er1 * (1 + d) }, [2, 3]).best.eeff;
+    const ref = Math.log(e1 / e0) / Math.log(1 + d);
+    expect(sh.lower).toBeCloseTo(ref, 3);
+    expect(sh.air).toBeCloseTo(1 - sh.lower, 12);
+    expect(sh.air).toBeGreaterThan(0.1); // a microstrip has a good part of its field in the air
+    expect(sh.air).toBeLessThan(0.15);
+    // with solder mask: part of it in the mask; a stripline has none in air
+    const m = dielShares({ ...ms, mask: true }, 2);
+    expect(m.mask).toBeGreaterThan(0.02);
+    expect(m.lower + m.upper + m.between + m.mask + m.air).toBeCloseTo(1, 12);
+    const sl = dielShares({ ...DEFAULT_PARAMS, topology: 'stripline', diff: true, h1: 0.2, h2: 0.2, symmetric: true }, 2);
+    expect(sl.air).toBe(0);
+    expect(sl.lower + sl.upper).toBeCloseTo(1, 12);
+    expect(sl.lower).toBeGreaterThan(0.35);
+    expect(sl.upper).toBeGreaterThan(0.35);
+  }, 60000);
+
+  test('each dielectric of a linked trace gets its loss tangent, the line their energy-weighted mean', () => {
+    const s = structuredClone(presetStackup('8l')); // L1 S, L2 P, L3 S, L4 P, …, L7 P, L8 S
+    s.diel.forEach((d, i) => (d.tand = 0.01 * (i + 1)));
+    // L3: stripline, H₁ towards the plane below (L4), H₂ towards L2
+    expect(traceTands(s, 'stripline', 2, undefined, 0)).toMatchObject({ lower: 0.03, upper: 0.02 });
+    // L1: microstrip on the plane below; L8: on the plane above (mirrored)
+    expect(traceTands(s, 'microstrip', 0, undefined, 0).lower).toBeCloseTo(0.01, 12);
+    expect(traceTands(s, 'microstrip', 7, undefined, 0).lower).toBeCloseTo(0.07, 12);
+    // the segment's tanδ: air takes none
+    const sh = { lower: 0.6, upper: 0.2, between: 0, mask: 0, air: 0.2 };
+    expect(effTand(sh, { lower: 0.02, upper: 0.01, between: 0.5, mask: 0.5 })).toBeCloseTo(0.014, 12);
+    const model = { ...traceSummary(compute(ms, [1]), 'k', true), diel: sh };
+    const seg = segOf({ kind: 'trace', key: 'k', params: ms, tand: 0.02, tands: uniformTands(0.02), len: 10 }, { trace: () => model, via: () => undefined }, { ...DEFAULT_CHANNEL, diff: false })!;
+    expect(seg.kind === 'line' && seg.tand).toBeCloseTo(0.016, 12);
+    // a model from before (without shares) keeps the material's
+    const old = segOf({ kind: 'trace', key: 'k', params: ms, tand: 0.02, tands: uniformTands(0.02), len: 10 }, { trace: () => ({ ...model, diel: undefined }), via: () => undefined }, { ...DEFAULT_CHANNEL, diff: false })!;
+    expect(old.kind === 'line' && old.tand).toBe(0.02);
   });
 });
 

@@ -75,6 +75,9 @@ export class ChControls {
   /** the elements the cards were built for (none yet: not even an empty chain) */
   private sig: string | null = null;
   private addNote = el('div', { class: 'hint-line ch-add-note' });
+  /** shown while the project has no trace or via profiles to put into the chain */
+  private profNote = el('div', { class: 'hint-line ch-prof-note' });
+  private profSig = '';
   private diffSeg: { root: HTMLElement; sync: () => void };
   private condSw: { root: HTMLElement; sync: () => void };
   private foil = el('select', { class: 'ch-foil-sel', title: 'Kupferfolie: setzt die Rauheit' }) as HTMLSelectElement;
@@ -116,6 +119,7 @@ export class ChControls {
         add('Bauteil', 'Konzentriert: Querkapazität, Serien-L und -R (Pads, Koppelkondensator, ESD)', () => this.addPart()),
       ]),
       this.addNote,
+      this.profNote,
     ]);
     this.root = el('div', { class: 'controls' }, [
       el('section', { class: 'card' }, [
@@ -218,6 +222,26 @@ export class ChControls {
       c.root.classList.toggle('hi', id === this.hi);
     }
     this.syncAddNote();
+    this.syncProfNote();
+  }
+
+  /** a lasting hint with links when the project lacks trace or via profiles */
+  private syncProfNote(): void {
+    const noT = !this.cat.traces.length, noV = !this.cat.vias.length;
+    const sig = `${noT}${noV}`;
+    if (sig === this.profSig) return;
+    this.profSig = sig;
+    const link = (href: string, txt: string) => el('a', { href }, [txt]);
+    const parts: (Node | string)[] =
+      noT && noV
+        ? ['Das Projekt hat noch keine Leiterbahn- und Via-Profile: sie entstehen im ', link('./index.html', 'Leiterbahn-Tool'), ' und im ', link('./via.html', 'Via-Tool'), '. Leitungen und Bauteile mit eigenen Werten gehen auch ohne.']
+        : noT
+          ? ['Noch kein Leiterbahn-Profil im Projekt – im ', link('./index.html', 'Leiterbahn-Tool'), ' anlegen.']
+          : noV
+            ? ['Noch kein Via-Profil im Projekt – im ', link('./via.html', 'Via-Tool'), ' anlegen.']
+            : [];
+    this.profNote.replaceChildren(...parts);
+    this.profNote.style.display = parts.length ? '' : 'none';
   }
 
   private syncAddNote(): void {
@@ -504,7 +528,12 @@ export class ChControls {
     if (it.z !== null) parts.push(`Z ${fmt(it.z, 4)} Ω`);
     if (it.seg?.kind === 'line' && e.kind === 'trace') parts.push(`εeff ${fmt(it.seg.eeff, 3)}`);
     if (it.delay !== null) parts.push(`τ ${fmt(it.delay, 3)} ps`);
-    if (e.kind === 'trace' && it.tand !== undefined) parts.push(`tan δ ${fmt(it.tand, 2)}${it.tandFrom === 'Kanal' ? ' (Kanal)' : ''}`);
+    if (e.kind === 'trace' && it.tand !== undefined) {
+      // the line's effective tanδ: the dielectrics weighted with their share of the field energy (air is lossless)
+      const eff = it.seg?.kind === 'line' ? it.seg.tand : undefined;
+      const src = it.tandFrom === 'Kanal' ? ' (Kanal)' : '';
+      parts.push(eff !== undefined && Math.abs(eff - it.tand) > 0.01 * it.tand ? `tan δ ${fmt(it.tand, 2)}${src} → wirksam ${fmt(eff, 2)}` : `tan δ ${fmt(it.tand, 2)}${src}`);
+    }
     if (it.loss) parts.push(`IL ${fmt(it.loss.total, 2)} dB bei f_N`);
     const xp = this.ev?.an?.xt?.parts.find((q) => q.id === e.id);
     if (xp) parts.push(`Übersprechen: Spitze ${fmt(xp.peak * 100, 2)} %, ungünstigst ${fmt((xp.hi - xp.lo) * 100, 2)} %`);

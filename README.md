@@ -151,6 +151,36 @@ Gegen die exakte konforme Abbildung (Cohn, t=0) liegt die Abweichung bei
 Standardpräzision unter 0.03 %, auf der Stufe „Maximal“ im Bereich von 0.001 %.
 Die Tests in `tests/accuracy.test.ts` prüfen das.
 
+Die Angabe „Rechenfehler ±… Ω“ unter dem Ergebnis ist nur dieser numerische
+Fehler. Was die Fertigungsstreuung (Breite, Dicke, Höhe, εr) ausmacht, zeigt die
+**Toleranzanalyse** im unteren Bereich – sie ist in der Praxis viel größer.
+
+### Validierung gegen Literatur und veröffentlichte Daten
+
+Alle Vergleiche laufen als Tests (`tests/accuracy.test.ts`), Feldlöser auf
+Standardpräzision (Netzstufen 3+4):
+
+| Referenz | Fall | Abweichung des Feldlösers |
+|---|---|---|
+| Cohn, Stripline t = 0 (exakte konforme Abbildung) | w/b 0.2…2, εr 3.5…4.4 | < 0.03 % |
+| Cohn, gekoppelte Stripline t = 0 (exakt) | Odd/Even, drei Geometrien | < 0.03 % |
+| Cohn 1960, Broadside-gekoppelte Stripline t = 0 (exakt für w/b ≥ 0.35) | w/b 0.4…1.5 | < 0.01 % (Odd und Even) |
+| Rogers Corp., Broadside-Beispiele RT/duroid 5880, 6002, 6006, TMM 10 | Z₀ und Koppelfaktor | auf alle publizierten Stellen (0.01 Ω, 0.01 dB) |
+| Wheeler 1978, dicke Stripline (Formel ±0.5 %) | t = 18…70 µm | ≤ 0.5 % |
+| Hammerstad-Jensen, Microstrip t = 0 und dick (Formel ±0.2 % ohne Dicke) | w/h 0.5…5 | ≤ 0.3 % (Z₀), ≤ 0.5 % (εeff) |
+| Cohn/Wadell, dicke gekoppelte Stripline (Näherung) | Odd/Even | 1…2.5 % (Grenze der Formel) |
+
+Die Broadside-Formel (Cohn 1960) steht in der Formeltabelle, wenn T = 0, der
+Aufbau homogen und ohne Versatz ist. Für reale Kupferdicken gilt sie nicht: der
+Feldlöser zeigt, dass schon 5 µm Kupfer Z_diff um 2–5 % und 35 µm um 10–25 %
+senken (die Seitenflächen der Leiter koppeln mit). Quellen: S. B. Cohn, „Characteristic impedances of
+broadside-coupled strip transmission lines“, IRE Trans. MTT-8 (1960); Rogers
+Corp., *Design equations for broadside and edgewise stripline*; H. A. Wheeler,
+„Transmission-line properties of a strip line between parallel planes“, IEEE
+Trans. MTT-26 (1978); E. Hammerstad, Ø. Jensen, „Accurate models for microstrip
+computer-aided design“, IEEE MTT-S (1980); B. C. Wadell, *Transmission Line
+Design Handbook* (1991).
+
 Die Rechnung läuft in mehreren Web Workern parallel. Live gerechnet wird auf
 groben Netzen: Stufen 1+2 beim Ziehen, 2+3 nach dem Loslassen, typisch auf 0.05 %
 genau. Die präzise Lösung startet über den Knopf **Präzise berechnen**
@@ -464,6 +494,15 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
   zwischen den Ports. Leitungen mit dielektrischem Verlust
   (C → C·(1 − j·tan δ)) und Leiterverlust (Serien-R′ + jX′); Vias mit dem Scheibenmodell des Via-Tools; Bauteile
   als T-Glied (R/2 + L/2, C nach Masse, R/2 + L/2).
+- **Dielektrischer Verlust einer Leiterbahn:** G′/(ωC′) = tan δ_eff =
+  Σ tan δᵢ·Wᵢ/W. Jedes Dielektrikum des Querschnitts (H₁, H₂, Hₛ,
+  Lötstopplack) wird mit seinem Anteil an der elektrischen Feldenergie
+  gewichtet, die der Feldlöser aus der Lösung des Modes (Single-Ended bzw.
+  Odd-Mode) integriert. tan δᵢ ist der dickengewichtete Wert der Lagen auf
+  dieser Seite (Lagenaufbau), der Lötstopplack bekommt den des Substrats.
+  Luft ist verlustfrei: eine 50-Ω-Microstrip auf FR-4 hat etwa 13 % ihrer
+  Feldenergie in der Luft und entsprechend weniger dielektrische Dämpfung als
+  tan δ des Substrats. Die Karte der Leiterbahn zeigt dann „tan δ … → wirksam …“.
 - **Paare:** im Gegentakt gerechnet: jedes Element mit Zdiff/2 und der
   Odd-Mode-Laufzeit, die Ports mit Zdiff/2. Für symmetrische Paare ist das
   Sdd21 bzw. Sdd11.
@@ -498,7 +537,8 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
 - **Rechnen:** Die Modelle der Leiterbahnen (mit ∂L′/∂n), Vias und
   Aggressor-Querschnitte rechnet ein Worker in Standardpräzision (wie der Bericht) und hält sie im Browser vor.
 
-Geprüft wird in `tests/channel.test.ts`: eine angepasste Leitung lässt alles
+Geprüft wird in `tests/channel.test.ts`: die Energieanteile stimmen mit
+W_diel/W = ∂ln εeff/∂ln εr (aus zwei Feldlösungen) auf 10⁻³ überein; eine angepasste Leitung lässt alles
 durch, ein 60-Ω-Stück zeigt im TDR 60 Ω über seinen Rundlauf, die Dämpfung
 folgt α = π·f·√εeff·tan δ/c, ein Via in der Kette ist genau das Zweitor des
 Via-Tools, Querkapazität und Serienwiderstand wie analytisch, und ein

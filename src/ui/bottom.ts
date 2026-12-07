@@ -458,19 +458,24 @@ const METHOD_HTML = `
   <div>
     <h4>Genauigkeit</h4>
     <p>Jede Lösung wird auf zwei Netzstufen berechnet und per <b>Richardson-Extrapolation</b> (Fehler ∝ h²)
-    auf Netzweite null hochgerechnet. Validierung gegen exakte konforme Abbildungen (Cohn, t = 0):</p>
+    auf Netzweite null hochgerechnet. Validierung gegen exakte konforme Abbildungen (t = 0) und veröffentlichte Werte:</p>
     <table class="mini">
       <tr><th>Fall</th><th>Abweichung</th></tr>
-      <tr><td>Stripline, Stufen 3+4</td><td>0,01 %</td></tr>
-      <tr><td>Stripline, Stufen 5+6</td><td>0,001 %</td></tr>
-      <tr><td>Gekoppelte Stripline Z<sub>odd</sub>/Z<sub>even</sub></td><td>&lt; 0,002 %</td></tr>
+      <tr><td>Stripline (Cohn), Stufen 3+4</td><td>0,01 %</td></tr>
+      <tr><td>Stripline (Cohn), Stufen 5+6</td><td>0,001 %</td></tr>
+      <tr><td>Gekoppelte Stripline Z<sub>odd</sub>/Z<sub>even</sub> (Cohn)</td><td>&lt; 0,03 %</td></tr>
+      <tr><td>Broadside-Stripline (Cohn 1960), w/b ≥ 0,4</td><td>&lt; 0,01 %</td></tr>
+      <tr><td>Rogers-Beispiele Broadside (RT/duroid 5880, 6002, 6006, TMM 10)</td><td>alle Stellen (0,01 Ω / 0,01 dB)</td></tr>
+      <tr><td>Dicke Stripline (Wheeler 1978, Formel ±0,5 %)</td><td>≤ 0,5 %</td></tr>
+      <tr><td>Microstrip mit Dicke (Hammerstad-Jensen)</td><td>≤ 0,3 %</td></tr>
     </table>
     <p><b>Live und präzise:</b> Während man zieht, rechnet die App auf den Stufen 1+2, nach dem Loslassen auf 2+3.
     Diese Live-Werte liegen typisch innerhalb von 0,05 %. <b>Präzise berechnen</b> (Strg+Enter) rechnet mit der gewählten
     Präzision. Mit <i>Auto</i> geschieht das nach jeder Änderung. Bereits präzise gerechnete Parameter-Sätze kommen
     aus dem Cache, etwa bei Rückgängig/Wiederholen.</p>
-    <p class="muted">Die angezeigte Unsicherheit schätzt den Restfehler der Diskretisierung ab. Die reale Genauigkeit wird
-    durch die Eingabedaten (ε<sub>r</sub> bei Frequenz, Fertigungstoleranzen) begrenzt.</p>
+    <p class="muted">Der angezeigte <b>Rechenfehler</b> (±… Ω unter dem Ergebnis) schätzt nur den Restfehler der Diskretisierung
+    ab. Die reale Genauigkeit begrenzen die Eingabedaten: ε<sub>r</sub> bei der Frequenz und die Fertigungsstreuung von
+    Breite, Dicke und Höhe – deren Wirkung zeigt die <b>Toleranzanalyse</b>.</p>
   </div>
   <div>
     <h4>Differenzielle Größen</h4>
@@ -512,7 +517,9 @@ const METHOD_HTML = `
       <li><b>Lötstopplack und Embedded:</b> Korrektur der effektiven Permittivität je Mode.</li>
       <li><b>Stripline:</b> Cohn (exakt für T = 0), Wheeler für dicke Leiter. Asymmetrische Lagen und
       versetzte Paare werden als Summe der Kapazitäten beider Hälften gerechnet.</li>
-      <li><b>Broadside:</b> Odd-Mode-Wandmodell, Mittelebene als elektrische Wand.</li>
+      <li><b>Broadside:</b> Odd-Mode-Wandmodell mit der Mittelebene als elektrischer Wand; bei T = 0, homogen und ohne
+      Versatz zusätzlich Cohn 1960 (exakte Abbildung). Für reale Kupferdicken taugt Cohn nicht: schon 5 µm ändern
+      Z<sub>diff</sub> um einige Prozent, 35 µm um 10–25 %.</li>
     </ul>
     <p class="muted">Formeln setzen rechteckige Leiter voraus; Trapeze gehen mit ihrer mittleren Breite ein.
     Typische Abweichung zum Feldlöser: unter 1 % (Microstrip, Stripline), 1–3 % bei Paaren in geschichteten Medien.</p>

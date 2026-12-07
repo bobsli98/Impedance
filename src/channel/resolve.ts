@@ -13,6 +13,7 @@ import { DEFAULT_CHANNEL, type ChannelParams, type ChElement, type XtDir } from 
 import type { XtSol } from './xt';
 import type { Seg } from './model';
 import { MU0, type CondModel } from './loss';
+import { effTand, type DielShares } from '../core/dielShare';
 
 // ---------------------------------------------------------------- repair
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -60,7 +61,7 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
 // ---------------------------------------------------------------- resolve
 /** what the model of an element needs */
 export type ElInput =
-  | { kind: 'trace'; key: string; params: Params; tand: number; len: number; xt?: XtInput }
+  | { kind: 'trace'; key: string; params: Params; tand: number; tands: DielTands; len: number; xt?: XtInput }
   | { kind: 'via'; key: string; stack: Stackup; params: ViaParams }
   | { kind: 'line'; z: number; eeff: number; len: number; tand: number; ac: number }
   | { kind: 'part'; c: number; l: number; r: number };
@@ -83,7 +84,7 @@ export interface ElInfo {
   layerOut: number | null;
   /** "L3", "L1 → L6", "L1 → L6 (eigener Aufbau)" */
   layerText: string;
-  /** the trace's loss tangent and where it comes from */
+  /** the trace's loss tangent (of its dielectrics, thickness-weighted) and where it comes from */
   tand?: number;
   tandFrom?: string;
   input?: ElInput;
@@ -115,6 +116,53 @@ export function layerTand(s: Stackup, a: number, b = a): number | null {
   return h > 0 ? ht / h : null;
 }
 
+/** loss tangents of the dielectrics of a trace's cross-section (the regions of DielShares) */
+export interface DielTands {
+  lower: number;
+  upper: number;
+  between: number;
+  mask: number;
+}
+
+export const uniformTands = (t: number): DielTands => ({ lower: t, upper: t, between: t, mask: t });
+
+/** thickness-weighted tanδ from copper layer `layer` to the next plane (or the surface) in direction `dir` (+1: down, −1: up) */
+function sideTand(s: Stackup, layer: number, dir: 1 | -1): number | null {
+  const n = s.cu.length;
+  let h = 0, ht = 0;
+  for (let k = layer; k + dir >= 0 && k + dir < n; k += dir) {
+    const d = s.diel[Math.min(k, k + dir)];
+    h += d.h;
+    ht += d.h * d.tand;
+    if (s.cu[k + dir].role === 'plane') break;
+  }
+  return h > 0 ? ht / h : null;
+}
+
+const planeToward = (s: Stackup, layer: number, dir: 1 | -1): boolean => {
+  for (let k = layer + dir; k >= 0 && k < s.cu.length; k += dir) if (s.cu[k].role === 'plane') return true;
+  return false;
+};
+
+/**
+ * The loss tangents of the regions of a linked trace's cross-section, as the
+ * link maps them (suite/traceLink): H₁ on the side of the reference plane
+ * (below for a stripline), H₂ on the other, Hₛ between the layers of a
+ * broadside pair. The solder mask is taken like the substrate.
+ */
+export function traceTands(s: Stackup, topology: Params['topology'], idx: number, idx2: number | undefined, fallback: number): DielTands {
+  const or = (v: number | null) => v ?? fallback;
+  if (topology === 'broadside' && idx2 !== undefined) {
+    const up = Math.min(idx, idx2), low = Math.max(idx, idx2);
+    const bottom = or(sideTand(s, low, 1)), top = or(sideTand(s, up, -1));
+    const [own, other] = idx === low ? [bottom, top] : [top, bottom];
+    return { lower: own, upper: other, between: s.diel[up]?.tand ?? fallback, mask: own };
+  }
+  const dir: 1 | -1 = planeToward(s, idx, 1) || !planeToward(s, idx, -1) ? 1 : -1;
+  const lower = or(sideTand(s, idx, dir));
+  return { lower, upper: or(sideTand(s, idx, dir === 1 ? -1 : 1)), between: fallback, mask: lower };
+}
+
 export interface Resolved {
   items: ElInfo[];
   /** every element can be computed */
@@ -142,7 +190,8 @@ export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | '
       const lt = eff.idx !== null ? layerTand(shared, eff.idx, eff.idx2 ?? eff.idx) : null;
       info.tand = lt ?? p.tand;
       info.tandFrom = lt !== null ? 'Lagenaufbau' : 'Kanal';
-      info.input = { kind: 'trace', key: traceKey(eff.params), params: eff.params, tand: info.tand, len: el.len };
+      const tands = eff.idx !== null && lt !== null ? traceTands(shared, eff.params.topology, eff.idx, eff.idx2, lt) : uniformTands(info.tand);
+      info.input = { kind: 'trace', key: traceKey(eff.params), params: eff.params, tand: info.tand, tands, len: el.len };
       if (el.xt) {
         const x = (prj.xtalks ?? []).find((q) => q.id === el.xt!.ref);
         if (!x) info.xtWarn = 'Das Crosstalk-Profil des Aggressors gibt es nicht mehr – bleibt unberücksichtigt';
@@ -193,7 +242,7 @@ export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | '
 
 // ---------------------------------------------------------------- models
 /** a trace's line figures, with its conductors */
-export type TraceModel = TraceSummary & { cond?: CondModel };
+export type TraceModel = TraceSummary & { cond?: CondModel; diel?: DielShares };
 
 export interface ElModels {
   trace: (key: string) => TraceModel | undefined;
@@ -220,7 +269,8 @@ export function segOf(inp: ElInput, m: ElModels, p: Pick<ChannelParams, 'diff' |
   if (!s) return null;
   const z = p.diff ? s.zodd : s.z0, eeff = p.diff ? s.eeffOdd : s.eeff;
   if (z === undefined || eeff === undefined) return null;
-  const seg: Seg = { kind: 'line', z, eeff, len: inp.len, tand: inp.tand };
+  // the dielectric loss weights each dielectric's tanδ with its share of the field energy; air has none
+  const seg: Seg = { kind: 'line', z, eeff, len: inp.len, tand: s.diel ? effTand(s.diel, inp.tands) : inp.tand };
   const dLdn = p.diff ? s.cond?.dLdnOdd : s.cond?.dLdn;
   if (p.cond && s.cond && dLdn !== undefined) seg.cond = { dLdn, area: s.cond.area, sigma, rq: p.rq };
   return seg;

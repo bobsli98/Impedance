@@ -59,11 +59,15 @@ export interface Params {
   hatchBackGnd: boolean;
 }
 
+/** where a dielectric lies: on the reference side of the trace (H₁), on the far side (H₂), between the two traces of a broadside pair (Hₛ) */
+export type DielRole = 'lower' | 'upper' | 'between';
+
 export interface DielectricLayer {
   y0: number;
   y1: number;
   er: number;
   name: string;
+  role?: DielRole;
 }
 
 export interface TraceShape {

@@ -188,6 +188,16 @@
 .ch-add-note:empty {
   display: none;
 }
+.ch-prof-note {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  line-height: 1.45;
+}
+.ch-prof-note a {
+  color: var(--accent);
+}
 
 /* results */
 .ch-hero .xt-col:last-child .xt-lbl {

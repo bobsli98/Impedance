@@ -184,6 +184,30 @@ export function coupledStripline(w: number, s: number, b: number, t: number, er:
 }
 
 /**
+ * Broadside-coupled stripline (Cohn 1960): two zero-thickness strips of width
+ * w, centred between planes b apart, s apart from each other, one dielectric.
+ * The mapping gives w(k) in closed form; k is found from it, then
+ * Z₀e = η/2·K(k')/K(k) and Z₀o = η·π·s/(4·b·artanh k). Cohn states it for
+ * w/b ≥ 0.35 (below that the fringing fields of the two edges interact).
+ */
+export function broadsideCohn(w: number, s: number, b: number, er: number): { zeven: number; zodd: number } {
+  const wn = w / b, sn = s / b;
+  const wOf = (k: number) => {
+    const R = Math.sqrt((k * (k - sn)) / (1 - k * sn));
+    return (2 / Math.PI) * (Math.atanh(R) - sn * Math.atanh(R / k));
+  };
+  let lo = sn, hi = 1;
+  for (let i = 0; i < 200 && hi - lo > 1e-16; i++) {
+    const m = (lo + hi) / 2;
+    if (wOf(m) < wn) lo = m;
+    else hi = m;
+  }
+  const k = (lo + hi) / 2;
+  const eta = ETA0 / Math.sqrt(er);
+  return { zeven: (eta / 2) * kRatio(Math.sqrt(1 - k * k), k), zodd: (eta * Math.PI * sn) / (4 * Math.atanh(k)) };
+}
+
+/**
  * Offset coupled stripline, possibly with different dielectrics: like
  * striplineOffset, each half is half of a centred coupled stripline and the
  * per-mode capacitances are added. Exact in the symmetric limit of the
@@ -311,6 +335,13 @@ export function estimate(p: Params): Estimate[] {
       const odd1 = striplineOffset(wEff, t, p.h1, p.er1, hHalf, p.ers).z0;
       const odd2 = striplineOffset(wEff, t, h2, p.er2, hHalf, p.ers).z0;
       const asym = Math.abs(p.h1 - h2) > 1e-9 || p.er1 !== p.er2;
+      // Cohn's exact mapping: zero thickness, no offset, one dielectric. Only
+      // then: already 5 µm of copper change Zdiff by a few percent, 35 µm by 10–25 %
+      if (t === 0 && Math.abs(p.offset) < 1e-9 && !asym && p.ers === p.er1) {
+        const b = p.h1 + h2 + p.hs;
+        const c = broadsideCohn(wEff, p.hs, b, p.er1);
+        out.push({ method: 'Cohn 1960 (Broadside)', zdiff: 2 * c.zodd, zcomm: c.zeven / 2, zodd: c.zodd, zeven: c.zeven, eeffOdd: p.er1, eeffEven: p.er1, note: wEff / b < 0.35 ? 'außerhalb w/b ≥ 0,35' : undefined });
+      }
       out.push({
         method: 'Odd-Mode-Wandmodell',
         zdiff: odd1 + odd2,

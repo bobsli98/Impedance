@@ -15,7 +15,7 @@ type Job = ModelJob extends infer J ? (J extends ModelJob ? Omit<J, 'id'> : neve
 type Reply = { id: number; ok: true; model: Model } | { id: number; ok: false; error: string };
 
 // v2: the trace models carry their conductors
-const CACHE_KEY = 'channel-models2';
+const CACHE_KEY = 'channel-models3';
 const CACHE_MAX = 40;
 
 export class ModelCache implements ElModels {
@@ -31,7 +31,7 @@ export class ModelCache implements ElModels {
 
   constructor() {
     try {
-      localStorage.removeItem('channel-models');
+      for (const k of ['channel-models', 'channel-models2']) localStorage.removeItem(k);
       const o = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '[]');
       if (Array.isArray(o)) for (const [k, v] of o) if (typeof k === 'string' && v && typeof v === 'object') this.mem.set(k, v);
     } catch {

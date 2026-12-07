@@ -105,7 +105,7 @@ export function buildStructure(p: Params): Structure {
 
   switch (p.topology) {
     case 'microstrip': {
-      layers.push({ y0: 0, y1: h1, er: p.er1, name: 'Substrat' });
+      layers.push({ y0: 0, y1: h1, er: p.er1, name: 'Substrat', role: 'lower' });
       // outer layers are etched from above: the wide base always sits on the substrate
       cxs.forEach((cx, i) => traces.push(makeTrace(p, w, cx, h1, true, i + 1)));
       if (p.mask) {
@@ -120,8 +120,8 @@ export function buildStructure(p: Params): Structure {
       // etched on the cover's underside: the lower dielectric fills around it
       const onLower = p.traceOn === 'lower';
       const yi = onLower ? h1 : h1 + t;
-      layers.push({ y0: 0, y1: yi, er: p.er1, name: 'Substrat' });
-      layers.push({ y0: yi, y1: h1 + t + h2, er: p.er2, name: 'Deckschicht' });
+      layers.push({ y0: 0, y1: yi, er: p.er1, name: 'Substrat', role: 'lower' });
+      layers.push({ y0: yi, y1: h1 + t + h2, er: p.er2, name: 'Deckschicht', role: 'upper' });
       cxs.forEach((cx, i) => traces.push(makeTrace(p, w, cx, h1, onLower, i + 1)));
       dims.push(h2);
       break;
@@ -129,11 +129,11 @@ export function buildStructure(p: Params): Structure {
     case 'stripline': {
       const onLower = p.traceOn === 'lower';
       if (onLower) {
-        layers.push({ y0: 0, y1: h1, er: p.er1, name: 'Dielektrikum unten' });
-        layers.push({ y0: h1, y1: h1 + t + h2, er: p.er2, name: 'Dielektrikum oben' });
+        layers.push({ y0: 0, y1: h1, er: p.er1, name: 'Dielektrikum unten', role: 'lower' });
+        layers.push({ y0: h1, y1: h1 + t + h2, er: p.er2, name: 'Dielektrikum oben', role: 'upper' });
       } else {
-        layers.push({ y0: 0, y1: h1 + t, er: p.er1, name: 'Dielektrikum unten' });
-        layers.push({ y0: h1 + t, y1: h1 + t + h2, er: p.er2, name: 'Dielektrikum oben' });
+        layers.push({ y0: 0, y1: h1 + t, er: p.er1, name: 'Dielektrikum unten', role: 'lower' });
+        layers.push({ y0: h1 + t, y1: h1 + t + h2, er: p.er2, name: 'Dielektrikum oben', role: 'upper' });
       }
       cxs.forEach((cx, i) => traces.push(makeTrace(p, w, cx, h1, onLower, i + 1)));
       topGround = h1 + t + h2;
@@ -146,13 +146,13 @@ export function buildStructure(p: Params): Structure {
       const y2b = h1 + t + hs;
       const top = y2b + t + h2;
       if (p.coreBetween) {
-        layers.push({ y0: 0, y1: h1 + t, er: p.er1, name: 'Dielektrikum unten' });
-        layers.push({ y0: h1 + t, y1: y2b, er: p.ers, name: 'Kern (zwischen)' });
-        layers.push({ y0: y2b, y1: top, er: p.er2, name: 'Dielektrikum oben' });
+        layers.push({ y0: 0, y1: h1 + t, er: p.er1, name: 'Dielektrikum unten', role: 'lower' });
+        layers.push({ y0: h1 + t, y1: y2b, er: p.ers, name: 'Kern (zwischen)', role: 'between' });
+        layers.push({ y0: y2b, y1: top, er: p.er2, name: 'Dielektrikum oben', role: 'upper' });
       } else {
-        layers.push({ y0: 0, y1: h1, er: p.er1, name: 'Dielektrikum unten' });
-        layers.push({ y0: h1, y1: y2b + t, er: p.ers, name: 'Prepreg (zwischen)' });
-        layers.push({ y0: y2b + t, y1: top, er: p.er2, name: 'Dielektrikum oben' });
+        layers.push({ y0: 0, y1: h1, er: p.er1, name: 'Dielektrikum unten', role: 'lower' });
+        layers.push({ y0: h1, y1: y2b + t, er: p.ers, name: 'Prepreg (zwischen)', role: 'between' });
+        layers.push({ y0: y2b + t, y1: top, er: p.er2, name: 'Dielektrikum oben', role: 'upper' });
       }
       // with the core between, trace 1 sits on the core's underside (base up)
       traces.push(makeTrace(p, w, -p.offset / 2, y1b, !p.coreBetween, 1));
