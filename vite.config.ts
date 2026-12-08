@@ -11,6 +11,6 @@ export default defineConfig({
   build: {
     target: 'es2022',
     // one page per tool of the suite
-    rollupOptions: { input: { main: 'index.html', via: 'via.html', xtalk: 'xtalk.html', channel: 'channel.html' } },
+    rollupOptions: { input: { main: 'index.html', via: 'via.html', xtalk: 'xtalk.html', channel: 'channel.html', board: 'board.html' } },
   },
 });

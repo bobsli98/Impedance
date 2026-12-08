@@ -10,7 +10,14 @@ import './suite.css';
 import { tl } from '../i18n';
 import { numText, parseNum } from '../ui/numText';
 
-export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s: Stackup) => void): void {
+export interface EditorOptions {
+  /** the copper layers are given (a board's): no presets, no adding or removing, names and roles fixed */
+  fixed?: boolean;
+  /** text in place of the note about the suite */
+  note?: string;
+}
+
+export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s: Stackup) => void, opts: EditorOptions = {}): void {
   let s: Stackup = structuredClone(start);
   const body = el('tbody');
   const total = el('span', { class: 'stk-total' });
@@ -56,13 +63,14 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
     const z = layerZ(s);
     const rows: HTMLElement[] = [];
     s.cu.forEach((c, i) => {
-      const name = el('input', { type: 'text', class: 'stk-name', value: c.name, maxlength: '24' }) as HTMLInputElement;
+      const name = el('input', { type: 'text', class: 'stk-name', value: c.name, maxlength: '24', readonly: !!opts.fixed }) as HTMLInputElement;
       name.addEventListener('change', () => {
         c.name = name.value.replace(/[<>&"]/g, '').trim() || 'L' + (i + 1);
         s.preset = 'custom';
       });
       const role = el('select', {}, [el('option', { value: 'signal' }, ['Signal']), el('option', { value: 'plane' }, [tl('Ebene (Masse/Versorgung)')])]) as HTMLSelectElement;
       role.value = c.role;
+      if (opts.fixed) role.hidden = true;
       role.addEventListener('change', () => {
         c.role = role.value as CopperRole;
         s.preset = 'custom';
@@ -87,7 +95,7 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
           el('td', {}, []),
           el('td', {}, []),
           el('td', { class: 'muted small' }, [`z ${fmt(toUnit(z.cuTop[i], unit), 4)}`]),
-          el('td', { class: 'stk-act' }, [add, del]),
+          el('td', { class: 'stk-act' }, opts.fixed ? [] : [add, del]),
         ]),
       );
       if (i < s.diel.length) {
@@ -133,9 +141,10 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
   const cancel = el('button', { type: 'button', class: 'btn ghost' }, [tl('Abbrechen')]);
   cancel.addEventListener('click', close);
   const dialog = el('div', { class: 'modal stk-modal', role: 'dialog', 'aria-label': tl('Lagenaufbau bearbeiten') }, [
-    el('header', { class: 'modal-head' }, [el('h3', {}, [tl('Lagenaufbau')]), presetSel]),
+    el('header', { class: 'modal-head' }, [el('h3', {}, [tl('Lagenaufbau')]), opts.fixed ? null : presetSel]),
     el('p', { class: 'muted small' }, [
-      tl('Gilt für die ganze Suite: das Via-Tool rechnet mit dem vollständigen Aufbau. Ebenen bekommen dort, wo ein Via sie durchquert, ein Antipad. Zwischen den Kupferstrukturen einer Lage liegt das Harz des angrenzenden Prepregs.'),
+      opts.note ??
+        tl('Gilt für die ganze Suite: das Via-Tool rechnet mit dem vollständigen Aufbau. Ebenen bekommen dort, wo ein Via sie durchquert, ein Antipad. Zwischen den Kupferstrukturen einer Lage liegt das Harz des angrenzenden Prepregs.'),
     ]),
     el('div', { class: 'stk-scroll' }, [el('table', { class: 'stk-table' }, [body])]),
     el('footer', { class: 'modal-foot' }, [total, el('div', { class: 'tb-spacer' }), cancel, apply]),

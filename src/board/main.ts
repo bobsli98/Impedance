@@ -1,0 +1,695 @@
+// The layout check: an IPC-2581 file in, the impedance of every trace out,
+// from the copper it actually has above and below. Shows where a trace has
+// no reference, crosses a gap or a split, changes reference, jumps in
+// impedance or leaves its pair partner. The file is read in the browser.
+
+import '../styles.css';
+import './board.css';
+import { el, icon, segmented, toggle, toast } from '../ui/dom';
+import { fmt, fmtLen, UNIT_LABEL, type LengthUnit } from '../app/units';
+import { suiteNav } from '../suite/nav';
+import { sitePage } from '../suite/site';
+import { openStackupEditor } from '../suite/stackupEditor';
+import { saveStackup, sanitizeStackup, layerZ, type Stackup } from '../suite/stackup';
+import { tl, workerName } from '../i18n';
+import { parseNum } from '../ui/numText';
+import type { BoardResponse } from './board.worker';
+import type { BoardData } from './load';
+import { evaluate, DEFAULT_TARGETS, ISSUE_ORDER, SEVERITY, type Evaluation, type IssueKind, type Targets } from './evaluate';
+import { stackFromFile, fits } from './stack';
+import { BoardView, BINS, NOREF_COLOR, PLANE_TRACE_COLOR, binOf, type Hit } from './view';
+import { KIND_LABEL, KIND_HELP, issueText, type Names } from './texts';
+import { FAR } from './analyze';
+import { demoBoard } from './demo';
+
+// ------------------------------------------------------------------ state
+const TARGET_KEY = 'board-targets';
+const UNIT_KEY = 'board-unit';
+const stackKey = (name: string, n: number) => `board-stack:${name}:${n}`;
+
+function loadJSON<T>(key: string): T | null {
+  try {
+    const s = localStorage.getItem(key);
+    return s ? (JSON.parse(s) as T) : null;
+  } catch {
+    return null;
+  }
+}
+function saveJSON(key: string, v: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    /* private mode */
+  }
+}
+
+function sanitizeTargets(r: Partial<Targets> | null): Targets {
+  const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  return {
+    zse: num(r?.zse, 5, 500, DEFAULT_TARGETS.zse),
+    zdiff: num(r?.zdiff, 10, 1000, DEFAULT_TARGETS.zdiff),
+    tol: num(r?.tol, 0.01, 0.5, DEFAULT_TARGETS.tol),
+    minLen: num(r?.minLen, 0, 50, DEFAULT_TARGETS.minLen),
+  };
+}
+
+let data: BoardData | null = null;
+let stack: Stackup | null = null;
+let stackNote = { guessed: false, erMissing: false, edited: false };
+let targets = sanitizeTargets(loadJSON<Targets>(TARGET_KEY));
+let unit: LengthUnit = ((): LengthUnit => {
+  const u = localStorage.getItem(UNIT_KEY);
+  return u === 'mil' || u === 'um' ? u : 'mm';
+})();
+let ev: Evaluation | null = null;
+let netQuery = '';
+let tab: 'issues' | 'nets' = 'issues';
+const kinds = new Set<IssueKind>(ISSUE_ORDER.filter((k) => k !== 'antipad'));
+
+const view = new BoardView();
+view.st.kinds = kinds as Set<string>;
+
+const names = (): Names => ({
+  net: (n) => (data && n >= 0 ? data.nets[n] || tl('(ohne Netz)') : '–'),
+  layer: (l) => (data && l >= 0 ? data.layers[l].name : '–'),
+  unit,
+});
+/** a reference: its layer, and the net of the copper there unless the layer is named after it */
+const refName = (l: number, n: number) => {
+  const nm = names(), a = nm.layer(l), b = n >= 0 ? nm.net(n) : '';
+  return b && b !== a ? `${a} (${b})` : a;
+};
+const L = (mm: number, d = 3) => `${fmtLen(mm, unit, d)} ${UNIT_LABEL[unit]}`;
+const ohm = (z: number) => (isFinite(z) ? `${fmt(z, 3)} Ω` : '–');
+
+// ------------------------------------------------------------------ the file
+let worker: Worker | null = null;
+const progress = el('div', { class: 'bd-progress', hidden: true }, [el('div', { class: 'bd-progress-bar' }), el('span', { class: 'bd-progress-text' })]);
+
+function setProgress(text: string | null, f = 0): void {
+  progress.hidden = text === null;
+  if (text === null) return;
+  (progress.firstChild as HTMLElement).style.width = `${Math.round(Math.min(1, Math.max(0, f)) * 100)}%`;
+  (progress.lastChild as HTMLElement).textContent = text;
+}
+
+function load(file: Blob, name: string): void {
+  worker?.terminate();
+  worker = new Worker(new URL('./board.worker.ts', import.meta.url), { type: 'module', name: workerName() });
+  setProgress(tl('Datei lesen'), 0);
+  worker.onmessage = (e: MessageEvent<BoardResponse>) => {
+    const m = e.data;
+    if (m.kind === 'progress') setProgress(m.stage, m.f);
+    else if (m.kind === 'error') {
+      setProgress(null);
+      toast(m.error, 'err', 7000);
+      worker?.terminate();
+      worker = null;
+    } else {
+      setProgress(null);
+      worker?.terminate();
+      worker = null;
+      opened(m.data, m.ms);
+    }
+  };
+  worker.onerror = (e) => {
+    e.preventDefault();
+    setProgress(null);
+    toast(tl('Die Datei konnte nicht gelesen werden (zu groß für den Speicher?).'), 'err', 7000);
+  };
+  worker.postMessage({ file, name });
+}
+
+let loadMs = 0;
+function opened(d: BoardData, ms: number): void {
+  data = d;
+  loadMs = ms;
+  view.st.selNet = -1;
+  view.st.selIssue = -1;
+  view.st.layer = firstSignalLayer(d);
+  const stored = loadJSON<Stackup>(stackKey(d.name, d.layers.length));
+  const fromFile = stackFromFile(d.layers, d.stack, fillRatios(d));
+  if (stored && fits(sanitizeStackup(stored), d.layers.length)) {
+    stack = sanitizeStackup(stored);
+    stackNote = { guessed: fromFile.guessed, erMissing: fromFile.erMissing, edited: true };
+  } else {
+    stack = fromFile.stack;
+    stackNote = { guessed: fromFile.guessed, erMissing: fromFile.erMissing, edited: false };
+  }
+  view.setData(d);
+  recompute();
+  renderAll();
+  if (fromFile.guessed && !stackNote.edited) setTimeout(() => toast(tl('Die Datei enthält keine Lagendicken. Bitte den Lagenaufbau eingeben, bis dahin gilt ein gleichmäßiger Aufbau von 1,6 mm.'), 'err', 8000), 300);
+}
+
+/** share of the board each copper layer covers */
+function fillRatios(d: BoardData): number[] {
+  return d.rasters.map((r) => {
+    let n = 0;
+    for (let i = 0; i < r.length; i++) if (r[i]) n++;
+    return n / r.length;
+  });
+}
+
+/** the layer with the most trace length */
+function firstSignalLayer(d: BoardData): number {
+  const len = new Float64Array(d.layers.length);
+  const T = d.traces;
+  for (let s = 0; s < T.n; s++) if (!d.plane[T.net[s]]) len[T.layer[s]] += Math.hypot(T.xy[4 * s + 2] - T.xy[4 * s], T.xy[4 * s + 3] - T.xy[4 * s + 1]);
+  let best = 0;
+  len.forEach((v, i) => v > len[best] && (best = i));
+  return best;
+}
+
+function recompute(): void {
+  if (!data || !stack) {
+    ev = null;
+    view.setEvaluation(null, targets);
+    return;
+  }
+  ev = evaluate(data, stack, targets);
+  view.setEvaluation(ev, targets);
+}
+
+// ------------------------------------------------------------------ left: file
+const fileInput = el('input', { type: 'file', accept: '.xml,.cvg,.ipc,.2581,.gz,application/xml,text/xml', hidden: true }) as HTMLInputElement;
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files?.[0];
+  if (f) load(f, f.name);
+  fileInput.value = '';
+});
+const drop = el('button', { type: 'button', class: 'bd-drop' }, [
+  icon('upload'),
+  el('b', {}, [tl('IPC-2581-Datei öffnen')]),
+  el('span', {}, [tl('oder hierher ziehen (.xml, .cvg)')]),
+]);
+drop.addEventListener('click', () => fileInput.click());
+const demoBtn = el('button', { type: 'button', class: 'btn small ghost' }, [tl('Beispiel-Board laden')]);
+demoBtn.addEventListener('click', () => load(new Blob([demoBoard()], { type: 'text/xml' }), tl('Beispiel-Board')));
+const fileInfo = el('div', { class: 'bd-fileinfo' });
+const fileCard = el('section', { class: 'card' }, [
+  el('div', { class: 'card-head' }, [el('h3', {}, [tl('Layout')])]),
+  drop,
+  fileInput,
+  progress,
+  fileInfo,
+  el('div', { class: 'bd-row' }, [demoBtn]),
+  el('p', { class: 'muted small' }, [tl('Die Datei wird nur in deinem Browser gelesen und nirgends hochgeladen. Altium, Allegro, PADS, Zuken, KiCad und andere schreiben IPC-2581 (Rev. A–C).')]),
+]);
+
+function renderFile(): void {
+  if (!data) {
+    fileInfo.replaceChildren();
+    return;
+  }
+  const d = data;
+  const traced = new Set<number>();
+  for (let s = 0; s < d.traces.n; s++) if (!d.plane[d.traces.net[s]]) traced.add(d.traces.net[s]);
+  const pairs = [...d.partner].filter((p, i) => p > i).length;
+  const row = (k: string, v: string) => el('div', { class: 'bd-kv' }, [el('span', {}, [k]), el('b', {}, [v])]);
+  fileInfo.replaceChildren(
+    el('div', { class: 'bd-filename', title: d.name }, [d.name]),
+    row(tl('Erzeugt von'), d.software || '–'),
+    row(tl('Kupferlagen'), String(d.layers.length)),
+    row(tl('Signalnetze'), `${traced.size}${pairs ? tl` · ${pairs} Paare` : ''}`),
+    row(tl('Leiterbahn-Stücke'), String(d.traces.n)),
+    row(tl('Raster'), `${L(d.grid.c, 2)} · ${(loadMs / 1000).toFixed(1)} s`),
+    ...d.notes.map((n) => el('p', { class: 'bd-note' }, ['⚠ ', n])),
+  );
+}
+
+// ------------------------------------------------------------------ left: stackup
+const stackBody = el('div', { class: 'bd-stack' });
+const editBtn = el('button', { type: 'button', class: 'btn small' }, [tl('Lagen definieren …')]);
+editBtn.addEventListener('click', () => {
+  if (!data || !stack) return;
+  openStackupEditor(
+    stack,
+    unit,
+    (s) => {
+      stack = s;
+      stackNote.edited = true;
+      saveJSON(stackKey(data!.name, data!.layers.length), s);
+      recompute();
+      renderAll();
+    },
+    { fixed: true, note: tl('Die Kupferlagen kommen aus der Datei. Dicken und εr bestimmen die Abstände zu den Referenzflächen und damit die Impedanz.') },
+  );
+});
+const toSuiteBtn = el('button', { type: 'button', class: 'btn small ghost', title: tl('Diesen Lagenaufbau für Leiterbahn, Via, Crosstalk und Kanal übernehmen') }, [tl('Für die Suite übernehmen')]);
+toSuiteBtn.addEventListener('click', () => {
+  if (!stack) return;
+  if (!confirm(tl('Den Lagenaufbau der Suite durch den dieses Boards ersetzen?'))) return;
+  saveStackup({ ...stack, cu: stack.cu.map((c) => ({ ...c })) });
+  toast(tl('Lagenaufbau übernommen: die anderen Werkzeuge rechnen jetzt damit.'));
+});
+const fromFileBtn = el('button', { type: 'button', class: 'btn small ghost', title: tl('Eigene Änderungen verwerfen') }, [tl('Aus der Datei')]);
+fromFileBtn.addEventListener('click', () => {
+  if (!data) return;
+  const f = stackFromFile(data.layers, data.stack, fillRatios(data));
+  stack = f.stack;
+  stackNote = { guessed: f.guessed, erMissing: f.erMissing, edited: false };
+  try {
+    localStorage.removeItem(stackKey(data.name, data.layers.length));
+  } catch {
+    /* private mode */
+  }
+  recompute();
+  renderAll();
+});
+const stackCard = el('section', { class: 'card' }, [
+  el('div', { class: 'card-head' }, [el('h3', {}, [tl('Lagenaufbau')])]),
+  stackBody,
+  el('div', { class: 'bd-row' }, [editBtn, fromFileBtn, toSuiteBtn]),
+]);
+
+function renderStack(): void {
+  const on = !!(data && stack);
+  for (const b of [editBtn, toSuiteBtn, fromFileBtn]) (b as HTMLButtonElement).disabled = !on;
+  fromFileBtn.classList.toggle('hidden', !stackNote.edited);
+  if (!data || !stack) {
+    stackBody.replaceChildren(el('p', { class: 'muted small' }, [tl('Kommt aus der Datei; fehlen Dicken oder εr, gibst du sie hier ein.')]));
+    return;
+  }
+  const s = stack;
+  const z = layerZ(s);
+  const rows: HTMLElement[] = [];
+  s.cu.forEach((c, i) => {
+    rows.push(
+      el('tr', { class: 'cu' + (i === view.st.layer ? ' on' : '') }, [
+        el('td', { class: 'nm', title: data!.layers[i].name }, [c.name]),
+        el('td', { class: 'num' }, [L(c.t)]),
+        el('td', { class: 'muted' }, [data!.layers[i].negative ? tl('negativ') : c.role === 'plane' ? tl('Fläche') : '']),
+      ]),
+    );
+    if (i < s.diel.length)
+      rows.push(el('tr', { class: 'diel' }, [el('td', {}, []), el('td', { class: 'num' }, [L(s.diel[i].h)]), el('td', { class: 'muted' }, [`εr ${fmt(s.diel[i].er, 3)}`])]));
+  });
+  const notes: HTMLElement[] = [];
+  if (stackNote.guessed && !stackNote.edited) notes.push(el('p', { class: 'bd-warn' }, [tl('Die Datei enthält keine Dicken: gleichmäßiger Aufbau von 1,6 mm angenommen. Bitte die Lagen definieren.')]));
+  else if (stackNote.erMissing && !stackNote.edited) notes.push(el('p', { class: 'bd-warn' }, [tl('εr fehlt in der Datei: 4,2 angenommen. Bitte prüfen.')]));
+  stackBody.replaceChildren(
+    ...notes,
+    el('table', { class: 'bd-stack-table' }, [el('tbody', {}, rows)]),
+    el('p', { class: 'muted small' }, [tl`Gesamt ${L(z.H)}${stackNote.edited ? tl(' · bearbeitet') : tl(' · aus der Datei')}`]),
+  );
+}
+
+// ------------------------------------------------------------------ left: targets
+function numField(label: string, get: () => number, set: (v: number) => void, suffix: string, title?: string): HTMLElement {
+  const inp = el('input', { type: 'text', class: 'bd-num', value: fmt(get(), 4), title }) as HTMLInputElement;
+  inp.addEventListener('change', () => {
+    const v = parseNum(inp.value);
+    if (isFinite(v)) set(v);
+    targets = sanitizeTargets(targets);
+    inp.value = fmt(get(), 4);
+    saveJSON(TARGET_KEY, targets);
+    recompute();
+    renderAll();
+  });
+  inp.addEventListener('keydown', (e) => e.key === 'Enter' && inp.blur());
+  return el('label', { class: 'bd-field', title }, [el('span', {}, [label]), inp, el('em', {}, [suffix])]);
+}
+const targetCard = el('section', { class: 'card' }, [
+  el('div', { class: 'card-head' }, [el('h3', {}, [tl('Ziel')])]),
+  el('div', { class: 'bd-fields' }, [
+    numField('Single-ended', () => targets.zse, (v) => (targets.zse = v), 'Ω'),
+    numField(tl('Differenziell'), () => targets.zdiff, (v) => (targets.zdiff = v), 'Ω'),
+    numField(tl('Toleranz'), () => targets.tol * 100, (v) => (targets.tol = v / 100), '± %'),
+    numField(tl('Ab Länge'), () => targets.minLen, (v) => (targets.minLen = v), 'mm', tl('Kürzere Befunde werden nicht gelistet (außer Lücken und Splits)')),
+  ]),
+  el('p', { class: 'muted small' }, [tl('Paare erkennt das Werkzeug an den Netznamen (…_P/…_N, …+/…−, …DP/…DM). Flächen- und Versorgungsnetze werden nicht bewertet.')]),
+]);
+
+// ------------------------------------------------------------------ display
+const layerSel = el('select', { class: 'bd-layer-sel' }) as HTMLSelectElement;
+layerSel.addEventListener('change', () => {
+  view.st.layer = Number(layerSel.value);
+  view.draw();
+  renderStack();
+  renderLists();
+  syncTitle();
+});
+const refsToggle = toggle(tl('Nachbarlagen zeigen'), () => view.st.showRefs, (v) => {
+  view.st.showRefs = v;
+  view.draw();
+});
+const viasToggle = toggle(tl('Vias'), () => view.st.showVias, (v) => {
+  view.st.showVias = v;
+  view.draw();
+});
+const netSearch = el('input', { type: 'search', class: 'bd-search', placeholder: tl('Netz suchen …') }) as HTMLInputElement;
+netSearch.addEventListener('input', () => {
+  netQuery = netSearch.value.trim();
+  applyNetFilter();
+});
+function applyNetFilter(): void {
+  if (!data || !netQuery) view.st.netFilter = null;
+  else {
+    const q = netQuery.toLowerCase();
+    const set = new Set<number>();
+    data.nets.forEach((n, i) => n.toLowerCase().includes(q) && set.add(i));
+    view.st.netFilter = set;
+  }
+  view.refilter();
+  renderLists();
+}
+const unitSeg = segmented<LengthUnit>(
+  [
+    { value: 'mm', label: 'mm' },
+    { value: 'mil', label: 'mil' },
+  ],
+  () => unit,
+  (u) => {
+    unit = u;
+    localStorage.setItem(UNIT_KEY, u);
+    unitSeg.sync();
+    renderAll();
+  },
+  'small',
+);
+function renderLayerSel(): void {
+  layerSel.replaceChildren(el('option', { value: '-1' }, [tl('Alle Lagen')]));
+  data?.layers.forEach((l, i) => layerSel.append(el('option', { value: String(i) }, [`${i + 1} · ${l.name}`])));
+  layerSel.value = String(view.st.layer);
+  layerSel.disabled = !data;
+}
+
+// ------------------------------------------------------------------ centre
+const fitBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl('Ganzes Board zeigen') }, [icon('fit')]);
+fitBtn.addEventListener('click', () => view.fit());
+const toolbar = el('div', { class: 'view-toolbar bd-toolbar' }, [
+  el('label', { class: 'bd-layer' }, [el('span', { class: 'muted' }, [tl('Lage')]), layerSel]),
+  refsToggle.root,
+  viasToggle.root,
+  el('div', { class: 'tb-spacer' }),
+  fitBtn,
+]);
+refsToggle.root.title = tl('Das Kupfer der Lagen darüber und darunter hinter der gewählten Lage zeigen, nach Netz gefärbt');
+const readout = el('div', { class: 'bd-readout', hidden: true });
+const legend = el('div', { class: 'legend bd-legend', hidden: true });
+const empty = el('div', { class: 'bd-empty' }, [
+  el('h2', {}, [tl('Z0 und Rückstromwege direkt aus dem Layout')]),
+  el('p', {}, [
+    tl('Öffne eine IPC-2581-Datei deines Boards. Für jede Leiterbahn sucht das Werkzeug die Kupferflächen darüber und darunter, rechnet daraus die Impedanz und zeigt, wo sie springt: fehlende oder falsche Referenzen, überquerte Splits und Lücken, Einschnürungen, getrennte Paare.'),
+  ]),
+  el('p', { class: 'muted' }, [tl('Mit Formeln gerechnet, nicht mit dem Feldlöser: gut, um Fehler zu finden, nicht für die letzte Nachkommastelle. Eine Stelle genau rechnest du im Leiterbahn-Tool.')]),
+]);
+view.root.append(readout, legend, empty);
+const center = el('main', { class: 'center' }, [el('div', { class: 'view-card bd-view-card' }, [toolbar, view.root])]);
+
+function syncTitle(): void {
+  empty.hidden = !!data;
+  legend.hidden = !data;
+  fitBtn.disabled = !data;
+}
+
+function renderLegend(): void {
+  const t = targets.tol * 100;
+  const sw = (color: string, label: string) => el('div', { class: 'bd-lg-row' }, [el('i', { style: `background:${color}` }), label]);
+  legend.replaceChildren(
+    el('div', { class: 'legend-title' }, [tl('Impedanz zum Ziel')]),
+    el('div', { class: 'bd-lg-bar' }, BINS.map((b) => el('i', { style: `background:${b.color}` }))),
+    el('div', { class: 'legend-ticks' }, [el('span', {}, [`−${fmt(3 * t, 2)} %`]), el('span', {}, [`±${fmt(t, 2)} %`]), el('span', {}, [`+${fmt(3 * t, 2)} %`])]),
+    sw(NOREF_COLOR, tl('ohne Referenz')),
+    sw(PLANE_TRACE_COLOR, tl('Fläche, Versorgung: nicht bewertet')),
+  );
+}
+
+// hover read-out
+view.onHover = (h: Hit | null) => {
+  if (!h || !data) {
+    readout.hidden = true;
+    return;
+  }
+  readout.hidden = false;
+  readout.replaceChildren(...describe(h));
+};
+view.onPick = (h: Hit | null) => {
+  if (!data) return;
+  view.st.selNet = h ? data.traces.net[h.seg] : -1;
+  view.st.selIssue = h && h.run >= 0 && ev ? ev.issueOf[h.run] : -1;
+  view.draw();
+  renderLists();
+  renderSelection();
+};
+
+/** what is under the pointer */
+function describe(h: Hit): HTMLElement[] {
+  const d = data!, T = d.traces, R = d.runs, nm = names();
+  const s = h.seg, net = T.net[s];
+  const p = d.partner[net];
+  const out: HTMLElement[] = [el('b', {}, [nm.net(net), p >= 0 ? el('span', { class: 'muted' }, [` ⇄ ${nm.net(p)}`]) : ''])];
+  out.push(el('div', {}, [`${nm.layer(T.layer[s])} · ${tl('Breite')} ${L(T.w[s])}`]));
+  if (h.run < 0 || !ev) {
+    out.push(el('div', { class: 'muted' }, [d.plane[net] ? tl('Flächen- oder Versorgungsnetz, nicht bewertet') : tl('nicht bewertet')]));
+    return out;
+  }
+  const i = h.run;
+  const v = ev.model.get(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i]);
+  const kind = { ms: 'Microstrip', ems: tl('Microstrip, überdeckt'), sl: 'Stripline', none: tl('ohne Referenz') }[v.kind];
+  const zt = p >= 0 ? (isFinite(v.zd) ? `Zdiff ${ohm(v.zd)} (${tl('Spalt')} ${L(R.gap[i])})` : tl`Zdiff ≈ ${ohm(2 * v.z)} (${tl('nicht gekoppelt')})`) : `Z₀ ${ohm(v.z)}`;
+  out.push(el('div', { class: 'bd-ro-z' }, [zt, el('span', { class: 'muted' }, [` · ${kind}`])]));
+  const side = (ref: number, rn: number, hh: number, edge: number, lab: string) =>
+    el('div', { class: 'muted' }, [
+      `${lab}: `,
+      ref >= 0 ? `${refName(ref, rn)}, ${L(hh)}` : '–',
+      ref >= 0 && edge < FAR ? tl` · Kante ${L(Math.max(0, edge))}` : '',
+    ]);
+  out.push(side(R.refA[i], R.netA[i], v.hA, R.edgeA[i], tl('oben')), side(R.refB[i], R.netB[i], v.hB, R.edgeB[i], tl('unten')));
+  const is = ev.issueOf[i];
+  if (is >= 0) out.push(el('div', { class: 'bd-ro-issue sev' + SEVERITY[ev.issues[is].kind] }, [KIND_LABEL[ev.issues[is].kind]]));
+  return out;
+}
+
+// ------------------------------------------------------------------ right: selection, findings, nets
+const selCard = el('section', { class: 'card bd-sel', hidden: true });
+const tabSeg = segmented<'issues' | 'nets'>(
+  [
+    { value: 'issues', label: tl('Befunde') },
+    { value: 'nets', label: tl('Netze') },
+  ],
+  () => tab,
+  (v) => {
+    tab = v;
+    tabSeg.sync();
+    renderLists();
+  },
+  'full tabs',
+);
+const chips = el('div', { class: 'bd-chips' });
+const list = el('div', { class: 'bd-list' });
+const listCard = el('section', { class: 'card bd-list-card' }, [tabSeg.root, netSearch, chips, list]);
+
+const LIST_MAX = 400;
+
+function renderLists(): void {
+  tabSeg.sync();
+  if (!data || !ev) {
+    chips.replaceChildren();
+    list.replaceChildren(el('p', { class: 'muted small' }, [tl('Noch kein Layout geladen.')]));
+    return;
+  }
+  const nm = names();
+  const filt = view.st.netFilter;
+  const layer = view.st.layer;
+  if (tab === 'issues') {
+    const counts = new Map<IssueKind, number>();
+    for (const is of ev.issues) if ((!filt || filt.has(is.net)) && (layer < 0 || is.layer === layer)) counts.set(is.kind, (counts.get(is.kind) ?? 0) + 1);
+    chips.hidden = false;
+    chips.replaceChildren(
+      ...ISSUE_ORDER.filter((k) => counts.get(k)).map((k) => {
+        const b = el('button', { type: 'button', class: `bd-chip sev${SEVERITY[k]}${kinds.has(k) ? ' on' : ''}`, title: KIND_HELP[k] }, [KIND_LABEL[k], el('b', {}, [String(counts.get(k))])]);
+        b.addEventListener('click', () => {
+          if (kinds.has(k)) kinds.delete(k);
+          else kinds.add(k);
+          view.draw();
+          renderLists();
+        });
+        return b;
+      }),
+    );
+    const shown = ev.issues.map((is, i) => [is, i] as const).filter(([is]) => kinds.has(is.kind) && (!filt || filt.has(is.net)) && (layer < 0 || is.layer === layer));
+    if (!shown.length) {
+      list.replaceChildren(
+        el('p', { class: 'muted small' }, [
+          ev.issues.length ? tl('Keine Befunde in dieser Auswahl.') : tl('Keine Befunde: alle Leiterbahnen haben durchgehend eine Referenz und springen nicht in der Impedanz.'),
+        ]),
+      );
+      return;
+    }
+    list.replaceChildren(
+      ...shown.slice(0, LIST_MAX).map(([is, i]) => {
+        const row = el('button', { type: 'button', class: `bd-item sev${SEVERITY[is.kind]}${i === view.st.selIssue ? ' on' : ''}`, title: KIND_HELP[is.kind] }, [
+          el('div', { class: 'bd-item-head' }, [el('i', { class: 'dot' }), el('b', {}, [KIND_LABEL[is.kind]]), el('span', { class: 'bd-net' }, [nm.net(is.net)]), el('span', { class: 'muted' }, [nm.layer(is.layer)])]),
+          el('div', { class: 'bd-item-text' }, [issueText(is, nm)]),
+        ]);
+        row.addEventListener('click', () => pickIssue(i));
+        return row;
+      }),
+      ...(shown.length > LIST_MAX ? [el('p', { class: 'muted small' }, [tl`… und ${shown.length - LIST_MAX} weitere. Filtere nach Netz, Lage oder Art.`])] : []),
+    );
+  } else {
+    chips.hidden = true;
+    const rows = ev.nets
+      .filter((s) => (!filt || filt.has(s.net)) && (layer < 0 || s.layers.includes(layer)))
+      .map((s) => ({ s, dev: Math.abs(s.zMed / (s.diff ? targets.zdiff : targets.zse) - 1) }))
+      .sort((a, b) => b.s.issues - a.s.issues || (isFinite(b.dev) ? b.dev : 9) - (isFinite(a.dev) ? a.dev : 9));
+    list.replaceChildren(
+      el('div', { class: 'bd-nethead muted' }, [el('span', {}, [tl('Netz')]), el('span', {}, [tl('Z (Median)')]), el('span', {}, [tl('Bereich')]), el('span', {}, ['⚠'])]),
+      ...rows.slice(0, LIST_MAX).map(({ s }) => {
+        const tz = s.diff ? targets.zdiff : targets.zse;
+        const b = binOf(s.zMed, tz, targets.tol);
+        const row = el('button', { type: 'button', class: 'bd-netrow' + (view.st.selNet === s.net ? ' on' : '') }, [
+          el('span', { class: 'bd-net', title: nm.net(s.net) }, [nm.net(s.net), s.diff ? el('i', { class: 'muted' }, [' ⇄']) : '']),
+          el('span', { class: 'bd-z', style: `color:${b < 0 ? NOREF_COLOR : BINS[b].color}` }, [ohm(s.zMed)]),
+          el('span', { class: 'muted' }, [isFinite(s.zMin) ? `${fmt(s.zMin, 3)}–${fmt(s.zMax, 3)}` : '–']),
+          el('span', {}, [s.issues ? String(s.issues) : '']),
+        ]);
+        row.addEventListener('click', () => pickNet(s.net, true));
+        return row;
+      }),
+      ...(rows.length > LIST_MAX ? [el('p', { class: 'muted small' }, [tl`… und ${rows.length - LIST_MAX} weitere.`])] : []),
+    );
+  }
+}
+
+function pickIssue(i: number): void {
+  if (!ev || !data) return;
+  const is = ev.issues[i];
+  view.st.selIssue = i;
+  view.st.selNet = is.net;
+  if (view.st.layer >= 0 && view.st.layer !== is.layer) {
+    view.st.layer = is.layer;
+    layerSel.value = String(is.layer);
+    renderStack();
+  }
+  view.focus(is.box);
+  renderLists();
+  renderSelection();
+}
+
+function netBox(net: number): [number, number, number, number] | null {
+  const T = data!.traces;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let s = 0; s < T.n; s++) {
+    if (T.net[s] !== net) continue;
+    for (const k of [0, 2]) {
+      x0 = Math.min(x0, T.xy[4 * s + k]);
+      x1 = Math.max(x1, T.xy[4 * s + k]);
+      y0 = Math.min(y0, T.xy[4 * s + k + 1]);
+      y1 = Math.max(y1, T.xy[4 * s + k + 1]);
+    }
+  }
+  return isFinite(x0) ? [x0, y0, x1, y1] : null;
+}
+
+function pickNet(net: number, zoom: boolean): void {
+  view.st.selNet = net;
+  view.st.selIssue = -1;
+  const b = zoom ? netBox(net) : null;
+  if (b) view.focus(b);
+  else view.draw();
+  renderLists();
+  renderSelection();
+}
+
+/** the selected net: per layer its width, impedance and references */
+function renderSelection(): void {
+  const net = view.st.selNet;
+  if (!data || !ev || net < 0) {
+    selCard.hidden = true;
+    return;
+  }
+  selCard.hidden = false;
+  const d = data, T = d.traces, R = d.runs, nm = names();
+  const p = d.partner[net];
+  const sum = ev.nets.find((s) => s.net === net);
+  const per = new Map<number, { len: number; w: Map<number, number>; refs: Map<string, number> }>();
+  for (let i = 0; i < R.n; i++) {
+    const s = R.seg[i];
+    if (T.net[s] !== net) continue;
+    const l = Math.hypot(T.xy[4 * s + 2] - T.xy[4 * s], T.xy[4 * s + 3] - T.xy[4 * s + 1]) * (R.t1[i] - R.t0[i]);
+    let a = per.get(T.layer[s]);
+    if (!a) per.set(T.layer[s], (a = { len: 0, w: new Map(), refs: new Map() }));
+    a.len += l;
+    a.w.set(T.w[s], (a.w.get(T.w[s]) ?? 0) + l);
+    const ref = [R.refA[i] >= 0 ? refName(R.refA[i], R.netA[i]) : '', R.refB[i] >= 0 ? refName(R.refB[i], R.netB[i]) : ''].filter(Boolean).join(' + ') || tl('keine');
+    a.refs.set(ref, (a.refs.get(ref) ?? 0) + l);
+  }
+  const top = (m: Map<string | number, number>) => [...m].sort((x, y) => y[1] - x[1]);
+  const close = el('button', { type: 'button', class: 'btn icon-only small ghost', title: tl('Auswahl aufheben') }, ['×']);
+  close.addEventListener('click', () => {
+    view.st.selNet = -1;
+    view.st.selIssue = -1;
+    view.draw();
+    renderSelection();
+    renderLists();
+  });
+  const layersBox = [...per].sort((a, b) => a[0] - b[0]).map(([l, a]) =>
+    el('div', { class: 'bd-sel-layer' }, [
+      el('div', {}, [el('b', {}, [nm.layer(l)]), el('span', { class: 'muted' }, [` · ${L(a.len, 3)}`])]),
+      el('div', { class: 'muted small' }, [tl('Breite') + ' ' + top(a.w).slice(0, 3).map(([w]) => L(Number(w))).join(', ')]),
+      el('div', { class: 'muted small' }, [tl('Referenz') + ': ' + top(a.refs).slice(0, 2).map(([r]) => r).join(' · ')]),
+    ]),
+  );
+  const toTrace = el('a', { class: 'btn small ghost', href: './index.html' }, [tl('Genau rechnen im Leiterbahn-Tool')]);
+  selCard.replaceChildren(
+    el('div', { class: 'card-head' }, [el('h3', {}, [tl('Netz')]), close]),
+    el('div', { class: 'bd-sel-name' }, [nm.net(net), p >= 0 ? el('span', { class: 'muted' }, [` ⇄ ${nm.net(p)}`]) : '']),
+    sum
+      ? el('div', { class: 'bd-sel-z' }, [
+          el('b', {}, [ohm(sum.zMed)]),
+          el('span', { class: 'muted' }, [` ${p >= 0 ? tl('differenziell') : 'single-ended'} · ${isFinite(sum.zMin) ? `${fmt(sum.zMin, 3)}–${fmt(sum.zMax, 3)} Ω` : ''} · ${L(sum.len, 3)}`]),
+        ])
+      : el('p', { class: 'muted small' }, [d.plane[net] ? tl('Flächen- oder Versorgungsnetz, nicht bewertet') : tl('nicht bewertet')]),
+    ...layersBox,
+    toTrace,
+  );
+}
+
+// ------------------------------------------------------------------ page
+const header = el('header', { class: 'app-header' }, [
+  el('div', { class: 'brand' }, [
+    el('div', { class: 'logo', html: `<svg viewBox="0 0 32 32"><path d="M4 26h24" class="g"/><path d="M4 8h8l4 6h12" class="w"/><path d="M4 17h9l3-3" class="w"/></svg>` }),
+    el('div', {}, [el('div', { class: 'brand-name' }, ['Impedance Studio']), el('div', { class: 'brand-sub' }, [tl('Layout: Z0 und Referenzen aus IPC-2581')])]),
+    suiteNav('board'),
+  ]),
+  el('div', { class: 'header-tools' }, [el('div', { class: 'hgroup' }, [el('span', { class: 'hlabel' }, [tl('Einheit')]), unitSeg.root])]),
+]);
+const app = el('div', { class: 'app bd-app' }, [
+  header,
+  el('div', { class: 'layout' }, [el('aside', { class: 'left' }, [fileCard, stackCard, targetCard]), center, el('aside', { class: 'right' }, [selCard, listCard])]),
+]);
+document.getElementById('app')!.replaceWith(app);
+sitePage(app, tl('Impedance Studio – Layout-Check'));
+
+// a file dropped anywhere on the page
+app.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault();
+  app.classList.add('dropping');
+});
+app.addEventListener('dragleave', (e) => {
+  if (e.target === app || !(e.relatedTarget instanceof Node) || !app.contains(e.relatedTarget)) app.classList.remove('dropping');
+});
+app.addEventListener('drop', (e) => {
+  e.preventDefault();
+  app.classList.remove('dropping');
+  const f = e.dataTransfer?.files?.[0];
+  if (f) load(f, f.name);
+});
+
+function renderAll(): void {
+  renderFile();
+  renderStack();
+  renderLayerSel();
+  renderLegend();
+  syncTitle();
+  renderLists();
+  renderSelection();
+  refsToggle.sync();
+  viasToggle.sync();
+  unitSeg.sync();
+}
+renderAll();

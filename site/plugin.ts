@@ -152,8 +152,8 @@ function infoHtml(p: InfoPage, l: Lang): string {
         : 'Wie Impedance Studio Leiterbahn-, Via-, Crosstalk- und Kanalergebnisse rechnet, wie genau der Feldlöser ist und wie man ein Design validiert.'
       : p.title[l];
   const tools = (l === 'en'
-    ? [['index.html', 'Trace'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Channel']]
-    : [['index.html', 'Leiterbahn'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Kanal']]
+    ? [['index.html', 'Trace'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Channel'], ['board.html', 'Layout']]
+    : [['index.html', 'Leiterbahn'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Kanal'], ['board.html', 'Layout']]
   )
     .map(([f, n]) => `<a href="${f}">${n}</a>`)
     .join('');
@@ -196,8 +196,8 @@ function notFoundHtml(): string {
   const root = URL_BASE ? `${URL_BASE}/` : '/';
   const tools = (l: Lang) =>
     (l === 'en'
-      ? [['index.html', 'Trace impedance'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Channel']]
-      : [['index.html', 'Leiterbahn-Impedanz'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Kanal']]
+      ? [['index.html', 'Trace impedance'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Channel'], ['board.html', 'Layout']]
+      : [['index.html', 'Leiterbahn-Impedanz'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Kanal'], ['board.html', 'Layout']]
     )
       .map(([f, n]) => `<a href="${root}${pagePath(l, f)}">${n}</a>`)
       .join(' · ');

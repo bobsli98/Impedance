@@ -153,6 +153,24 @@ export const TOOL_PAGES: ToolPage[] = [
       },
     },
   },
+  {
+    file: 'board.html',
+    src: 'board.html',
+    meta: {
+      en: {
+        title: 'PCB Layout Impedance Check from IPC-2581 – Z0 and Return Paths | Impedance Studio',
+        desc: 'Open an IPC-2581 file of your board: the impedance of every trace from the copper above and below it, with missing references, crossed splits and gaps, neck-downs and split pairs marked.',
+        h1: 'PCB layout impedance check (IPC-2581)',
+        intro: 'Reads an IPC-2581 export of a board in the browser, computes the impedance of every trace from its reference planes and shows where it breaks: no reference, crossed splits and slots, reference changes, impedance steps and pairs that part.',
+      },
+      de: {
+        title: 'Impedanz-Check des Layouts aus IPC-2581 – Z0 und Rückstromwege | Impedance Studio',
+        desc: 'IPC-2581-Datei des Boards öffnen: die Impedanz jeder Leiterbahn aus dem Kupfer darüber und darunter, mit fehlenden Referenzen, überquerten Splits und Lücken, Einschnürungen und getrennten Paaren.',
+        h1: 'Impedanz-Check des Layouts (IPC-2581)',
+        intro: 'Liest den IPC-2581-Export eines Boards im Browser, rechnet die Impedanz jeder Leiterbahn aus ihren Referenzflächen und zeigt, wo sie bricht: fehlende Referenz, überquerte Splits und Schlitze, Referenzwechsel, Impedanzsprünge und getrennte Paare.',
+      },
+    },
+  },
 ];
 
 // ------------------------------------------------------------------ info pages

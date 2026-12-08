@@ -26,6 +26,10 @@ einen gemeinsamen Lagenaufbau an, den alle nutzen können.
   Kabel) und Bauteilen (Pads, Koppelkondensator, ESD-Schutz), hintereinander
   geschaltet: TDR entlang des Pfads, S-Parameter, Sprungantwort und
   Augendiagramm.
+- **Layout** (`board.html`): eine IPC-2581-Datei des Boards öffnen; für jede
+  Leiterbahn sucht das Werkzeug die Kupferflächen darüber und darunter, rechnet
+  die Impedanz und zeigt, wo sie bricht: fehlende oder falsche Referenzen,
+  überquerte Splits und Lücken, Einschnürungen, getrennte Paare.
 
 Neben dem Ergebnis stehen die **nächsten Fragen**, die man sich nach einer
 Impedanz stellt: „Wie viel koppelt in die Nachbarleitung?“, „Was macht das Via
@@ -595,6 +599,92 @@ Oberflächen, der Gleichstromanteil nur aus der Leiterbahn (nicht den Ebenen);
 keine Kopplung zwischen den Elementen selbst; Paare ohne Modenkonversion; das
 Auge ohne Rauschen, Jitter und Entzerrung.
 
+## Layout-Check (IPC-2581)
+
+Der Layout-Check liest ein ganzes Board und sucht die Stellen, an denen eine
+Leiterbahn ihre Impedanz oder ihren Rückstromweg verliert. Die Datei wird nur im
+Browser gelesen (in einem Worker) und nirgends hochgeladen.
+
+- **Datei:** IPC-2581 Rev. A, B oder C (`.xml`, `.cvg`, auch gzip-gepackt),
+  wie sie Allegro, OrCAD, PADS, Xpedition, Zuken, Altium, KiCad und andere
+  schreiben. Gelesen werden Lagen und Lagenaufbau (Dicken, εr, tan δ aus
+  `Spec`/`Dielectric` oder den Attributen der Lagen), Leiterbahnen (`Polyline`,
+  `Line`, `Arc` mit ihrer Breite), Flächen (`Contour` mit Aussparungen), Pads
+  und Padstacks samt Bohrungen mit ihrer Lagenspanne, die Kontur des Boards.
+  Negative Lagen (Flächen, in denen das Gezeichnete fehlt) bekommen das Netz der
+  Vias, die ohne Freistellung durch sie gehen. Fehlen Dicken oder εr, nimmt das
+  Werkzeug einen gleichmäßigen Aufbau von 1,6 mm bzw. εr 4,2 an und sagt das.
+- **Lagenaufbau:** „Lagen definieren …“ öffnet den Editor mit den Kupferlagen
+  der Datei (Namen und Anzahl fest, Dicken, εr, tan δ frei). Die Änderung bleibt
+  für diese Datei gespeichert; „Für die Suite übernehmen“ macht ihn zum
+  gemeinsamen Lagenaufbau der anderen Werkzeuge.
+- **Ziel:** Single-ended- und differenzielle Zielimpedanz, Toleranz, Mindestlänge
+  eines Befunds. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
+  `…P/…N`, `…+/…-`, `…DP/…DN/…DM`, `…_H/…_L`, auch mit Index). Flächen- und
+  Versorgungsnetze (Netze mit großen Flächen, negative Lagen) werden nicht
+  bewertet.
+- **Ansicht:** das Board von oben, die Leiterbahnen der gewählten Lage (oder
+  aller) gefärbt nach der Abweichung vom Ziel in Schritten der Toleranz, magenta
+  ohne Referenz. Dahinter das Kupfer der Nachbarlagen, nach Netz gefärbt (Masse
+  grau, Versorgungen in eigenen Farben), so dass Splits und Lücken zu sehen sind.
+  Rad zoomt, Ziehen verschiebt, der Zeiger zeigt Netz, Breite, Z, Art der
+  Leitung und beide Referenzen mit Abstand und Kantenabstand; ein Klick wählt
+  das Netz (rechts seine Lagen, Breiten und Referenzen).
+- **Befunde** (nach Schwere sortiert, je Art ein- und ausblendbar, ein Klick
+  zoomt hin):
+  - *Keine Referenz:* weder darüber noch darunter Kupfer, das den Rückstrom
+    führen kann.
+  - *Split überquert / Lücke überquert:* die Referenzfläche ist unter der
+    Leiterbahn zwischen zwei Netzen getrennt bzw. hat dort eine Lücke.
+  - *Referenz wechselt:* auf derselben Lage auf eine Fläche eines anderen Netzes.
+  - *Referenz fehlt:* die übliche Referenz fehlt, der Rückstrom läuft über eine
+    entferntere Lage (mit der Impedanz dort).
+  - *Z-Sprung:* mehr als die Toleranz vom üblichen Wert des Netzes, mit Ursache
+    (Breite, Paarabstand, Lage/Referenz).
+  - *Paar getrennt:* die Partnerleitung läuft nicht nebenher.
+  - *Flächenkante:* näher als zwei Dielektrikumsdicken an der Kante der
+    Referenzfläche.
+  - *Über Antipads:* kurze Stücke über den Freistellungen von Vias (beim
+    Ausfächern üblich, standardmäßig ausgeblendet).
+- **Netze:** jedes Signalnetz mit Median, Bereich der Impedanz und Zahl der
+  Befunde; die Farbe zeigt die Abweichung vom Ziel.
+
+### Methode (Layout)
+
+- **Raster:** jede Kupferlage wird in ein Raster gemalt (Netz je Zelle), Zellgröße
+  nach Boardgröße und Lagenzahl (höchstens 24 Mio. Zellen, nicht feiner als
+  20 µm). Entlang jeder Leiterbahn wird in Zellschritten nachgesehen.
+- **Referenz:** über und unter der Leiterbahn die nächste Lage mit Kupfer an der
+  Stelle, das nicht zum eigenen Netz (oder dem des Partners) gehört und quer wie
+  längs breit genug ist (mindestens drei Leiterbreiten, sonst ist es eine andere
+  Leiterbahn). Gemessen werden auch die Abstände zur Kante dieser Fläche.
+- **Impedanz:** geschlossene Formeln wie in den Formel-Vergleichen des
+  Leiterbahn-Tools – Microstrip nach Hammerstad–Jensen (mit Kupferdicke) auf
+  Außenlagen, überdeckte Microstrip auf Innenlagen mit nur einer Referenz
+  (εeff wächst mit der Überdeckung gegen εr), unsymmetrische Stripline zwischen
+  zwei Referenzen (nie über der überdeckten Microstrip zur näheren Fläche), bei
+  Paaren gekoppelte Formeln mit dem gefundenen Abstand (Zdiff = 2·Zodd), ohne
+  Kopplung 2·Z0. Lötstopplack, Masse-Kupfer auf der eigenen Lage (koplanar) und
+  der Einfluss naher Flächenkanten sind nicht in der Zahl; die Kanten kommen
+  als Befund.
+- **Befunde:** jedes Stück wird mit der üblichen Referenz seines Netzes auf
+  dieser Lage verglichen (die über die Länge häufigste), Stücke derselben Art
+  werden entlang der Leiterbahn zusammengefasst. Eine Lücke mit derselben
+  Fläche auf beiden Seiten ist ein Schlitz, mit verschiedenen Netzen ein Split.
+  Fehlende Fläche in der Nähe einer Bohrung, die durch diese Lage geht, gilt als
+  Antipad.
+- **Grenzen:** Das ist eine Plausibilitätsprüfung, kein Feldlöser: gut, um
+  falsche oder fehlende Referenzen, Splits und Sprünge zu finden, nicht für die
+  letzte Nachkommastelle: bei üblichen Geometrien liegen die Formeln nahe am
+  Feldlöser, bei ungewöhnlichen (sehr breit, sehr dünn, stark unsymmetrisch)
+  weiter daneben. Eine Stelle genau rechnet man im Leiterbahn-Tool nach.
+  Rückstromwege über Kondensatoren und Stitching-Vias beim Lagenwechsel werden
+  noch nicht verfolgt.
+- **Erprobt** mit den öffentlichen Beispieldateien des IPC-2581-Konsortiums
+  (13 Boards aus Cadence Allegro und Zuken, Rev. A bis C, bis 58 MB und
+  12 Lagen, auch Starrflex; sie liegen nicht im Repository). Eine Datei von
+  58 MB mit 47 000 Leiterbahn-Stücken braucht im Browser etwa 2 s.
+
 ## Werkzeuge verbinden
 
 Die Karte „Nächste Fragen“ unter dem Ergebnis führt vom einen Werkzeug ins
@@ -757,5 +847,7 @@ src/xtalk/    Crosstalk-Tool: Querschnitt mit allen Leitern, Mehrleitermodell (M
               Abschlüsse, Zeit- und Frequenzbereich), Abstandssuche, Worker, Zustand, UI
 src/channel/  Kanal-Tool: Kette aus ABCD-Zweitoren, TDR/Sprungantwort per FFT, Auge,
               Auflösung gegen die Profile, Modell-Worker mit Cache, Zustand, UI
+src/board/    Layout-Check: IPC-2581-Leser, Raster der Kupferlagen, Referenzen entlang
+              der Leiterbahnen, Impedanzmodell, Befunde, Ansicht, Beispiel-Board
 tests/        Genauigkeit gegen analytische Lösungen, Funktions- und Topologietests
 ```
