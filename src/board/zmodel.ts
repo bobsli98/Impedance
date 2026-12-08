@@ -18,6 +18,8 @@
 // plain mean width (k = 1) is off by up to 9 %, a rectangle by up to 13 %.
 // Solder mask, coplanar copper on the trace's own layer and plane edges are
 // not in the number (edges are reported as findings).
+// Where the field solver has solved a cross-section (refine.ts), its value
+// replaces the formula: Zdiff for a coupled pair, else Z0.
 
 import { coupledMicrostrip, coupledStriplineOffset, microstripHJ, striplineOffset } from '../core/analytic';
 import { layerZ, spanDiel, type Stackup } from '../suite/stackup';
@@ -38,15 +40,27 @@ export interface ZVal {
 /** equivalent width of a trapezoid: w − k·Δ; s share of the field on its narrow side, q = Δ/T */
 export const trapK = (s: number, q: number): number => (0.65 + 0.6 * s) * (1 - 0.35 * Math.min(q, 1.5));
 
+/** the key of a cross-section: layer, width, references, pair spacing and the partner's width */
+export const zKey = (L: number, w: number, refA: number, refB: number, gap: number, pw: number): string => `${L}|${w}|${refA}|${refB}|${gap}|${pw}`;
+
 export class ZModel {
   private cache = new Map<string, ZVal>();
   private z;
-  /** @param etch the sidewall etch Δ per side (mm), 0 for rectangular traces */
+  /**
+   * @param etch the sidewall etch Δ per side (mm), 0 for rectangular traces
+   * @param exact field-solver values by cross-section (zKey): Zdiff for a pair (gap ≥ 0, partner width > 0), else Z0
+   */
   constructor(
     readonly stack: Stackup,
     readonly etch = 0,
+    readonly exact: ReadonlyMap<string, number> = new Map(),
   ) {
     this.z = layerZ(stack);
+  }
+
+  /** the value of this cross-section comes from the field solver */
+  solved(L: number, w: number, refA: number, refB: number, gap: number, pw: number): boolean {
+    return isFinite(this.exact.get(zKey(L, w, refA, refB, gap, pw)) ?? NaN);
   }
 
   /** the side the trace was etched on (its wide side) faces the layers below (higher index) */
@@ -59,10 +73,12 @@ export class ZModel {
   }
 
   get(L: number, w: number, refA: number, refB: number, gap: number, pw: number): ZVal {
-    const key = `${L}|${w}|${refA}|${refB}|${gap}|${pw}`;
+    const key = zKey(L, w, refA, refB, gap, pw);
     let v = this.cache.get(key);
     if (!v) {
       v = this.calc(L, w, refA, refB, gap, pw);
+      const e = this.exact.get(key);
+      if (e !== undefined && isFinite(e) && v.kind !== 'none') v = gap >= 0 && pw > 0 ? { ...v, zd: e } : { ...v, z: e };
       this.cache.set(key, v);
     }
     return v;

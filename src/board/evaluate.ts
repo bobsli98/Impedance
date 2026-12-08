@@ -130,9 +130,10 @@ function wMedian(v: number[], w: number[]): number {
   return NaN;
 }
 
-export function evaluate(d: EvalInput, stack: Stackup, tg: Targets): Evaluation {
+/** exact: field-solver values by cross-section (refine.ts), in place of the formulas */
+export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: ReadonlyMap<string, number>): Evaluation {
   const { traces: T, runs: R } = d;
-  const model = new ZModel(stack, tg.etch);
+  const model = new ZModel(stack, tg.etch, exact);
   const n = R.n;
   const zEff = new Float64Array(n), zSe = new Float64Array(n), target = new Float64Array(n);
   const coupled = new Uint8Array(n);

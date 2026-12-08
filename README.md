@@ -627,7 +627,10 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   eines Befunds. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
   `…P/…N`, `…+/…-`, `…DP/…DN/…DM`, `…_H/…_L`, auch mit Index). Flächen- und
   Versorgungsnetze (Netze mit großen Flächen, negative Lagen) werden nicht
-  bewertet.
+  bewertet. „Mit dem Feldlöser nachrechnen“ (an, Standard) rechnet nach dem
+  Laden jeden Querschnitt im Hintergrund mit dem Feldlöser nach; der Stand
+  steht darunter („… von … Querschnitten“), Liste und Farben folgen, der
+  Zeiger sagt bei jeder Zahl, ob sie vom Feldlöser oder aus der Formel kommt.
 - **Ansicht:** das Board von oben, die Leiterbahnen der gewählten Lage (oder
   aller) und die Pads, in die sie laufen, gefärbt nach der Abweichung vom Ziel
   in Schritten der Toleranz, magenta ohne Referenz (Via-Pads grau). Dahinter das Kupfer der Referenzlagen (die Lagen, auf die sich
@@ -697,6 +700,17 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Kopplung 2·Z0. Lötstopplack, Masse-Kupfer auf der eigenen Lage (koplanar) und
   der Einfluss naher Flächenkanten sind nicht in der Zahl; die Kanten kommen
   als Befund.
+- **Feldlöser:** Danach rechnet der 2D-Feldlöser des Leiterbahn-Tools (FEM mit
+  Richardson-Extrapolation, wie dort) jeden verschiedenen Querschnitt des Boards
+  – Lage, Breite, Referenzen, bei Paaren Abstand und Partnerbreite, ebenso
+  jedes Pad – im Hintergrund nach, in bis zu vier Workern, die längsten zuerst
+  (auf den Beispielboards stecken 90 % der Leiterbahnlänge in den ersten 20
+  Querschnitten). Sein Wert ersetzt den der Formel, bei Paaren Zdiff, sonst Z0.
+  Ein Board von 58 MB hat gut 700 Querschnitte und braucht dafür im Browser
+  etwa 40 s; die Ergebnisse bleiben je Lagenaufbau und Flankenätzung im
+  Speicher. Auf den Beispielboards weichen die Formeln, über die Länge
+  gewichtet, 0,7–1,1 % vom Feldlöser ab, Microstrip auf Außenlagen unter 0,5 %,
+  Stripline um 1 % (bis 4 %), überdeckte Microstrip bis 6 %.
 - **Trapez:** Die Formeln rechnen mit einem Ersatzrechteck der Breite w − k·Δ
   (Paarabstand + k·Δ, der Mittenabstand bleibt). k ist am Feldlöser des
   Leiterbahn-Tools angepasst: k = (0,65 + 0,6·s)·(1 − 0,35·Δ/T), s der Anteil
@@ -731,11 +745,12 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Fläche auf beiden Seiten ist ein Schlitz, mit verschiedenen Netzen ein Split.
   Fehlende Fläche in der Nähe einer Bohrung, die durch diese Lage geht, gilt als
   Antipad.
-- **Grenzen:** Das ist eine Plausibilitätsprüfung, kein Feldlöser: gut, um
-  falsche oder fehlende Referenzen, Splits und Sprünge zu finden, nicht für die
-  letzte Nachkommastelle: bei üblichen Geometrien liegen die Formeln nahe am
-  Feldlöser, bei ungewöhnlichen (sehr breit, sehr dünn, stark unsymmetrisch)
-  weiter daneben. Eine Stelle genau rechnet man im Leiterbahn-Tool nach.
+- **Grenzen:** Der Querschnitt ist idealisiert: Referenzflächen ohne Ende zu
+  beiden Seiten, kein Lötstopplack, kein Masse-Kupfer auf der eigenen Lage,
+  keine Nachbarleitung außer dem Partner. Nahe Flächenkanten kommen als Befund,
+  nicht in die Zahl. Pads sind Leitungsstücke so breit wie das Pad (ohne die
+  Streufelder an ihren Enden). Wer Lötstopplack oder koplanare Masse braucht,
+  rechnet die Stelle im Leiterbahn-Tool nach (der Knopf übergibt sie).
   Rückstromwege über Kondensatoren und Stitching-Vias beim Lagenwechsel werden
   noch nicht verfolgt.
 - **Erprobt** mit den öffentlichen Beispieldateien des IPC-2581-Konsortiums

@@ -22,9 +22,11 @@ import { KIND_LABEL, KIND_HELP, issueText, type Names } from './texts';
 import { FAR } from './analyze';
 import { demoBoard } from './demo';
 import { traceParams, traceHref, type Stretch } from './handoff';
+import { Refiner, cutsOf } from './refine';
 
 // ------------------------------------------------------------------ state
 const TARGET_KEY = 'board-targets';
+const SOLVER_KEY = 'board-solver';
 const UNIT_KEY = 'board-unit';
 const stackKey = (name: string, n: number) => `board-stack:${name}:${n}`;
 
@@ -59,6 +61,9 @@ let data: BoardData | null = null;
 let stack: Stackup | null = null;
 let stackNote = { guessed: false, erMissing: false, edited: false };
 let targets = sanitizeTargets(loadJSON<Targets>(TARGET_KEY));
+/** every cross-section solved with the field solver in the background */
+let solverOn = loadJSON<boolean>(SOLVER_KEY) !== false;
+const refiner = new Refiner();
 let unit: LengthUnit = ((): LengthUnit => {
   let u: string | null = null;
   try {
@@ -182,10 +187,24 @@ function recompute(): void {
   }
   // the selected finding is an index into the list: find it again in the new one
   const was = ev && view.st.selIssue >= 0 ? ev.issues[view.st.selIssue] : null;
-  ev = evaluate(data, stack, targets);
+  const t0 = performance.now();
+  ev = evaluate(data, stack, targets, solverOn ? refiner.solved(stack, targets.etch) : undefined);
+  // a big board takes a while to evaluate: the solver's results come in less often then
+  refiner.every = Math.max(1500, 8 * (performance.now() - t0));
   view.st.selIssue = was ? ev.issues.findIndex((is) => is.kind === was.kind && is.net === was.net && is.layer === was.layer && Math.hypot(is.x - was.x, is.y - was.y) < 0.5) : -1;
   view.setEvaluation(ev, targets);
+  // the cross-sections not solved yet go to the field solver
+  if (solverOn) refiner.start(stack, targets.etch, cutsOf(data));
+  renderSolver();
 }
+
+// results of the field solver: the evaluation again, the lists with it
+refiner.onResults = () => {
+  if (!data || !stack || !solverOn) return;
+  recompute();
+  renderLists();
+  renderSelection();
+};
 
 // ------------------------------------------------------------------ left: file
 const fileInput = el('input', { type: 'file', accept: '.xml,.cvg,.ipc,.2581,.gz,.zip,application/xml,text/xml,application/zip', hidden: true }) as HTMLInputElement;
@@ -343,6 +362,21 @@ function numField(label: string, get: () => number, set: (v: number) => void, su
   show();
   return el('label', { class: 'bd-field', title }, [el('span', {}, [label]), inp, em]);
 }
+const solverStatus = el('p', { class: 'muted small bd-solver' });
+const solverToggle = toggle(
+  tl('Mit dem Feldlöser nachrechnen'),
+  () => solverOn,
+  (v) => {
+    solverOn = v;
+    saveJSON(SOLVER_KEY, v);
+    if (!v) refiner.stop();
+    recompute();
+    renderLists();
+    renderSelection();
+  },
+  tl('Jeder Querschnitt des Boards (Lage, Breite, Referenzen, Paarabstand, Pads) wird im Hintergrund mit dem Feldlöser des Leiterbahn-Tools gerechnet, der häufigste zuerst; bis dahin gelten die Formeln.'),
+);
+solverToggle.root.classList.add('bd-solver-sw');
 const targetCard = el('section', { class: 'card' }, [
   el('div', { class: 'card-head' }, [el('h3', {}, [tl('Ziel')])]),
   el('div', { class: 'bd-fields' }, [
@@ -352,7 +386,24 @@ const targetCard = el('section', { class: 'card' }, [
     numField(tl('Ab Länge'), () => targets.minLen, (v) => (targets.minLen = v), null, tl('Kürzere Befunde werden nicht gelistet (außer Lücken und Splits)')),
   ]),
   el('p', { class: 'muted small' }, [tl('Paare erkennt das Werkzeug an den Netznamen (…_P/…_N, …+/…−, …DP/…DM). Flächen- und Versorgungsnetze werden nicht bewertet.')]),
+  solverToggle.root,
+  solverStatus,
 ]);
+
+/** how far the field solver is */
+function renderSolver(): void {
+  solverToggle.sync();
+  if (!data || !stack) {
+    solverStatus.textContent = '';
+    return;
+  }
+  if (!solverOn) {
+    solverStatus.textContent = tl('Aus: alle Werte aus den Formeln.');
+    return;
+  }
+  const { done, total } = refiner.progress();
+  solverStatus.textContent = done < total ? tl`Feldlöser rechnet: ${done} von ${total} Querschnitten, die übrigen aus den Formeln.` : tl`Alle ${total} Querschnitte mit dem Feldlöser gerechnet.`;
+}
 
 // ------------------------------------------------------------------ display
 const layerSel = el('select', { class: 'bd-layer-sel' }) as HTMLSelectElement;
@@ -439,7 +490,7 @@ const empty = el('div', { class: 'bd-empty' }, [
   el('p', {}, [
     tl('Öffne eine IPC-2581-Datei deines Boards. Für jede Leiterbahn sucht das Werkzeug die Kupferflächen darüber und darunter, rechnet daraus die Impedanz und zeigt, wo sie springt: fehlende oder falsche Referenzen, überquerte Splits und Lücken, Einschnürungen, getrennte Paare, Pads, Via-Stubs und Abzweige.'),
   ]),
-  el('p', { class: 'muted' }, [tl('Mit Formeln gerechnet, nicht mit dem Feldlöser: gut, um Fehler zu finden, nicht für die letzte Nachkommastelle. Eine Stelle genau rechnest du im Leiterbahn-Tool.')]),
+  el('p', { class: 'muted' }, [tl('Zuerst mit Formeln gerechnet, dann im Hintergrund jeder Querschnitt mit dem Feldlöser des Leiterbahn-Tools. Lötstopplack und Masse auf der eigenen Lage sind nicht darin; eine Stelle ganz genau rechnest du im Leiterbahn-Tool.')]),
 ]);
 view.root.append(readout, legend, empty);
 const center = el('main', { class: 'center' }, [el('div', { class: 'view-card bd-view-card' }, [toolbar, view.root])]);
@@ -480,6 +531,9 @@ view.onPick = (h: Hit | null) => {
   renderSelection();
 };
 
+/** where the number comes from */
+const source = (solved: boolean) => ' · ' + (solved ? tl('Feldlöser') : tl('Formel'));
+
 /** what is under the pointer */
 function describe(h: Hit): HTMLElement[] {
   const d = data!, T = d.traces, R = d.runs, nm = names();
@@ -495,8 +549,16 @@ function describe(h: Hit): HTMLElement[] {
     if (!ev) return out;
     const z = ev.padZ[h.pad], sum = ev.nets.find((x) => x.net === net);
     const zt = isFinite(z) ? `${p >= 0 ? 'Zdiff' : 'Z₀'} ${ohm(z)}` : tl('ohne Referenz');
-    out.push(el('div', { class: 'bd-ro-z' }, [zt, sum && isFinite(sum.zMed) ? el('span', { class: 'muted' }, [tl` · Leitung ${ohm(sum.zMed)}`]) : '']));
     const v = ev.model.get(pd.layer, pd.w, pd.refA, pd.refB, pd.gap, pd.pw);
+    out.push(
+      el('div', { class: 'bd-ro-z' }, [
+        zt,
+        el('span', { class: 'muted' }, [
+          isFinite(z) ? source(ev.model.solved(pd.layer, pd.w, pd.refA, pd.refB, pd.gap, pd.pw)) : '',
+          sum && isFinite(sum.zMed) ? tl` · Leitung ${ohm(sum.zMed)}` : '',
+        ]),
+      ]),
+    );
     if (pd.refA >= 0) out.push(el('div', { class: 'muted' }, [`${tl('oben')}: ${refName(pd.refA, pd.netA)}, ${L(v.hA)}`]));
     if (pd.refB >= 0) out.push(el('div', { class: 'muted' }, [`${tl('unten')}: ${refName(pd.refB, pd.netB)}, ${L(v.hB)}`]));
     flag(ev.padIssue[h.pad]);
@@ -525,7 +587,7 @@ function describe(h: Hit): HTMLElement[] {
   const v = ev.model.get(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i]);
   const kind = { ms: 'Microstrip', ems: tl('Microstrip, überdeckt'), sl: 'Stripline', none: tl('ohne Referenz') }[v.kind];
   const zt = p >= 0 ? (isFinite(v.zd) ? `Zdiff ${ohm(v.zd)} (${tl('Spalt')} ${L(R.gap[i])})` : tl`Zdiff ≈ ${ohm(2 * v.z)} (${tl('nicht gekoppelt')})`) : `Z₀ ${ohm(v.z)}`;
-  out.push(el('div', { class: 'bd-ro-z' }, [zt, el('span', { class: 'muted' }, [` · ${kind}`])]));
+  out.push(el('div', { class: 'bd-ro-z' }, [zt, el('span', { class: 'muted' }, [` · ${kind}`, v.kind !== 'none' ? source(ev.model.solved(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i])) : ''])]));
   const side = (ref: number, rn: number, hh: number, edge: number, lab: string) =>
     el('div', { class: 'muted' }, [
       `${lab}: `,

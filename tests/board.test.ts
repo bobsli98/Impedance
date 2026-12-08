@@ -6,7 +6,8 @@ import { at } from '../src/board/raster';
 import { evaluate, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
 import { spanDiel } from '../src/suite/stackup';
 import { stackFromFile } from '../src/board/stack';
-import { ZModel, trapK } from '../src/board/zmodel';
+import { ZModel, trapK, zKey } from '../src/board/zmodel';
+import { cutsOf } from '../src/board/refine';
 import { demoBoard } from '../src/board/demo';
 import { microstripHJ, striplineOffset } from '../src/core/analytic';
 import { traceParams, traceHref, type Stretch } from '../src/board/handoff';
@@ -533,5 +534,85 @@ describe('pads and vias', () => {
     expect(br.map((i) => d.nets[i.net])).toEqual(['LOOSE']);
     expect(br[0].open).toBe(true);
     expect(br[0].len).toBeCloseTo(4, 6);
+  });
+});
+
+describe('the field solver behind the formulas', () => {
+  const d = loadBoard(demoBoard(), 'demo');
+  const { stack } = stackFromFile(d.layers, d.stack);
+  const cuts = cutsOf(d);
+  const etch = DEFAULT_TARGETS.etch;
+  // what the workers of refine.ts do with each
+  const solve = (s: Stretch) => {
+    const q = { ...DEFAULT_PARAMS, ...traceParams(stack, s, etch)! } as Params;
+    sanitize(q);
+    return headline(compute(q, [2, 3]).best);
+  };
+  const exact = new Map(cuts.map((c) => [c.key, solve(c.s)]));
+
+  test('every cross-section of the board once, the longest first', () => {
+    const keys = cuts.map((c) => c.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (let i = 1; i < cuts.length; i++) expect(cuts[i].len).toBeLessThanOrEqual(cuts[i - 1].len);
+    // each rated stretch of trace has its cut
+    const R = d.runs, T = d.traces;
+    for (let i = 0; i < R.n; i++) {
+      if (R.refA[i] < 0 && R.refB[i] < 0) continue;
+      const s = R.seg[i];
+      expect(keys).toContain(zKey(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i]));
+    }
+    // and each pad not on a via
+    for (const p of d.disc.pads) if (!p.via && (p.refA >= 0 || p.refB >= 0)) expect(keys).toContain(zKey(p.layer, p.w, p.refA, p.refB, p.gap, p.pw));
+    // pairs are solved as pairs, single traces alone
+    for (const c of cuts) expect(c.s.gap >= 0 ? c.s.pw > 0 : c.s.pw === 0).toBe(true);
+    expect(cuts.some((c) => c.s.gap >= 0)).toBe(true);
+  });
+
+  test('the formulas and the field solver agree on the example board', () => {
+    const m = new ZModel(stack, etch);
+    for (const c of cuts) {
+      const v = m.get(c.s.layer, c.s.w, c.s.refA, c.s.refB, c.s.gap, c.s.pw);
+      const zf = c.s.gap >= 0 ? v.zd : v.z;
+      expect(Math.abs(zf / exact.get(c.key)! - 1)).toBeLessThan(0.05);
+    }
+  });
+
+  test("the solver's value replaces the formula: Zdiff for a pair, Z0 alone", () => {
+    const ex = new Map([
+      [zKey(0, 0.36, -1, 1, -1, 0), 57],
+      [zKey(0, 0.2, -1, 1, 0.15, 0.2), 93],
+      [zKey(0, 0.2, -1, -1, -1, 0), 60],
+      [zKey(0, 0.3, -1, 1, -1, 0), NaN],
+    ]);
+    const f = new ZModel(stack, etch), m = new ZModel(stack, etch, ex);
+    expect(m.get(0, 0.36, -1, 1, -1, 0).z).toBe(57);
+    expect(m.solved(0, 0.36, -1, 1, -1, 0)).toBe(true);
+    const pair = m.get(0, 0.2, -1, 1, 0.15, 0.2);
+    expect(pair.zd).toBe(93);
+    // the single-ended value of a pair stays the formula's
+    expect(pair.z).toBe(f.get(0, 0.2, -1, 1, 0.15, 0.2).z);
+    // no reference: no impedance, whatever the map says
+    expect(m.get(0, 0.2, -1, -1, -1, 0).z).toBeNaN();
+    // a failed solve (NaN) or none at all: the formula
+    expect(m.get(0, 0.3, -1, 1, -1, 0)).toEqual(f.get(0, 0.3, -1, 1, -1, 0));
+    expect(m.solved(0, 0.3, -1, 1, -1, 0)).toBe(false);
+    expect(m.get(0, 0.25, -1, 1, -1, 0)).toEqual(f.get(0, 0.25, -1, 1, -1, 0));
+  });
+
+  test('the check with the field solver: the same findings, the numbers of the solver', () => {
+    const tg = { ...DEFAULT_TARGETS };
+    const a = evaluate(d, stack, tg), b = evaluate(d, stack, tg, exact);
+    const kinds = (e: typeof a) => e.issues.map((i) => `${i.kind}:${d.nets[i.net]}`).sort();
+    expect(kinds(b)).toEqual(kinds(a));
+    // the pads of the coupling capacitors: Zdiff from the solver
+    const i = d.disc.pads.findIndex((p) => d.nets[p.net] === 'TX_P' && p.gap >= 0);
+    const p = d.disc.pads[i];
+    expect(b.padZ[i]).toBe(exact.get(zKey(p.layer, p.w, p.refA, p.refB, p.gap, p.pw)));
+    expect(Math.abs(b.padZ[i] / a.padZ[i] - 1)).toBeLessThan(0.05);
+    // a net's impedance follows
+    const clk = d.nets.indexOf('CLK');
+    const za = a.nets.find((s) => s.net === clk)!.zMed, zb = b.nets.find((s) => s.net === clk)!.zMed;
+    expect(zb).not.toBe(za);
+    expect(Math.abs(zb / za - 1)).toBeLessThan(0.05);
   });
 });

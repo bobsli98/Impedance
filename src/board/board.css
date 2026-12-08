@@ -529,3 +529,11 @@
     grid-template-areas: 'tabs' 'view' 'left' 'right' 'bottom';
   }
 }
+
+/* the field solver in the target card */
+.bd-solver-sw {
+  margin-top: 4px;
+}
+.bd-solver {
+  margin: 6px 0 0;
+}

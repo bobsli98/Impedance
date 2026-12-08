@@ -159,15 +159,15 @@ export const TOOL_PAGES: ToolPage[] = [
     meta: {
       en: {
         title: 'PCB Layout Impedance Check from IPC-2581 – Z0 and Return Paths | Impedance Studio',
-        desc: 'Open an IPC-2581 file of your board: the impedance of every trace from the copper above and below it, with missing references, crossed splits and gaps, neck-downs and split pairs marked.',
+        desc: 'Open an IPC-2581 file of your board: the impedance of every trace and pad from the copper above and below it, solved with a field solver, with missing references, crossed splits and gaps, neck-downs, split pairs, pads, via stubs and branches marked.',
         h1: 'PCB layout impedance check (IPC-2581)',
-        intro: 'Reads an IPC-2581 export of a board in the browser, computes the impedance of every trace from its reference planes and shows where it breaks: no reference, crossed splits and slots, reference changes, impedance steps and pairs that part.',
+        intro: 'Reads an IPC-2581 export of a board in the browser, computes the impedance of every trace from its reference planes (formulas first, then every cross-section with the field solver) and shows where it breaks: no reference, crossed splits and slots, reference changes, impedance steps, pairs that part, pads, via stubs and branches.',
       },
       de: {
         title: 'Impedanz-Check des Layouts aus IPC-2581 – Z0 und Rückstromwege | Impedance Studio',
-        desc: 'IPC-2581-Datei des Boards öffnen: die Impedanz jeder Leiterbahn aus dem Kupfer darüber und darunter, mit fehlenden Referenzen, überquerten Splits und Lücken, Einschnürungen und getrennten Paaren.',
+        desc: 'IPC-2581-Datei des Boards öffnen: die Impedanz jeder Leiterbahn und jedes Pads aus dem Kupfer darüber und darunter, mit dem Feldlöser gerechnet, mit fehlenden Referenzen, überquerten Splits und Lücken, Einschnürungen, getrennten Paaren, Pads, Via-Stubs und Abzweigen.',
         h1: 'Impedanz-Check des Layouts (IPC-2581)',
-        intro: 'Liest den IPC-2581-Export eines Boards im Browser, rechnet die Impedanz jeder Leiterbahn aus ihren Referenzflächen und zeigt, wo sie bricht: fehlende Referenz, überquerte Splits und Schlitze, Referenzwechsel, Impedanzsprünge und getrennte Paare.',
+        intro: 'Liest den IPC-2581-Export eines Boards im Browser, rechnet die Impedanz jeder Leiterbahn aus ihren Referenzflächen (zuerst mit Formeln, dann jeden Querschnitt mit dem Feldlöser) und zeigt, wo sie bricht: fehlende Referenz, überquerte Splits und Schlitze, Referenzwechsel, Impedanzsprünge, getrennte Paare, Pads, Via-Stubs und Abzweige.',
       },
     },
   },
@@ -274,6 +274,7 @@ const ALL_INFO_PAGES: InfoPage[] = [
 <li><b>Vias:</b> axisymmetric field solver with 2D boundary-element cuts through the planes and a 3D field for the trace connection; a line model gives S-parameters and TDR. Quasi-static, valid well below the frequencies at which the via radiates or the return path changes.</li>
 <li><b>Crosstalk:</b> the same 2D field solver for all conductors and a lossless multiconductor line model (modal decomposition), in the time and frequency domain.</li>
 <li><b>Channel:</b> a cascade of two-ports (ABCD matrices) with a causal wideband dielectric model (Djordjevic-Sarkar), skin effect and surface roughness; time-domain responses by FFT.</li>
+<li><b>Layout:</b> the references of every trace and pad found in rasters of the copper layers; the impedance from closed-form formulas at once, then every distinct cross-section of the board with the 2D field solver of the trace tool in the background. Via stubs and branches with their quarter-wave frequency.</li>
 </ul>
 <p>The <i>Method</i> tab of each tool describes the model in detail, including its limits.</p>
 <h2>Numerical error is not accuracy</h2>
@@ -302,6 +303,7 @@ ${REFERENCES}
 <li><b>Vias:</b> rotationssymmetrischer Feldlöser mit 2D-Randelement-Schnitten durch die Ebenen und einem 3D-Feld für den Leiterbahnanschluss; ein Leitungsmodell liefert S-Parameter und TDR. Quasistatisch, gültig deutlich unterhalb der Frequenzen, bei denen das Via abstrahlt oder sich der Rückstrompfad ändert.</li>
 <li><b>Crosstalk:</b> derselbe 2D-Feldlöser für alle Leiter und ein verlustfreies Mehrleitermodell (Modalzerlegung), im Zeit- und Frequenzbereich.</li>
 <li><b>Kanal:</b> Kettenschaltung von Zweitoren (ABCD-Matrizen) mit kausalem Breitband-Dielektrikum (Djordjevic-Sarkar), Skin-Effekt und Oberflächenrauheit; Zeitbereich per FFT.</li>
+<li><b>Layout:</b> die Referenzen jeder Leiterbahn und jedes Pads aus Rastern der Kupferlagen; die Impedanz sofort aus geschlossenen Formeln, dann jeder verschiedene Querschnitt des Boards im Hintergrund mit dem 2D-Feldlöser des Leiterbahn-Tools. Via-Stubs und Abzweige mit ihrer λ/4-Frequenz.</li>
 </ul>
 <p>Der Reiter <i>Methode</i> in jedem Tool beschreibt das Modell im Einzelnen, samt seinen Grenzen.</p>
 <h2>Numerischer Fehler ist nicht Genauigkeit</h2>
