@@ -605,7 +605,7 @@ Der Layout-Check liest ein ganzes Board und sucht die Stellen, an denen eine
 Leiterbahn ihre Impedanz oder ihren Rückstromweg verliert. Die Datei wird nur im
 Browser gelesen (in einem Worker) und nirgends hochgeladen.
 
-- **Datei:** IPC-2581 Rev. A, B oder C (`.xml`, `.cvg`, auch gzip-gepackt),
+- **Datei:** IPC-2581 Rev. A, B oder C (`.xml`, `.cvg`, auch gzip- oder ZIP-gepackt),
   wie sie Allegro, OrCAD, PADS, Xpedition, Zuken, Altium, KiCad und andere
   schreiben. Gelesen werden Lagen und Lagenaufbau (Dicken, εr, tan δ aus
   `Spec`/`Dielectric` oder den Attributen der Lagen), Leiterbahnen (`Polyline`,
@@ -625,11 +625,16 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   bewertet.
 - **Ansicht:** das Board von oben, die Leiterbahnen der gewählten Lage (oder
   aller) gefärbt nach der Abweichung vom Ziel in Schritten der Toleranz, magenta
-  ohne Referenz. Dahinter das Kupfer der Nachbarlagen, nach Netz gefärbt (Masse
-  grau, Versorgungen in eigenen Farben), so dass Splits und Lücken zu sehen sind.
-  Rad zoomt, Ziehen verschiebt, der Zeiger zeigt Netz, Breite, Z, Art der
+  ohne Referenz. Dahinter das Kupfer der Referenzlagen (die Lagen, auf die sich
+  die Leiterbahnen der Lage meist beziehen, nicht immer die direkt benachbarten),
+  nach Netz gefärbt (Masse grau, Versorgungen in eigenen Farben), so dass Splits
+  und Lücken zu sehen sind. Rad oder zwei Finger zoomen, Ziehen verschiebt, der Zeiger zeigt Netz, Breite, Z, Art der
   Leitung und beide Referenzen mit Abstand und Kantenabstand; ein Klick wählt
-  das Netz (rechts seine Lagen, Breiten und Referenzen).
+  das Netz (rechts seine Lagen, Breiten und Referenzen). Von dort öffnet ein
+  Knopf den Querschnitt des gewählten Befunds (sonst des längsten Abschnitts auf
+  der Lage) als neues Profil im Leiterbahn-Tool, mit Breite, Paarabstand,
+  Abständen und εr aus dem Lagenaufbau, rechteckig und ohne Lötstopplack wie im
+  Layout-Check.
 - **Befunde** (nach Schwere sortiert, je Art ein- und ausblendbar, ein Klick
   zoomt hin):
   - *Keine Referenz:* weder darüber noch darunter Kupfer, das den Rückstrom

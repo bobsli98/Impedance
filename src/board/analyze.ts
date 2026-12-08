@@ -169,14 +169,13 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
       if (pnet >= 0) {
         // the partner: a parallel segment of the other net alongside
         let best = Infinity;
-        const a = buckets.get(bkey(L, Math.floor(x / BK), Math.floor(y / BK)));
         const reach = Math.min(1.5, 4 * w + 0.2);
-        const cand = new Set<number>(a ?? []);
-        for (const di of [-1, 0, 1])
-          for (const dj of [-1, 0, 1]) {
-            if (!di && !dj) continue;
-            for (const z of buckets.get(bkey(L, Math.floor(x / BK) + di, Math.floor(y / BK) + dj)) ?? []) cand.add(z);
-          }
+        const maxGap = Math.max(3 * w, 0.15);
+        // every bucket the partner's copper can be in (segments are bucketed with their width)
+        const nb = Math.ceil(Math.min(reach, maxGap + w / 2) / BK), bi = Math.floor(x / BK), bj = Math.floor(y / BK);
+        const cand = new Set<number>();
+        for (let di = -nb; di <= nb; di++)
+          for (let dj = -nb; dj <= nb; dj++) for (const z of buckets.get(bkey(L, bi + di, bj + dj)) ?? []) cand.add(z);
         for (const z of cand) {
           if (T.net[z] !== pnet) continue;
           const ax = T.xy[4 * z], ay = T.xy[4 * z + 1], bx = T.xy[4 * z + 2], by = T.xy[4 * z + 3];
@@ -193,7 +192,7 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
             pw = T.w[z];
           }
         }
-        if (best < Infinity && best <= Math.max(3 * w, 0.15)) gap = q(best, 0.005);
+        if (best < Infinity && best <= maxGap) gap = q(best, 0.005);
         else pw = 0;
       }
       const rec: Rec = {

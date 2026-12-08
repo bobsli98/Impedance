@@ -21,6 +21,7 @@ import { BoardView, BINS, NOREF_COLOR, PLANE_TRACE_COLOR, binOf, type Hit } from
 import { KIND_LABEL, KIND_HELP, issueText, type Names } from './texts';
 import { FAR } from './analyze';
 import { demoBoard } from './demo';
+import { traceParams, traceHref, type Stretch } from './handoff';
 
 // ------------------------------------------------------------------ state
 const TARGET_KEY = 'board-targets';
@@ -58,7 +59,12 @@ let stack: Stackup | null = null;
 let stackNote = { guessed: false, erMissing: false, edited: false };
 let targets = sanitizeTargets(loadJSON<Targets>(TARGET_KEY));
 let unit: LengthUnit = ((): LengthUnit => {
-  const u = localStorage.getItem(UNIT_KEY);
+  let u: string | null = null;
+  try {
+    u = localStorage.getItem(UNIT_KEY);
+  } catch {
+    /* storage blocked */
+  }
   return u === 'mil' || u === 'um' ? u : 'mm';
 })();
 let ev: Evaluation | null = null;
@@ -115,6 +121,8 @@ function load(file: Blob, name: string): void {
   worker.onerror = (e) => {
     e.preventDefault();
     setProgress(null);
+    worker?.terminate();
+    worker = null;
     toast(tl('Die Datei konnte nicht gelesen werden (zu groß für den Speicher?).'), 'err', 7000);
   };
   worker.postMessage({ file, name });
@@ -127,6 +135,8 @@ function opened(d: BoardData, ms: number): void {
   view.st.selNet = -1;
   view.st.selIssue = -1;
   view.st.layer = firstSignalLayer(d);
+  // the search text stays; its nets are looked up again in the new file
+  netFilterFor(d);
   const stored = loadJSON<Stackup>(stackKey(d.name, d.layers.length));
   const fromFile = stackFromFile(d.layers, d.stack, fillRatios(d));
   if (stored && fits(sanitizeStackup(stored), d.layers.length)) {
@@ -167,12 +177,15 @@ function recompute(): void {
     view.setEvaluation(null, targets);
     return;
   }
+  // the selected finding is an index into the list: find it again in the new one
+  const was = ev && view.st.selIssue >= 0 ? ev.issues[view.st.selIssue] : null;
   ev = evaluate(data, stack, targets);
+  view.st.selIssue = was ? ev.issues.findIndex((is) => is.kind === was.kind && is.net === was.net && is.layer === was.layer && Math.hypot(is.x - was.x, is.y - was.y) < 0.5) : -1;
   view.setEvaluation(ev, targets);
 }
 
 // ------------------------------------------------------------------ left: file
-const fileInput = el('input', { type: 'file', accept: '.xml,.cvg,.ipc,.2581,.gz,application/xml,text/xml', hidden: true }) as HTMLInputElement;
+const fileInput = el('input', { type: 'file', accept: '.xml,.cvg,.ipc,.2581,.gz,.zip,application/xml,text/xml,application/zip', hidden: true }) as HTMLInputElement;
 fileInput.addEventListener('change', () => {
   const f = fileInput.files?.[0];
   if (f) load(f, f.name);
@@ -181,7 +194,7 @@ fileInput.addEventListener('change', () => {
 const drop = el('button', { type: 'button', class: 'bd-drop' }, [
   icon('upload'),
   el('b', {}, [tl('IPC-2581-Datei öffnen')]),
-  el('span', {}, [tl('oder hierher ziehen (.xml, .cvg)')]),
+  el('span', {}, [tl('oder hierher ziehen (.xml, .cvg, .zip)')]),
 ]);
 drop.addEventListener('click', () => fileInput.click());
 const demoBtn = el('button', { type: 'button', class: 'btn small ghost' }, [tl('Beispiel-Board laden')]);
@@ -328,12 +341,18 @@ layerSel.addEventListener('change', () => {
   view.draw();
   renderStack();
   renderLists();
+  renderSelection();
   syncTitle();
 });
-const refsToggle = toggle(tl('Nachbarlagen zeigen'), () => view.st.showRefs, (v) => {
-  view.st.showRefs = v;
-  view.draw();
-});
+const refsToggle = toggle(
+  tl('Referenzlagen zeigen'),
+  () => view.st.showRefs,
+  (v) => {
+    view.st.showRefs = v;
+    view.draw();
+  },
+  tl('Hinter den Leiterbahnen das Kupfer der Lagen, auf die sie sich meist beziehen (darüber und darunter), nach Netz gefärbt'),
+);
 const viasToggle = toggle(tl('Vias'), () => view.st.showVias, (v) => {
   view.st.showVias = v;
   view.draw();
@@ -343,14 +362,17 @@ netSearch.addEventListener('input', () => {
   netQuery = netSearch.value.trim();
   applyNetFilter();
 });
-function applyNetFilter(): void {
-  if (!data || !netQuery) view.st.netFilter = null;
+function netFilterFor(d: BoardData | null): void {
+  if (!d || !netQuery) view.st.netFilter = null;
   else {
     const q = netQuery.toLowerCase();
     const set = new Set<number>();
-    data.nets.forEach((n, i) => n.toLowerCase().includes(q) && set.add(i));
+    d.nets.forEach((n, i) => n.toLowerCase().includes(q) && set.add(i));
     view.st.netFilter = set;
   }
+}
+function applyNetFilter(): void {
+  netFilterFor(data);
   view.refilter();
   renderLists();
 }
@@ -362,7 +384,11 @@ const unitSeg = segmented<LengthUnit>(
   () => unit,
   (u) => {
     unit = u;
-    localStorage.setItem(UNIT_KEY, u);
+    try {
+      localStorage.setItem(UNIT_KEY, u);
+    } catch {
+      /* storage blocked */
+    }
     unitSeg.sync();
     renderAll();
   },
@@ -605,18 +631,49 @@ function renderSelection(): void {
   const d = data, T = d.traces, R = d.runs, nm = names();
   const p = d.partner[net];
   const sum = ev.nets.find((s) => s.net === net);
-  const per = new Map<number, { len: number; w: Map<number, number>; refs: Map<string, number> }>();
+  const stretchOf = (i: number): Stretch => {
+    const coupled = ev!.coupled[i] > 0;
+    return { layer: T.layer[R.seg[i]], w: T.w[R.seg[i]], refA: R.refA[i], refB: R.refB[i], gap: coupled ? R.gap[i] : -1, pw: coupled ? R.pw[i] : 0 };
+  };
+  const per = new Map<number, { len: number; w: Map<number, number>; refs: Map<string, number>; cuts: Map<string, { len: number; run: number }> }>();
   for (let i = 0; i < R.n; i++) {
     const s = R.seg[i];
     if (T.net[s] !== net) continue;
     const l = Math.hypot(T.xy[4 * s + 2] - T.xy[4 * s], T.xy[4 * s + 3] - T.xy[4 * s + 1]) * (R.t1[i] - R.t0[i]);
     let a = per.get(T.layer[s]);
-    if (!a) per.set(T.layer[s], (a = { len: 0, w: new Map(), refs: new Map() }));
+    if (!a) per.set(T.layer[s], (a = { len: 0, w: new Map(), refs: new Map(), cuts: new Map() }));
     a.len += l;
     a.w.set(T.w[s], (a.w.get(T.w[s]) ?? 0) + l);
     const ref = [R.refA[i] >= 0 ? refName(R.refA[i], R.netA[i]) : '', R.refB[i] >= 0 ? refName(R.refB[i], R.netB[i]) : ''].filter(Boolean).join(' + ') || tl('keine');
     a.refs.set(ref, (a.refs.get(ref) ?? 0) + l);
+    // the cross-sections of the net: same width, references and coupling
+    if (R.refA[i] >= 0 || R.refB[i] >= 0) {
+      const st = stretchOf(i);
+      const key = `${st.w}|${st.refA}|${st.refB}|${st.gap}|${st.pw}`;
+      const c = a.cuts.get(key);
+      if (c) c.len += l;
+      else a.cuts.set(key, { len: l, run: i });
+    }
   }
+  // the trace tool gets the selected finding's stretch, else the longest cross-section on the layer shown
+  let cut: Stretch | null = null, cutText = '';
+  const iss = view.st.selIssue >= 0 ? ev.issues[view.st.selIssue] : null;
+  if (iss && iss.net === net) {
+    const r = iss.runs.find((i) => R.refA[i] >= 0 || R.refB[i] >= 0);
+    if (r !== undefined) {
+      cut = stretchOf(r);
+      cutText = tl('Diese Stelle im Leiterbahn-Tool rechnen');
+    }
+  }
+  if (!cut) {
+    const layers = [...per].filter(([, a]) => a.cuts.size > 0).sort((x, y) => (y[0] === view.st.layer ? 1 : 0) - (x[0] === view.st.layer ? 1 : 0) || y[1].len - x[1].len);
+    if (layers.length) {
+      const [l, a] = layers[0];
+      cut = stretchOf([...a.cuts.values()].sort((x, y) => y.len - x.len)[0].run);
+      cutText = tl`Längsten Abschnitt auf ${nm.layer(l)} im Leiterbahn-Tool rechnen`;
+    }
+  }
+  const cutParams = cut && stack ? traceParams(stack, cut) : null;
   const top = (m: Map<string | number, number>) => [...m].sort((x, y) => y[1] - x[1]);
   const close = el('button', { type: 'button', class: 'btn icon-only small ghost', title: tl('Auswahl aufheben') }, ['×']);
   close.addEventListener('click', () => {
@@ -633,7 +690,9 @@ function renderSelection(): void {
       el('div', { class: 'muted small' }, [tl('Referenz') + ': ' + top(a.refs).slice(0, 2).map(([r]) => r).join(' · ')]),
     ]),
   );
-  const toTrace = el('a', { class: 'btn small ghost', href: './index.html' }, [tl('Genau rechnen im Leiterbahn-Tool')]);
+  const toTrace = cutParams
+    ? el('a', { class: 'btn small ghost', href: traceHref(cutParams, unit), title: tl('Öffnet den Querschnitt dieses Abschnitts (Breite, Abstände, εr aus dem Lagenaufbau) als neues Profil im Leiterbahn-Tool, mit dem Feldlöser statt der Näherungsformel') }, [cutText])
+    : el('p', { class: 'muted small' }, [tl('Ohne Referenzfläche gibt es keinen Querschnitt zum Nachrechnen.')]);
   selCard.replaceChildren(
     el('div', { class: 'card-head' }, [el('h3', {}, [tl('Netz')]), close]),
     el('div', { class: 'bd-sel-name' }, [nm.net(net), p >= 0 ? el('span', { class: 'muted' }, [` ⇄ ${nm.net(p)}`]) : '']),

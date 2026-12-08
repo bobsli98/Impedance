@@ -928,7 +928,8 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
 
 /** text of a file: UTF-8 unless the XML declaration names another encoding; gzip is unpacked */
 export async function fileText(buf: ArrayBuffer): Promise<string> {
-  let bytes = new Uint8Array(buf);
+  let bytes: Uint8Array<ArrayBuffer> = new Uint8Array(buf);
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) bytes = await unzip(bytes);
   if (bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream !== 'undefined') {
     const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     bytes = new Uint8Array(await new Response(s).arrayBuffer());
@@ -942,4 +943,44 @@ export async function fileText(buf: ArrayBuffer): Promise<string> {
     dec = new TextDecoder('utf-8');
   }
   return dec.decode(bytes);
+}
+
+/**
+ * The IPC-2581 file inside a ZIP archive (as boards are often sent): the
+ * largest entry named .xml, .cvg, .ipc or .2581, else the largest entry.
+ * Stored and deflated entries; no ZIP64, no encryption.
+ */
+async function unzip(b: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--)
+    if (v.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  const bad = () => new Error(tl('Das ZIP-Archiv lässt sich nicht lesen. Bitte die IPC-2581-Datei daraus entpacken und diese öffnen.'));
+  if (eocd < 0) throw bad();
+  const count = v.getUint16(eocd + 10, true);
+  let p = v.getUint32(eocd + 16, true);
+  let best: { name: string; method: number; size: number; usize: number; local: number; score: number } | null = null;
+  for (let k = 0; k < count; k++) {
+    if (p + 46 > b.length || v.getUint32(p, true) !== 0x02014b50) throw bad();
+    const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true);
+    const size = v.getUint32(p + 20, true), usize = v.getUint32(p + 24, true);
+    const nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true);
+    const local = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + xl + cl;
+    if (name.endsWith('/') || flags & 1 || size === 0xffffffff) continue;
+    const score = (/\.(xml|cvg|ipc|2581)$/i.test(name) ? 2 ** 40 : 0) + usize;
+    if (!best || score > best.score) best = { name, method, size, usize, local, score };
+  }
+  if (!best) throw bad();
+  if (v.getUint32(best.local, true) !== 0x04034b50) throw bad();
+  const start = best.local + 30 + v.getUint16(best.local + 26, true) + v.getUint16(best.local + 28, true);
+  const raw = b.subarray(start, start + best.size);
+  if (best.method === 0) return raw;
+  if (best.method !== 8 || typeof DecompressionStream === 'undefined') throw bad();
+  const s = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
+  return new Uint8Array(await new Response(s).arrayBuffer());
 }

@@ -8,6 +8,7 @@ import { stackFromFile } from '../src/board/stack';
 import { ZModel } from '../src/board/zmodel';
 import { demoBoard } from '../src/board/demo';
 import { microstripHJ, striplineOffset } from '../src/core/analytic';
+import { traceParams, traceHref } from '../src/board/handoff';
 
 // ------------------------------------------------------------------ small files
 const head = (units = 'MILLIMETER', layers = '', stack = '') => `<?xml version="1.0" encoding="UTF-8"?>
@@ -104,6 +105,49 @@ describe('IPC-2581 reader', () => {
     expect(await fileText(gz)).toBe(text);
   });
 
+  test('a ZIP archive: the IPC-2581 file in it, stored or deflated', async () => {
+    const text = `<?xml version="1.0" encoding="UTF-8"?><IPC-2581 revision="C"><x a="Ü"/></IPC-2581>`;
+    const enc = new TextEncoder();
+    // a minimal archive: local headers, central directory, end record (CRCs are not checked)
+    const zip = async (files: [string, string][], method: 0 | 8) => {
+      const parts: Uint8Array[] = [], central: Uint8Array[] = [];
+      let off = 0;
+      for (const [name, body] of files) {
+        const raw = enc.encode(body), nm = enc.encode(name);
+        const data = method ? new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw' as CompressionFormat))).arrayBuffer()) : raw;
+        const lh = new DataView(new ArrayBuffer(30));
+        lh.setUint32(0, 0x04034b50, true);
+        lh.setUint16(8, method, true);
+        lh.setUint32(18, data.length, true);
+        lh.setUint32(22, raw.length, true);
+        lh.setUint16(26, nm.length, true);
+        const ch = new DataView(new ArrayBuffer(46));
+        ch.setUint32(0, 0x02014b50, true);
+        ch.setUint16(10, method, true);
+        ch.setUint32(20, data.length, true);
+        ch.setUint32(24, raw.length, true);
+        ch.setUint16(28, nm.length, true);
+        ch.setUint32(42, off, true);
+        parts.push(new Uint8Array(lh.buffer), nm, data);
+        central.push(new Uint8Array(ch.buffer), nm);
+        off += 30 + nm.length + data.length;
+      }
+      const cdSize = central.reduce((a, b) => a + b.length, 0);
+      const end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true);
+      end.setUint16(8, files.length, true);
+      end.setUint16(10, files.length, true);
+      end.setUint32(12, cdSize, true);
+      end.setUint32(16, off, true);
+      return new Blob([...parts, ...central, new Uint8Array(end.buffer)] as BlobPart[]).arrayBuffer();
+    };
+    // a readme next to it, longer than the board file: the .xml is taken
+    const files: [string, string][] = [['readme.txt', 'x'.repeat(500)], ['board/t.xml', text]];
+    expect(await fileText(await zip(files, 0))).toBe(text);
+    expect(await fileText(await zip(files, 8))).toBe(text);
+    await expect(fileText(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0, 0, 0]).buffer)).rejects.toThrow(/ZIP/);
+  });
+
   test('other files are refused', () => {
     expect(() => loadBoard('<?xml version="1.0"?><svg/>', 'x.svg')).toThrow(/IPC-2581/);
   });
@@ -124,6 +168,61 @@ describe('pairs by name', () => {
     expect(pairOf('VPP')).toBeNull();
     expect(pairOf('SINGLE')).toBeNull();
     expect(pairOf('GND')).toBeNull();
+  });
+});
+
+describe('pairs on the board', () => {
+  test('a loosely coupled pair is found as a pair', () => {
+    // 0.25 mm wide, 0.7 mm apart (edge to edge): the partner lies two search buckets away
+    const t =
+      head('MILLIMETER', lay('TOP', 'SIGNAL') + lay('GND', 'PLANE')) +
+      `<Step name="s"><Profile>${rect(0, 0, 30, 20)}</Profile>` +
+      `<LayerFeature layerRef="TOP">${line('D_P', 2, 10.49, 28, 10.49)}${line('D_N', 2, 11.44, 28, 11.44)}</LayerFeature>` +
+      `<LayerFeature layerRef="GND"><Set net="GND"><Features><Location x="0" y="0"/><Contour>${rect(0, 0, 30, 20)}</Contour></Features></Set></LayerFeature></Step>` +
+      tail;
+    const d = loadBoard(t, 't');
+    const p = d.nets.indexOf('D_P');
+    expect(d.partner[p]).toBe(d.nets.indexOf('D_N'));
+    let coupled = 0, all = 0;
+    for (let i = 0; i < d.runs.n; i++) {
+      if (d.traces.net[d.runs.seg[i]] !== p) continue;
+      const l = d.runs.t1[i] - d.runs.t0[i];
+      all += l;
+      if (d.runs.gap[i] >= 0) {
+        coupled += l;
+        expect(d.runs.gap[i]).toBeCloseTo(0.7, 2);
+      }
+    }
+    expect(coupled / all).toBeGreaterThan(0.95);
+  });
+});
+
+describe('the cross-section for the trace tool', () => {
+  const b = readIpc2581(demoBoard());
+  const { stack } = stackFromFile(b.copper, b.stack);
+
+  test('the line type and its heights from the references found', () => {
+    // TOP over GND: a microstrip, 0.2 mm, rectangular, without mask
+    expect(traceParams(stack, { layer: 0, w: 0.36, refA: -1, refB: 1, gap: -1, pw: 0 })).toMatchObject({ topology: 'microstrip', diff: false, w: 0.36, h1: 0.2, er1: 4.2, t: 0.035, etchDelta: 0, mask: false });
+    // BOTTOM under PWR: mirrored, the reference below
+    expect(traceParams(stack, { layer: 3, w: 0.2, refA: 2, refB: -1, gap: -1, pw: 0 })).toMatchObject({ topology: 'microstrip', h1: 0.2, er1: 4.2 });
+    // GND layer between TOP and PWR (as if it carried a trace): a stripline over the core
+    const sl = traceParams(stack, { layer: 1, w: 0.2, refA: 0, refB: 2, gap: -1, pw: 0 })!;
+    expect(sl).toMatchObject({ topology: 'stripline', h1: 1.0, er1: 4.5, h2: 0.2, er2: 4.2, symmetric: false, traceOn: 'lower' });
+    // one plane on an inner layer: an embedded microstrip covered up to the surface
+    expect(traceParams(stack, { layer: 1, w: 0.2, refA: -1, refB: 2, gap: -1, pw: 0 })).toMatchObject({ topology: 'embedded', h1: 1.0, h2: 0.2, er2: 4.2 });
+    // a pair with the gap found; no reference: nothing to compute
+    expect(traceParams(stack, { layer: 0, w: 0.2, refA: -1, refB: 1, gap: 0.15, pw: 0.2 })).toMatchObject({ diff: true, w: 0.2, s: 0.15 });
+    expect(traceParams(stack, { layer: 0, w: 0.2, refA: -1, refB: -1, gap: -1, pw: 0 })).toBeNull();
+  });
+
+  test('the link is the shared-link format of the trace tool', () => {
+    const p = traceParams(stack, { layer: 0, w: 0.36, refA: -1, refB: 1, gap: -1, pw: 0 })!;
+    const href = traceHref(p, 'mil');
+    expect(href.startsWith('./index.html#p=')).toBe(true);
+    const b64 = href.split('#p=')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const o = JSON.parse(decodeURIComponent(escape(atob(b64))));
+    expect(o).toEqual({ v: 1, u: 'mil', p });
   });
 });
 

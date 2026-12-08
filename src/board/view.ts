@@ -102,6 +102,8 @@ export class BoardView {
   private viaPath: Path2D | null = null;
   private segIndex = new Map<string, number[]>();
   private runStart = new Int32Array(0);
+  /** per layer: the layers its traces mostly refer to above and below */
+  private refLayers: [number, number][] = [];
   private raf = 0;
   onHover: (h: Hit | null) => void = () => {};
   onPick: (h: Hit | null) => void = () => {};
@@ -139,6 +141,17 @@ export class BoardView {
     this.runStart = new Int32Array(T.n + 1).fill(-1);
     const R = d.runs;
     for (let i = R.n - 1; i >= 0; i--) this.runStart[R.seg[i]] = i;
+    // the references of each layer, weighted by length (not always the layers next to it)
+    const nL = d.layers.length;
+    const up = Array.from({ length: nL }, () => new Map<number, number>()), dn = Array.from({ length: nL }, () => new Map<number, number>());
+    for (let i = 0; i < R.n; i++) {
+      const s = R.seg[i], l = T.layer[s];
+      const len = Math.hypot(T.xy[4 * s + 2] - T.xy[4 * s], T.xy[4 * s + 3] - T.xy[4 * s + 1]) * (R.t1[i] - R.t0[i]);
+      if (R.refA[i] >= 0) up[l].set(R.refA[i], (up[l].get(R.refA[i]) ?? 0) + len);
+      if (R.refB[i] >= 0) dn[l].set(R.refB[i], (dn[l].get(R.refB[i]) ?? 0) + len);
+    }
+    const mode = (m: Map<number, number>, dflt: number) => [...m].reduce((a, b) => (b[1] > a[1] ? b : a), [dflt, -1])[0];
+    this.refLayers = up.map((m, l) => [mode(m, l - 1), mode(dn[l], l + 1)]);
     const vp = new Path2D();
     for (const h of d.holes) {
       vp.moveTo(h.x + h.d / 2, h.y);
@@ -293,7 +306,7 @@ export class BoardView {
     if (this.st.showRefs && L >= 0) {
       c.imageSmoothingEnabled = false;
       const g = d.grid;
-      const near = [L - 1, L + 1].filter((x) => x >= 0 && x < nL);
+      const near = (this.refLayers[L] ?? [L - 1, L + 1]).filter((x) => x >= 0 && x < nL && x !== L);
       near.forEach((n, i) => {
         const pic = this.picture(n);
         if (!pic) return;
@@ -379,7 +392,11 @@ export class BoardView {
     const B = 2;
     const tolPx = 5 / this.k;
     let best: Hit | null = null, bd = Infinity;
-    for (const s of this.segIndex.get(`${Math.floor(x / B)},${Math.floor(y / B)}`) ?? []) {
+    // segments are bucketed with their width: look as far as the tolerance reaches
+    const nb = Math.min(4, Math.ceil(tolPx / B)), bi = Math.floor(x / B), bj = Math.floor(y / B);
+    const cand = new Set<number>();
+    for (let di = -nb; di <= nb; di++) for (let dj = -nb; dj <= nb; dj++) for (const s of this.segIndex.get(`${bi + di},${bj + dj}`) ?? []) cand.add(s);
+    for (const s of cand) {
       if (this.st.layer >= 0 && T.layer[s] !== this.st.layer) continue;
       if (this.st.netFilter && !this.st.netFilter.has(T.net[s])) continue;
       const [x1, y1, x2, y2] = [T.xy[4 * s], T.xy[4 * s + 1], T.xy[4 * s + 2], T.xy[4 * s + 3]];
@@ -401,29 +418,64 @@ export class BoardView {
     return best;
   }
 
+  /** zoom by f about a point (CSS pixels), keeping that point in place */
+  private zoomAt(px: number, py: number, k: number, wx?: number, wy?: number): void {
+    if (wx === undefined || wy === undefined) [wx, wy] = this.toWorld(px, py);
+    this.k = Math.min(4000, Math.max(0.5, k));
+    this.cx = wx - (px - this.W / 2) / this.k;
+    this.cy = wy + (py - this.H / 2) / this.k;
+    this.draw();
+  }
+
   private bind(): void {
     const cv = this.canvas;
-    let drag: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
+    let drag: { id: number; x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
+    // two fingers: pinch to zoom about the point between them, which follows the fingers
+    const touch = new Map<number, { x: number; y: number }>();
+    let pinch: { d: number; k: number; wx: number; wy: number } | null = null;
+    const local = (e: MouseEvent) => {
+      const r = cv.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const twoFingers = () => {
+      const [a, b] = [...touch.values()];
+      return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    };
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const r = cv.getBoundingClientRect();
-      const [wx, wy] = this.toWorld(e.clientX - r.left, e.clientY - r.top);
-      const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0018));
-      this.k = Math.min(4000, Math.max(0.5, this.k * f));
-      // keep the point under the pointer in place
-      this.cx = wx - (e.clientX - r.left - this.W / 2) / this.k;
-      this.cy = wy + (e.clientY - r.top - this.H / 2) / this.k;
-      this.draw();
+      const p = local(e);
+      this.zoomAt(p.x, p.y, this.k * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0018)));
     }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
-      cv.setPointerCapture(e.pointerId);
-      drag = { x: e.clientX, y: e.clientY, cx: this.cx, cy: this.cy, moved: false };
+      try {
+        cv.setPointerCapture(e.pointerId);
+      } catch {
+        /* a pointer that is already gone */
+      }
+      const p = local(e);
+      if (e.pointerType === 'touch') touch.set(e.pointerId, p);
+      if (touch.size === 2) {
+        const f = twoFingers();
+        const [wx, wy] = this.toWorld(f.mx, f.my);
+        pinch = { d: f.d, k: this.k, wx, wy };
+        drag = null;
+        return;
+      }
+      if (!pinch) drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: this.cx, cy: this.cy, moved: false };
     });
     cv.addEventListener('pointermove', (e) => {
-      const r = cv.getBoundingClientRect();
-      if (drag) {
+      const p = local(e);
+      if (touch.has(e.pointerId)) touch.set(e.pointerId, p);
+      if (pinch) {
+        if (touch.size >= 2) {
+          const f = twoFingers();
+          this.zoomAt(f.mx, f.my, (pinch.k * f.d) / pinch.d, pinch.wx, pinch.wy);
+        }
+        return;
+      }
+      if (drag && drag.id === e.pointerId) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-        if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+        if (Math.abs(dx) + Math.abs(dy) > (e.pointerType === 'touch' ? 8 : 3)) drag.moved = true;
         if (drag.moved) {
           this.cx = drag.cx - dx / this.k;
           this.cy = drag.cy + dy / this.k;
@@ -431,13 +483,26 @@ export class BoardView {
           return;
         }
       }
-      this.onHover(this.hit(e.clientX - r.left, e.clientY - r.top));
+      if (e.pointerType !== 'touch') this.onHover(this.hit(p.x, p.y));
     });
-    cv.addEventListener('pointerup', (e) => {
-      const r = cv.getBoundingClientRect();
-      if (drag && !drag.moved) this.onPick(this.hit(e.clientX - r.left, e.clientY - r.top));
+    const end = (e: PointerEvent, pick: boolean) => {
+      touch.delete(e.pointerId);
+      if (pinch) {
+        // the pinch ends with the last finger; no tap from it
+        if (touch.size === 0) pinch = null;
+        drag = null;
+        return;
+      }
+      if (pick && drag && drag.id === e.pointerId && !drag.moved) {
+        const p = local(e);
+        const h = this.hit(p.x, p.y);
+        if (e.pointerType === 'touch') this.onHover(h);
+        this.onPick(h);
+      }
       drag = null;
-    });
-    cv.addEventListener('pointerleave', () => this.onHover(null));
+    };
+    cv.addEventListener('pointerup', (e) => end(e, true));
+    cv.addEventListener('pointercancel', (e) => end(e, false));
+    cv.addEventListener('pointerleave', (e) => e.pointerType !== 'touch' && this.onHover(null));
   }
 }
