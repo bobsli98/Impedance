@@ -2,12 +2,15 @@
 // impedance of every stretch, a summary per net and the findings: where a
 // trace has no reference, crosses a gap or a split in its reference plane,
 // changes its reference, jumps in impedance, leaves its pair partner or runs
-// along a plane edge.
+// along a plane edge. And the discontinuities that are no stretch of trace
+// (discont.ts): pads whose impedance is far from the line's, the unused part
+// of a via's barrel (stub) and branches or open ends of a trace.
 
 import { FAR, type Runs } from './analyze';
 import { ZModel } from './zmodel';
+import { bboxOf, type Discontinuities } from './discont';
 import type { Hole, Traces } from './types';
-import type { Stackup } from '../suite/stackup';
+import { layerZ, spanDiel, type Stackup } from '../suite/stackup';
 
 export interface Targets {
   /** single-ended target (Ω) */
@@ -16,7 +19,7 @@ export interface Targets {
   zdiff: number;
   /** tolerance (fraction, 0.1 = ±10 %) */
   tol: number;
-  /** findings shorter than this (mm) are left out, except gap crossings */
+  /** stretches shorter than this (mm) are left out, except gap crossings (pads, stubs and branches have bounds of their own) */
   minLen: number;
   /** sidewall etch per side (mm): the traces are trapezoids, as drawn at their base; 0: rectangular */
   etch: number;
@@ -25,9 +28,16 @@ export interface Targets {
 /** the etch as the trace tool starts with it */
 export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1, etch: 0.0125 };
 
-export type IssueKind = 'noref' | 'split' | 'slot' | 'void' | 'netchg' | 'zstep' | 'unpaired' | 'antipad' | 'edge';
-export const ISSUE_ORDER: IssueKind[] = ['noref', 'split', 'slot', 'netchg', 'void', 'zstep', 'unpaired', 'edge', 'antipad'];
-export const SEVERITY: Record<IssueKind, 0 | 1 | 2> = { noref: 0, split: 0, slot: 0, netchg: 0, void: 1, zstep: 1, unpaired: 1, edge: 2, antipad: 2 };
+export type IssueKind = 'noref' | 'split' | 'slot' | 'void' | 'netchg' | 'zstep' | 'unpaired' | 'pad' | 'branch' | 'stub' | 'antipad' | 'edge';
+export const ISSUE_ORDER: IssueKind[] = ['noref', 'split', 'slot', 'netchg', 'void', 'zstep', 'unpaired', 'pad', 'branch', 'edge', 'stub', 'antipad'];
+export const SEVERITY: Record<IssueKind, 0 | 1 | 2> = { noref: 0, split: 0, slot: 0, netchg: 0, void: 1, zstep: 1, unpaired: 1, pad: 1, branch: 1, edge: 2, stub: 2, antipad: 2 };
+
+/** via stubs shorter than this (mm) are not listed: their quarter wave lies far above 50 GHz */
+export const STUB_MIN = 0.5;
+/** branches and open ends shorter than this (mm, at least twice the trace width) are not listed */
+export const BRANCH_MIN = 0.3;
+/** speed of light in mm·GHz */
+const C0 = 299.792458;
 
 export interface Issue {
   kind: IssueKind;
@@ -47,10 +57,18 @@ export interface Issue {
   refNet: number;
   /** the usual reference net (for a change of reference net) */
   fromNet: number;
-  /** what differs from the usual stretch of this net, for a jump in impedance */
-  cause: 'width' | 'ref' | 'gap' | 'layer' | '';
+  /** what differs from the usual stretch of this net, for a jump in impedance; for a pad: the plane below it is cut out */
+  cause: 'width' | 'ref' | 'gap' | 'layer' | 'cutout' | '';
   w: number;
   runs: number[];
+  /** pads, stubs and branches: index into Discontinuities.pads / vias / branches */
+  site?: number;
+  /** stubs and branches: quarter-wave resonance (GHz); stubs: the layer the stub ends at, 'open': an open end */
+  f?: number;
+  end?: number;
+  open?: boolean;
+  /** a pad, via stub or tee on a single-ended net: there is one at nearly every pin, listed only for the nets asked for */
+  minor?: boolean;
 }
 
 export interface NetSummary {
@@ -79,6 +97,14 @@ export interface Evaluation {
   issues: Issue[];
   nets: NetSummary[];
   model: ZModel;
+  /** per pad (Discontinuities.pads): effective impedance (NaN without reference), its target, its finding (−1 none) */
+  padZ: Float64Array;
+  padTarget: Float64Array;
+  padIssue: Int32Array;
+  /** per via (Discontinuities.vias): stub length (mm, the longer end), the layer it ends at (−1 none), its quarter-wave resonance (GHz) */
+  stub: Float64Array;
+  stubEnd: Int16Array;
+  stubF: Float64Array;
 }
 
 export interface EvalInput {
@@ -87,6 +113,7 @@ export interface EvalInput {
   holes: Hole[];
   partner: Int32Array;
   nets: string[];
+  disc?: Discontinuities;
 }
 
 const segLen = (T: Traces, s: number) => Math.hypot(T.xy[4 * s + 2] - T.xy[4 * s], T.xy[4 * s + 3] - T.xy[4 * s + 1]);
@@ -331,14 +358,67 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets): Evaluation 
     }
     i = j + 1;
   }
-  issues.sort((a, b) => SEVERITY[a.kind] - SEVERITY[b.kind] || ISSUE_ORDER.indexOf(a.kind) - ISSUE_ORDER.indexOf(b.kind) || b.len - a.len);
-  // the runs point at the sorted issues
+  // ---------------------------------------------------------------- pads, via stubs, branches
+  const D = d.disc ?? { pads: [], vias: [], branches: [] };
+  const padZ = new Float64Array(D.pads.length).fill(NaN), padTarget = new Float64Array(D.pads.length);
+  const lz = layerZ(stack);
+  const nL = stack.cu.length;
+  const mark = (is: Omit<Issue, 'zNet' | 'refLayer' | 'refNet' | 'fromNet' | 'cause' | 'runs'> & Partial<Issue>) =>
+    issues.push({ zNet: NaN, refLayer: -1, refNet: -1, fromNet: -1, cause: '', runs: [], ...is });
+  D.pads.forEach((p, i) => {
+    const diff = d.partner[p.net] >= 0;
+    const v = model.get(p.layer, p.w, p.refA, p.refB, p.gap, p.pw);
+    padZ[i] = diff ? (isFinite(v.zd) ? v.zd : 2 * v.z) : v.z;
+    padTarget[i] = diff ? tg.zdiff : tg.zse;
+    const zn = zNet.get(p.net) ?? NaN;
+    // the pads of vias belong to the via; a pad without reference sits on a trace without one (reported there)
+    if (p.via || !isFinite(padZ[i]) || !isFinite(zn) || Math.abs(padZ[i] - zn) <= tg.tol * zn) return;
+    // a reference farther than the trace's usual one: the plane is cut out below the pad
+    const u = usual.get(`${p.net}|${p.layer}`);
+    const far = (r: number, ur: number) => ur >= 0 && (r < 0 || Math.abs(r - p.layer) > Math.abs(ur - p.layer));
+    const cut = !!u && (far(p.refA, u.a[0]) || far(p.refB, u.b[0]));
+    mark({ kind: 'pad', net: p.net, layer: p.layer, len: p.len, x: p.x, y: p.y, box: bboxOf(p.shape), z: padZ[i], zNet: zn, w: p.w, cause: cut ? 'cutout' : '', site: i, minor: !diff });
+  });
+  const stub = new Float64Array(D.vias.length), stubEnd = new Int16Array(D.vias.length).fill(-1), stubF = new Float64Array(D.vias.length).fill(NaN);
+  D.vias.forEach((v, i) => {
+    if (v.from < 0 || v.to >= nL) return;
+    const up = v.lo > v.from ? lz.cuTop[v.lo] - lz.cuTop[v.from] : 0;
+    const dn = v.hi < v.to ? lz.cuBot[v.to] - lz.cuBot[v.hi] : 0;
+    const [len, end, at] = up >= dn ? [up, v.from, v.lo] : [dn, v.to, v.hi];
+    stub[i] = len;
+    if (!(len > 0)) return;
+    stubEnd[i] = end;
+    stubF[i] = C0 / (4 * len * Math.sqrt(spanDiel(stack, Math.min(end, at), Math.max(end, at)).er));
+    if (len < STUB_MIN) return;
+    const r = 0.3;
+    mark({ kind: 'stub', net: v.net, layer: at, len, x: v.x, y: v.y, box: [v.x - r, v.y - r, v.x + r, v.y + r], z: NaN, w: 0, site: i, end, f: stubF[i], minor: d.partner[v.net] < 0 });
+  });
+  /** εeff of a trace on layer L: the dielectric around it inside, the microstrip value outside */
+  const eeff = (L: number, w: number) => {
+    const inner = L > 0 && L < nL - 1;
+    if (inner) return (stack.diel[L - 1].er * stack.diel[L - 1].h + stack.diel[L].er * stack.diel[L].h) / (stack.diel[L - 1].h + stack.diel[L].h);
+    const dl = stack.diel[L === 0 ? 0 : nL - 2];
+    if (!dl) return 1;
+    return (dl.er + 1) / 2 + (dl.er - 1) / 2 / Math.sqrt(1 + (12 * dl.h) / Math.max(w, 1e-3));
+  };
+  D.branches.forEach((b, i) => {
+    if (b.stub < Math.max(BRANCH_MIN, 2 * b.w)) return;
+    mark({ kind: 'branch', net: b.net, layer: b.layer, len: b.stub, x: b.x, y: b.y, box: b.box, z: NaN, zNet: zNet.get(b.net) ?? NaN, w: b.w, site: i, open: b.kind === 'open', f: C0 / (4 * b.stub * Math.sqrt(eeff(b.layer, b.w))), minor: b.kind === 'tee' && d.partner[b.net] < 0 });
+  });
+
+  // most important first: the pairs' before the minor ones; among pads the largest jump over the longest pad
+  const weight = (is: Issue) => (is.minor ? 0 : 1e6) + (is.kind === 'pad' ? (is.len * Math.abs(is.z - is.zNet)) / is.zNet : is.len);
+  issues.sort((a, b) => SEVERITY[a.kind] - SEVERITY[b.kind] || ISSUE_ORDER.indexOf(a.kind) - ISSUE_ORDER.indexOf(b.kind) || weight(b) - weight(a));
+  // the runs and sites point at the sorted issues
   issueOf.fill(-1);
   issues.forEach((is, k) => is.runs.forEach((q) => (issueOf[q] = k)));
+  const padIssue = new Int32Array(D.pads.length).fill(-1);
+  issues.forEach((is, k) => is.kind === 'pad' && (padIssue[is.site!] = k));
   const byNetIx = new Map(nets.map((s) => [s.net, s]));
   for (const is of issues) {
     const s = byNetIx.get(is.net);
-    if (s && is.kind !== 'antipad') s.issues++;
+    if (s && is.kind !== 'antipad' && !is.minor) s.issues++;
   }
-  return { zEff, zSe, coupled, target, issueOf, issues, nets, model };
+  return { zEff, zSe, coupled, target, issueOf, issues, nets, model, padZ, padTarget, padIssue, stub, stubEnd, stubF };
 }
+

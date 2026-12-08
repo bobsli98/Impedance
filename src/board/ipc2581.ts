@@ -379,7 +379,8 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
     let t = compose(place.loc, place.xf);
     if (localXf) t = compose(t, localXf);
     const s = mapShape(shape, t);
-    paints.get(feature.layer)!.push({ shape: s, net: set.net, pos: set.pos });
+    const pad = !stroke && (tags.includes('Pad') || tags.includes('LayerPad'));
+    paints.get(feature.layer)!.push(pad ? { shape: s, net: set.net, pos: set.pos, pad } : { shape: s, net: set.net, pos: set.pos });
     if (stroke && s.k === 'cap' && s.r > 0) pushTrace(feature.layer, set.net, s.x1, s.y1, s.x2, s.y2, 2 * s.r, path);
   };
 

@@ -2,7 +2,10 @@
 // the same reader as a real one. Four layers; on it, on purpose, the faults
 // the check looks for: a slot in the ground plane under a clock line, a split
 // supply plane under a bus line, a line that leaves its plane, a neck-down, a
-// differential pair that parts and a line along the edge of the plane.
+// differential pair that parts, a line along the edge of the plane, a pair
+// through the pads of its coupling capacitors, a test point on a branch and a
+// piece of trace left over that ends open. The lines end on pins as narrow as
+// they are.
 
 const f = (v: number) => String(Math.round(v * 10000) / 10000);
 
@@ -35,6 +38,11 @@ function line(net: string, w: string, pts: [number, number][]): string {
 }
 const pad = (net: string, x: number, y: number) =>
   `<Set net="${net}" padUsage="VIA"><Pad><Location x="${f(x)}" y="${f(y)}"/><StandardPrimitiveRef id="VIAPAD"/></Pad></Set>`;
+/** a component pad: a rectangle, or a circle when h is left out */
+const smd = (net: string, x: number, y: number, w: number, h?: number) =>
+  `<Set net="${net}"><Pad><Location x="${f(x)}" y="${f(y)}"/>${h === undefined ? `<Circle diameter="${f(w)}"/>` : `<RectCenter width="${f(w)}" height="${f(h)}"/>`}</Pad></Set>`;
+/** a pin at the end of a horizontal line, hardly wider than the line */
+const pin = (net: string, x: number, y: number, w: number) => smd(net, x, y, 0.6, w + 0.02);
 
 export function demoBoard(): string {
   // signal vias: SDA from the top to the bottom, the stitching vias of the ground plane
@@ -49,10 +57,21 @@ export function demoBoard(): string {
     line('CLK', 'W36', [[5, 30], [55, 30]]),
     // into the corner where the ground plane is cut back
     line('DATA0', 'W36', [[5, 6.5], [56, 6.5]]),
-    // a neck-down between two pads
+    // a neck-down between two pads, and a test point on a branch
     line('RST', 'W36', [[5, 14], [16, 14]]),
     line('RST', 'W15', [[16, 14], [22, 14]]),
     line('RST', 'W36', [[22, 14], [36, 14]]),
+    line('RST', 'W36', [[30, 14], [30, 16.6]]),
+    smd('RST', 30, 16.6, 1.0),
+    // a pair through its coupling capacitors: it spreads to their pads and goes on as other nets
+    line('TX_P', 'W25', [[31, 27], [38.5, 27], [39.1, 26.6], [40, 26.6]]),
+    line('TX_N', 'W25', [[31, 27.45], [38.5, 27.45], [39.1, 27.85], [40, 27.85]]),
+    smd('TX_P', 40, 26.6, 0.5, 0.6),
+    smd('TX_N', 40, 27.85, 0.5, 0.6),
+    smd('TXC_P', 41, 26.6, 0.5, 0.6),
+    smd('TXC_N', 41, 27.85, 0.5, 0.6),
+    line('TXC_P', 'W25', [[41, 26.6], [41.9, 26.6], [42.5, 27], [55, 27]]),
+    line('TXC_N', 'W25', [[41, 27.85], [41.9, 27.85], [42.5, 27.45], [55, 27.45]]),
     // along the edge of the plane
     line('EN', 'W20', [[8, 37.7], [26, 37.7]]),
     // the differential pair: coupled, then the N line takes a way of its own
@@ -62,11 +81,24 @@ export function demoBoard(): string {
     line('SDA', 'W36', [[4, 10], sdaVia]),
     pad('SDA', ...sdaVia),
     ...gndVias.map((p) => pad('GND', ...p)),
+    // the pins at the ends of the lines
+    ...[[5, 30], [55, 30]].map(([x, y]) => pin('CLK', x, y, 0.36)),
+    ...[[5, 6.5], [56, 6.5]].map(([x, y]) => pin('DATA0', x, y, 0.36)),
+    ...[[5, 14], [36, 14]].map(([x, y]) => pin('RST', x, y, 0.36)),
+    ...[[8, 37.7], [26, 37.7]].map(([x, y]) => pin('EN', x, y, 0.2)),
+    ...[5, 55].flatMap((x) => [pin('USB_P', x, 20, 0.25), pin('USB_N', x, 20.45, 0.25)]),
+    pin('TX_P', 31, 27, 0.25),
+    pin('TX_N', 31, 27.45, 0.25),
+    pin('TXC_P', 55, 27, 0.25),
+    pin('TXC_N', 55, 27.45, 0.25),
+    pin('SDA', 4, 10, 0.36),
   ];
   const bottom = [
-    // across the split between +3V3 and +1V8
+    // across the split between +3V3 and +1V8; a piece left over from rerouting hangs open on it
     line('SDA', 'W36', [sdaVia, [52, 10]]),
+    line('SDA', 'W36', [[40, 10], [40, 7.5]]),
     pad('SDA', ...sdaVia),
+    pin('SDA', 52, 10, 0.36),
     ...gndVias.map((p) => pad('GND', ...p)),
   ];
   const plane = (net: string, x0: number, y0: number, x1: number, y1: number, cut: string) =>

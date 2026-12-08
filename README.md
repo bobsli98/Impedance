@@ -29,7 +29,9 @@ einen gemeinsamen Lagenaufbau an, den alle nutzen können.
 - **Layout** (`board.html`): eine IPC-2581-Datei des Boards öffnen; für jede
   Leiterbahn sucht das Werkzeug die Kupferflächen darüber und darunter, rechnet
   die Impedanz und zeigt, wo sie bricht: fehlende oder falsche Referenzen,
-  überquerte Splits und Lücken, Einschnürungen, getrennte Paare.
+  überquerte Splits und Lücken, Einschnürungen, getrennte Paare – und die
+  Diskontinuitäten, die keine Leiterbahn sind: Pads, Via-Stubs, Abzweige und
+  offene Enden.
 
 Neben dem Ergebnis stehen die **nächsten Fragen**, die man sich nach einer
 Impedanz stellt: „Wie viel koppelt in die Nachbarleitung?“, „Was macht das Via
@@ -627,15 +629,18 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Versorgungsnetze (Netze mit großen Flächen, negative Lagen) werden nicht
   bewertet.
 - **Ansicht:** das Board von oben, die Leiterbahnen der gewählten Lage (oder
-  aller) gefärbt nach der Abweichung vom Ziel in Schritten der Toleranz, magenta
-  ohne Referenz. Dahinter das Kupfer der Referenzlagen (die Lagen, auf die sich
+  aller) und die Pads, in die sie laufen, gefärbt nach der Abweichung vom Ziel
+  in Schritten der Toleranz, magenta ohne Referenz (Via-Pads grau). Dahinter das Kupfer der Referenzlagen (die Lagen, auf die sich
   die Leiterbahnen der Lage meist beziehen, nicht immer die direkt benachbarten),
   nach Netz gefärbt (Masse grau, Versorgungen in eigenen Farben), so dass Splits
   und Lücken zu sehen sind. Rad oder zwei Finger zoomen, Ziehen verschiebt, der Zeiger zeigt Netz, Breite, Z, Art der
-  Leitung und beide Referenzen mit Abstand und Kantenabstand; ein Klick wählt
-  das Netz (rechts seine Lagen, Breiten und Referenzen). Von dort öffnet ein
-  Knopf den Querschnitt des gewählten Befunds (sonst des längsten Abschnitts auf
-  der Lage) als neues Profil im Leiterbahn-Tool, mit Breite, Paarabstand,
+  Leitung und beide Referenzen mit Abstand und Kantenabstand, über einem Pad
+  dessen Größe, Z und Referenzen, über einem Via seine Lagen und den Stub mit
+  seiner λ/4-Frequenz; ein Klick wählt das Netz (rechts seine Lagen, Breiten,
+  Referenzen und Diskontinuitäten: Zahl und Z-Bereich der Pads, längster Stub,
+  Abzweige). Von dort öffnet ein Knopf den Querschnitt des gewählten Befunds
+  (eines Pads: so breit wie das Pad; sonst des längsten Abschnitts auf der
+  Lage) als neues Profil im Leiterbahn-Tool, mit Breite, Paarabstand,
   Abständen und εr aus dem Lagenaufbau, mit derselben Flankenätzung und ohne
   Lötstopplack wie im Layout-Check.
 - **Befunde** (nach Schwere sortiert, je Art ein- und ausblendbar, ein Klick
@@ -650,10 +655,26 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   - *Z-Sprung:* mehr als die Toleranz vom üblichen Wert des Netzes, mit Ursache
     (Breite, Paarabstand, Lage/Referenz).
   - *Paar getrennt:* die Partnerleitung läuft nicht nebenher.
+  - *Pad:* das Pad weicht mehr als die Toleranz vom üblichen Wert des Netzes ab
+    (meist nach unten: ein kurzes, breites Stück Leitung); „ausgespart“, wenn
+    die Fläche darunter fehlt und das Pad eine tiefere Lage sieht.
+  - *Abzweig:* die Leiterbahn verzweigt sich (der kürzeste Ast ist eine
+    Stichleitung) oder endet auf keinem Pad, Via oder Kupfer ihres Netzes
+    (offenes Ende), mit Länge und λ/4-Frequenz; ab 0,3 mm bzw. zwei
+    Leiterbreiten.
+  - *Via-Stub:* der Teil der Via-Hülse über oder unter den Lagen, auf denen
+    Leiterbahnen anschließen, mit Länge bis zur Endlage und λ/4-Frequenz; ab
+    0,5 mm.
+  - Pads, Stubs und Abzweige gibt es an fast jedem Pin. Gelistet werden sie für
+    Paare (und offene Enden für alle Netze); die von Einzelleitungen erscheinen,
+    sobald nach dem Netz gefiltert wird – die Liste nennt ihre Zahl. Gefärbt
+    sind alle Pads.
   - *Flächenkante:* näher als zwei Dielektrikumsdicken an der Kante der
     Referenzfläche.
   - *Über Antipads:* kurze Stücke über den Freistellungen von Vias (beim
     Ausfächern üblich, standardmäßig ausgeblendet).
+  - Ist die Liste lang, zeigt sie von jeder Art die ersten; „nur diese Art
+    zeigen“ blendet die übrigen aus.
 - **Netze:** jedes Signalnetz mit Median, Bereich der Impedanz und Zahl der
   Befunde; die Farbe zeigt die Abweichung vom Ziel.
 
@@ -664,7 +685,8 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   20 µm). Entlang jeder Leiterbahn wird in Zellschritten nachgesehen.
 - **Referenz:** über und unter der Leiterbahn die nächste Lage mit Kupfer an der
   Stelle, das nicht zum eigenen Netz (oder dem des Partners) gehört und quer wie
-  längs breit genug ist (mindestens drei Leiterbreiten, sonst ist es eine andere
+  längs breit genug ist (mindestens drei Leiterbreiten, bei breiten
+  Leiterbahnen so weit, wie die Suche reicht; sonst ist es eine andere
   Leiterbahn). Gemessen werden auch die Abstände zur Kante dieser Fläche.
 - **Impedanz:** geschlossene Formeln wie in den Formel-Vergleichen des
   Leiterbahn-Tools – Microstrip nach Hammerstad–Jensen (mit Kupferdicke) auf
@@ -684,6 +706,25 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Paare; T 18–70 µm, Δ 12,5 und 25 µm) trifft das die Änderung, die das Trapez
   macht, im Mittel auf 0,3 % von Z, höchstens auf 1,7 %. Die mittlere Breite
   (k = 1) läge bis zu 9 % daneben, ein Rechteck bis zu 13 %.
+- **Pads:** ein Pad mit einer Leiterbahn darin, quer zu ihr mindestens 15 %
+  breiter als sie, ist ein kurzes Stück Leitung so breit wie das Pad (quer zur
+  einlaufenden Leiterbahn gemessen). Seine Referenz ist die nächste Lage, deren
+  Kupfer (eines anderen Netzes) mindestens die Hälfte der Padfläche deckt – eine
+  Aussparung unter dem Pad wird so zur tieferen Referenz. Bei Paaren mit dem
+  Pad des Partners daneben gekoppelt gerechnet. Pads mit einer Bohrung gehören
+  zum Via. Die Zahl sagt, wie weit und wohin die Impedanz am Pad springt; wie
+  stark das reflektiert, hängt von der Flankensteilheit ab (ein Pad von 1 mm
+  ist rund 6 ps lang).
+- **Vias:** ein Via mit Leiterbahnen auf mindestens zwei Lagen; der Stub reicht
+  von der äußersten angeschlossenen Lage bis zum Ende der Bohrung (die längere
+  Seite), Länge aus dem Lagenaufbau, λ/4 = c / (4·L·√εr) mit dem εr der
+  durchlaufenen Lagen. Backdrill steht nicht in der Datei: ein rückgebohrtes
+  Via erscheint mit voller Länge.
+- **Abzweige:** die Leiterbahnen jedes Netzes als Graph (Pads, Vias, Punkte, an
+  denen Enden aufeinandertreffen, Enden mitten auf einer anderen Leiterbahn);
+  an Knoten mit drei oder mehr Ästen ist der kürzeste die Stichleitung, ein Ende
+  ohne Pad, Via oder Fläche seines Netzes ist offen. λ/4 mit dem εeff der Lage
+  (Microstrip-Näherung außen, εr innen).
 - **Befunde:** jedes Stück wird mit der üblichen Referenz seines Netzes auf
   dieser Lage verglichen (die über die Länge häufigste), Stücke derselben Art
   werden entlang der Leiterbahn zusammengefasst. Eine Lücke mit derselben
@@ -700,7 +741,11 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
 - **Erprobt** mit den öffentlichen Beispieldateien des IPC-2581-Konsortiums
   (13 Boards aus Cadence Allegro und Zuken, Rev. A bis C, bis 58 MB und
   12 Lagen, auch Starrflex; sie liegen nicht im Repository). Eine Datei von
-  58 MB mit 47 000 Leiterbahn-Stücken braucht im Browser etwa 2 s.
+  58 MB mit 47 000 Leiterbahn-Stücken braucht im Browser etwa 2,5 s; auf ihr
+  findet der Check 4 000 Pads mit Leiterbahnen, 3 400 Vias mit Leiterbahnen auf
+  mehreren Lagen (2 000 mit Stub ab 0,5 mm) und knapp 1 000 Abzweige; gelistet
+  werden davon 110 Pads, 43 Stubs und 31 Abzweige der 17 Paare und offene
+  Enden.
 
 ## Werkzeuge verbinden
 
@@ -865,6 +910,7 @@ src/xtalk/    Crosstalk-Tool: Querschnitt mit allen Leitern, Mehrleitermodell (M
 src/channel/  Kanal-Tool: Kette aus ABCD-Zweitoren, TDR/Sprungantwort per FFT, Auge,
               Auflösung gegen die Profile, Modell-Worker mit Cache, Zustand, UI
 src/board/    Layout-Check: IPC-2581-Leser, Raster der Kupferlagen, Referenzen entlang
-              der Leiterbahnen, Impedanzmodell, Befunde, Ansicht, Beispiel-Board
+              der Leiterbahnen, Pads, Vias und Abzweige, Impedanzmodell, Befunde,
+              Ansicht, Beispiel-Board
 tests/        Genauigkeit gegen analytische Lösungen, Funktions- und Topologietests
 ```

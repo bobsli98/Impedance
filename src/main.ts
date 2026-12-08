@@ -225,7 +225,7 @@ cmapSel.addEventListener('change', () => store.setUI({ colormap: cmapSel.value a
 const tLines = toggle(tl('Feldlinien'), () => store.ui.showLines, (v) => store.setUI({ showLines: v }));
 const tAnim = toggle('Animation', () => store.ui.animate, (v) => store.setUI({ animate: v }));
 const tCont = toggle(tl('Äquipotential'), () => store.ui.showContours, (v) => store.setUI({ showContours: v }));
-const tMesh = toggle(tl('Netz'), () => store.ui.showMesh, (v) => store.setUI({ showMesh: v }));
+const tMesh = toggle(tl('Rechennetz'), () => store.ui.showMesh, (v) => store.setUI({ showMesh: v }));
 const tDims = toggle(tl('Maße'), () => store.ui.showDims, (v) => store.setUI({ showDims: v }));
 const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), tl('Logarithmische Farbskala'));
 const densSel = el('select', { title: tl('Feldliniendichte') }) as HTMLSelectElement;

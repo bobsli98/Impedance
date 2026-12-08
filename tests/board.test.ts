@@ -4,8 +4,9 @@ import { loadBoard } from '../src/board/load';
 import { findPairs } from '../src/board/analyze';
 import { at } from '../src/board/raster';
 import { evaluate, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
+import { spanDiel } from '../src/suite/stackup';
 import { stackFromFile } from '../src/board/stack';
-import { ZModel } from '../src/board/zmodel';
+import { ZModel, trapK } from '../src/board/zmodel';
 import { demoBoard } from '../src/board/demo';
 import { microstripHJ, striplineOffset } from '../src/core/analytic';
 import { traceParams, traceHref, type Stretch } from '../src/board/handoff';
@@ -38,10 +39,10 @@ describe('IPC-2581 reader', () => {
     expect(b.stack.diel.map((d) => d.core)).toEqual([false, true, false]);
     expect(b.holes).toHaveLength(9);
     for (const h of b.holes) expect([h.from, h.to, h.d]).toEqual([0, 3, 0.3]);
-    // RST: three pieces, the middle one narrower
+    // RST: three pieces, the middle one narrower, and the branch to its test point
     const rst = b.nets.indexOf('RST');
     const w = [...b.traces.w].filter((_, s) => b.traces.net[s] === rst);
-    expect(w).toEqual([0.36, 0.15, 0.36]);
+    expect(w).toEqual([0.36, 0.15, 0.36, 0.36]);
     expect(b.bbox).toEqual([0, 0, 60, 40]);
     expect(b.notes).toEqual([]);
   });
@@ -373,6 +374,164 @@ describe('the check on the example board', () => {
     const strict = evaluate(d, stack, { ...DEFAULT_TARGETS, tol: 0.02 });
     expect(strict.issues.length).toBeGreaterThanOrEqual(ev.issues.length);
     const long = evaluate(d, stack, { ...DEFAULT_TARGETS, minLen: 20 });
-    expect(long.issues.every((i) => i.kind === 'slot' || i.kind === 'split' || i.len >= 20)).toBe(true);
+    // (pads, stubs and branches are places, not stretches: the minimum length is not theirs)
+    const places = ['pad', 'stub', 'branch'];
+    expect(long.issues.every((i) => i.kind === 'slot' || i.kind === 'split' || places.includes(i.kind) || i.len >= 20)).toBe(true);
+    expect(long.issues.filter((i) => places.includes(i.kind)).length).toBe(ev.issues.filter((i) => places.includes(i.kind)).length);
+  });
+
+  test('the pads of the coupling capacitors: the pair drops in impedance there', () => {
+    const pads = ['TX_P', 'TX_N', 'TXC_P', 'TXC_N'].flatMap((n) => find('pad', n));
+    expect(pads).toHaveLength(4);
+    for (const p of pads) {
+      expect(p.minor).toBeFalsy();
+      expect(p.z).toBeLessThan(0.8 * p.zNet);
+      expect(p.z).toBeGreaterThan(0.5 * p.zNet);
+      expect(p.w).toBeCloseTo(0.6, 2);
+      expect(p.len).toBeCloseTo(0.5, 2);
+      // the pads of P and N side by side, coupled: 1.25 mm apart, 0.6 mm wide
+      const site = d.disc.pads[p.site!];
+      expect(site.gap).toBeCloseTo(0.65, 2);
+      expect(ev.padIssue[p.site!]).toBe(ev.issues.indexOf(p));
+    }
+    // the narrow pins at the ends of the lines are none
+    for (const n of ['CLK', 'DATA0', 'EN', 'USB_P', 'USB_N']) expect(find('pad', n)).toEqual([]);
+  });
+
+  test('the test point of RST hangs on a branch; a piece of SDA is left over and ends open', () => {
+    const [b] = find('branch', 'RST');
+    expect(b).toBeDefined();
+    expect(b.open).toBeFalsy();
+    expect([b.x, b.y]).toEqual([30, 14]);
+    expect(b.len).toBeCloseTo(2.6, 6);
+    // a quarter wave on 2.6 mm of microstrip: some 16 GHz
+    expect(b.f!).toBeGreaterThan(14);
+    expect(b.f!).toBeLessThan(19);
+    // single-ended: listed when the net is asked for
+    expect(b.minor).toBe(true);
+    const [tp] = find('pad', 'RST');
+    expect(tp.minor).toBe(true);
+    expect(tp.z).toBeLessThan(0.6 * tp.zNet);
+    const [o] = find('branch', 'SDA');
+    expect(o).toBeDefined();
+    expect(o.open).toBe(true);
+    expect(o.minor).toBeFalsy();
+    expect(o.layer).toBe(layer('BOTTOM'));
+    expect([o.x, o.y]).toEqual([40, 10]);
+    expect(o.len).toBeCloseTo(2.5, 6);
+    // nothing else branches or ends open
+    expect(ev.issues.filter((i) => i.kind === 'branch')).toHaveLength(2);
+  });
+
+  test('the SDA via goes through from top to bottom: no stub', () => {
+    expect(d.disc.vias).toHaveLength(1);
+    const v = d.disc.vias[0];
+    expect([v.lo, v.hi]).toEqual([0, 3]);
+    expect(ev.stub[0]).toBe(0);
+    expect(ev.stubEnd[0]).toBe(-1);
+    expect(ev.issues.some((i) => i.kind === 'stub')).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------------ pads and vias on a small four-layer board
+/** TOP signal, GND, IN (signal or plane), BOT; 0.1 mm prepreg, 0.3 mm core, 1.0 mm prepreg */
+function fourLayer(top: string, gnd: string, inner: string, bot: string, holes = '', innerFn = 'SIGNAL'): string {
+  const spec = (name: string, er: number) => `<Spec name="${name}"><Dielectric type="DIELECTRIC_CONSTANT"><Property value="${er}"/></Dielectric></Spec>`;
+  const sl = (name: string, t: number, seq: number, sp?: string) => `<StackupLayer layerOrGroupRef="${name}" thickness="${t}" sequence="${seq}">${sp ? `<SpecRef id="${sp}"/>` : ''}</StackupLayer>`;
+  return (
+    head(
+      'MILLIMETER',
+      lay('TOP', 'SIGNAL') + lay('P1', 'DIELPREG') + lay('GND', 'PLANE') + lay('C1', 'DIELCORE') + lay('IN', innerFn) + lay('P2', 'DIELPREG') + lay('BOT', 'PLANE') +
+        `<Layer name="D" layerFunction="DRILL" side="ALL" polarity="POSITIVE"><Span fromLayer="TOP" toLayer="BOT"/></Layer>`,
+      `<Stackup name="S" overallThickness="1.54" whereMeasured="METAL"><StackupGroup name="G" thickness="1.54">${sl('TOP', 0.035, 1)}${sl('P1', 0.1, 2, 'PP')}${sl('GND', 0.035, 3)}${sl('C1', 0.3, 4, 'CO')}${sl('IN', 0.035, 5)}${sl('P2', 1.0, 6, 'PP')}${sl('BOT', 0.035, 7)}</StackupGroup></Stackup>`,
+    ).replace('<CadHeader units="MILLIMETER"/>', `<CadHeader units="MILLIMETER">${spec('PP', 4.0)}${spec('CO', 4.0)}</CadHeader>`) +
+    `<Step name="s"><Profile>${rect(0, 0, 20, 10)}</Profile>` +
+    `<LayerFeature layerRef="TOP">${top}</LayerFeature><LayerFeature layerRef="GND">${gnd}</LayerFeature>` +
+    `<LayerFeature layerRef="IN">${inner}</LayerFeature><LayerFeature layerRef="BOT">${bot}</LayerFeature>` +
+    `<LayerFeature layerRef="D">${holes}</LayerFeature></Step>` +
+    tail
+  );
+}
+const plane = (net: string, cut = '') => `<Set net="${net}"><Features><Location x="0" y="0"/><Contour>${rect(0, 0, 20, 10)}${cut}</Contour></Features></Set>`;
+const cutout = (x0: number, y0: number, x1: number, y1: number) => rect(x0, y0, x1, y1).replace(/Polygon>/g, 'Cutout>');
+const smdPad = (net: string, x: number, y: number, w: number, h: number) => `<Set net="${net}"><Pad><Location x="${x}" y="${y}"/><RectCenter width="${w}" height="${h}"/></Pad></Set>`;
+
+describe('pads and vias', () => {
+  const evalOf = (t: string) => {
+    const d = loadBoard(t, 't');
+    const { stack } = stackFromFile(d.layers, d.stack);
+    return { d, stack, ev: evaluate(d, stack, DEFAULT_TARGETS) };
+  };
+
+  test('a pad drops the impedance; cut out below, it sees the plane further down', () => {
+    const top = line('SIG', 2, 5, 12, 5) + smdPad('SIG', 12, 5, 1.0, 1.0) + smdPad('SIG', 2, 5, 0.6, 0.27);
+    const solid = evalOf(fourLayer(top, plane('GND'), plane('PWR'), plane('GND'), '', 'PLANE'));
+    const cut = evalOf(fourLayer(top, plane('GND', cutout(11.4, 4.4, 12.6, 5.6)), plane('PWR'), plane('GND'), '', 'PLANE'));
+    for (const { d } of [solid, cut]) expect(d.disc.pads.filter((p) => !p.via)).toHaveLength(1);
+    const zLine = solid.ev.nets.find((s) => s.net === solid.d.nets.indexOf('SIG'))!.zMed;
+    // over the ground plane 0.1 mm below: a wide, low pad
+    const p = solid.d.disc.pads[0];
+    expect([p.refA, p.refB]).toEqual([-1, 1]);
+    expect(solid.ev.padZ[0]).toBeLessThan(0.6 * zLine);
+    const [is] = solid.ev.issues.filter((i) => i.kind === 'pad');
+    expect(is.cause).toBe('');
+    expect(is.minor).toBe(true);
+    // the plane cut out below it: the pad refers to PWR, 0.435 mm down, and is as high as the line again
+    const q = cut.d.disc.pads[0];
+    expect(q.refB).toBe(2);
+    expect(Math.abs(cut.ev.padZ[0] / zLine - 1)).toBeLessThan(DEFAULT_TARGETS.tol);
+    expect(cut.ev.issues.filter((i) => i.kind === 'pad')).toEqual([]);
+    // and the model says the same as the microstrip formula over 0.435 mm
+    const t = 0.035, w = 1.0 - trapK(0, DEFAULT_TARGETS.etch / t) * DEFAULT_TARGETS.etch;
+    expect(cut.ev.model.get(0, 1.0, -1, 2, -1, 0).z).toBeLessThan(microstripHJ(w, 0.435, t, 4.0).z0 * 1.02);
+  });
+
+  test('a via used from the top to an inner layer: the rest of the barrel is a stub', () => {
+    const via = `<Set net="SIG"><Hole name="v" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="10" y="5"/></Set>`;
+    const vpad = (net: string) => `<Set net="${net}" padUsage="VIA"><Pad><Location x="10" y="5"/><Circle diameter="0.6"/></Pad></Set>`;
+    const anti = cutout(9.5, 4.5, 10.5, 5.5);
+    const t = fourLayer(line('SIG', 2, 5, 10, 5) + vpad('SIG'), plane('GND', anti), line('SIG', 10, 5, 18, 5) + vpad('SIG'), plane('GND', anti) + vpad('SIG'), via);
+    const { d, stack, ev } = evalOf(t);
+    expect(d.disc.vias).toHaveLength(1);
+    const v = d.disc.vias[0];
+    expect([v.from, v.to, v.lo, v.hi]).toEqual([0, 3, 0, 2]);
+    // from below the inner copper down to the bottom: 1.0 mm prepreg and the bottom copper
+    expect(ev.stub[0]).toBeCloseTo(1.035, 6);
+    expect(ev.stubEnd[0]).toBe(3);
+    expect(ev.stubF[0]).toBeCloseTo(299.792458 / (4 * 1.035 * Math.sqrt(spanDiel(stack, 2, 3).er)), 6);
+    const [s] = ev.issues.filter((i) => i.kind === 'stub');
+    expect(s).toBeDefined();
+    expect(s.len).toBeCloseTo(1.035, 6);
+    expect(s.layer).toBe(2);
+    expect(s.end).toBe(3);
+    expect(s.minor).toBe(true);
+    // the via pads belong to the via: no pad findings
+    expect(ev.issues.filter((i) => i.kind === 'pad')).toEqual([]);
+  });
+
+  test('the pads of a pair: the partner measured across this pad, whichever side its trace comes in', () => {
+    // two header pads 2.54 × 0.64 mm, 2.04 mm apart (1.4 mm edge to edge); P comes in from the side, N from below
+    const top = line('D_P', 2, 4, 9, 4) + smdPad('D_P', 10, 4, 2.54, 0.64) + line('D_N', 10, 9, 10, 6.04) + smdPad('D_N', 10, 6.04, 2.54, 0.64);
+    const { d } = evalOf(fourLayer(top, plane('GND'), plane('PWR'), plane('GND'), '', 'PLANE'));
+    const pp = d.disc.pads.find((p) => d.nets[p.net] === 'D_P')!, pn = d.disc.pads.find((p) => d.nets[p.net] === 'D_N')!;
+    expect(pp.w).toBeCloseTo(0.64, 2);
+    expect(pn.w).toBeCloseTo(2.54, 2);
+    // too far apart to couple (more than twice the pad width)
+    expect(pp.gap).toBe(-1);
+    // closer: coupled, with the partner's extent in the same direction
+    const near = line('D_P', 2, 4, 9, 4) + smdPad('D_P', 10, 4, 2.54, 0.64) + line('D_N', 10, 9, 10, 4.9) + smdPad('D_N', 10, 4.9, 2.54, 0.64);
+    const n2 = evalOf(fourLayer(near, plane('GND'), plane('PWR'), plane('GND'), '', 'PLANE')).d;
+    const q = n2.disc.pads.find((p) => n2.nets[p.net] === 'D_P')!;
+    expect(q.gap).toBeCloseTo(0.26, 2);
+    expect(q.pw).toBeCloseTo(0.64, 2);
+  });
+
+  test('ends on a pad, a via or an area are no open ends; a piece open at both ends is one', () => {
+    const top = line('SIG', 2, 5, 8, 5) + smdPad('SIG', 8, 5, 0.6, 0.27) + smdPad('SIG', 2, 5, 0.6, 0.27) + line('LOOSE', 3, 8, 7, 8);
+    const { ev, d } = evalOf(fourLayer(top, plane('GND'), plane('PWR'), plane('GND'), '', 'PLANE'));
+    const br = ev.issues.filter((i) => i.kind === 'branch');
+    expect(br.map((i) => d.nets[i.net])).toEqual(['LOOSE']);
+    expect(br[0].open).toBe(true);
+    expect(br[0].len).toBeCloseTo(4, 6);
   });
 });

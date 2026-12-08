@@ -16,6 +16,8 @@ export interface Paint {
   net: number;
   /** adds copper (true) or clears it (false) */
   pos: boolean;
+  /** a pad (of a component pin or a via), not a trace or an area */
+  pad?: boolean;
 }
 
 export interface CopperLayer {

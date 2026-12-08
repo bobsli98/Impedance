@@ -1,19 +1,44 @@
 // The board seen from above: the copper of the reference layers as a
 // picture (coloured by net, so that splits show), the traces of the chosen
-// layer coloured by how far their impedance is from the target, vias, and
-// markers at the findings. Wheel zooms, dragging pans; hovering names what
+// layer and the pads they run into coloured by how far their impedance is
+// from the target, vias, and markers at the findings. Wheel zooms, dragging pans; hovering names what
 // is under the pointer, a click selects its net.
 
 import type { BoardData } from './load';
 import type { Evaluation } from './evaluate';
 import { SEVERITY } from './evaluate';
+import { bboxOf, inShape } from './discont';
+import type { Shape } from './types';
 import { el } from '../ui/dom';
 
+/** what is under the pointer: a trace segment (and its run), a pad or a via (indices into the discontinuities), −1 where not */
 export interface Hit {
+  net: number;
   seg: number;
   run: number;
+  pad: number;
+  via: number;
   x: number;
   y: number;
+}
+
+/** a pad's outline as a path */
+function shapePath(p: Path2D, s: Shape): void {
+  if (s.k === 'circle') {
+    p.moveTo(s.x + s.r, s.y);
+    p.arc(s.x, s.y, s.r, 0, 2 * Math.PI);
+  } else if (s.k === 'cap') {
+    const a = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
+    p.moveTo(s.x1 + s.r * Math.cos(a + Math.PI / 2), s.y1 + s.r * Math.sin(a + Math.PI / 2));
+    p.arc(s.x1, s.y1, s.r, a + Math.PI / 2, a + (3 * Math.PI) / 2);
+    p.arc(s.x2, s.y2, s.r, a - Math.PI / 2, a + Math.PI / 2);
+    p.closePath();
+  } else
+    for (const r of s.rings) {
+      p.moveTo(r[0], r[1]);
+      for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]);
+      p.closePath();
+    }
 }
 
 export interface ViewState {
@@ -42,6 +67,7 @@ export const BINS = [
 ];
 export const NOREF_COLOR = '#ff4fd8';
 export const PLANE_TRACE_COLOR = '#55606e';
+const VIA_PAD_COLOR = '#8793a3';
 const SEV_COLOR = ['#f43f5e', '#fbbf24', '#7dd3fc'];
 
 /** colour class of an impedance: steps of the tolerance below and above the target */
@@ -99,8 +125,12 @@ export class BoardView {
   private dpr = 1;
   private pics = new Map<number, HTMLCanvasElement>();
   private groups: { layer: number; color: string; w: number; path: Path2D }[] = [];
+  private padGroups: { layer: number; color: string; path: Path2D }[] = [];
   private viaPath: Path2D | null = null;
   private segIndex = new Map<string, number[]>();
+  /** pads and vias with traces, bucketed like the segments */
+  private padIndex = new Map<string, number[]>();
+  private viaIndex = new Map<string, number[]>();
   private runStart = new Int32Array(0);
   /** per layer: the layers its traces mostly refer to above and below */
   private refLayers: [number, number][] = [];
@@ -120,12 +150,26 @@ export class BoardView {
     this.data = d;
     this.pics.clear();
     this.groups = [];
+    this.padGroups = [];
     this.segIndex.clear();
+    this.padIndex.clear();
+    this.viaIndex.clear();
     this.viaPath = null;
     if (!d) return this.draw();
-    // segments in buckets of 2 mm, for the pointer
+    // segments, pads and vias in buckets of 2 mm, for the pointer
     const T = d.traces;
     const B = 2;
+    const put = (m: Map<string, number[]>, i: number, bb: [number, number, number, number]) => {
+      for (let a = Math.floor(bb[0] / B); a <= Math.floor(bb[2] / B); a++)
+        for (let b = Math.floor(bb[1] / B); b <= Math.floor(bb[3] / B); b++) {
+          const k = `${a},${b}`;
+          let l = m.get(k);
+          if (!l) m.set(k, (l = []));
+          l.push(i);
+        }
+    };
+    d.disc.pads.forEach((p, i) => put(this.padIndex, i, bboxOf(p.shape)));
+    d.disc.vias.forEach((v, i) => put(this.viaIndex, i, [v.x, v.y, v.x, v.y]));
     for (let s = 0; s < T.n; s++) {
       const r = T.w[s] / 2;
       const [x1, y1, x2, y2] = [T.xy[4 * s], T.xy[4 * s + 1], T.xy[4 * s + 2], T.xy[4 * s + 3]];
@@ -198,6 +242,18 @@ export class BoardView {
       }
     }
     this.groups = [...map.values()];
+    // the pads, filled like the traces (the pads of vias in grey)
+    const pads = new Map<string, { layer: number; color: string; path: Path2D }>();
+    d.disc.pads.forEach((p, i) => {
+      if (filt && !filt.has(p.net)) return;
+      const b = ev ? binOf(ev.padZ[i], ev.padTarget[i], this.tg.tol) : -1;
+      const color = p.via || !ev ? VIA_PAD_COLOR : b < 0 ? NOREF_COLOR : BINS[b].color;
+      const key = `${p.layer}|${color}`;
+      let g = pads.get(key);
+      if (!g) pads.set(key, (g = { layer: p.layer, color, path: new Path2D() }));
+      shapePath(g.path, p.shape);
+    });
+    this.padGroups = [...pads.values()];
   }
 
   refilter(): void {
@@ -333,6 +389,12 @@ export class BoardView {
         c.lineWidth = Math.max(g.w, 1.1 * px);
         c.stroke(g.path);
       }
+      for (const g of this.padGroups) {
+        if (g.layer !== ly) continue;
+        c.fillStyle = g.color;
+        c.globalAlpha = L < 0 ? 0.75 : 0.92;
+        c.fill(g.path, 'evenodd');
+      }
     }
     c.globalAlpha = 1;
     // vias
@@ -346,7 +408,7 @@ export class BoardView {
     if (ev) {
       for (let i = ev.issues.length - 1; i >= 0; i--) {
         const is = ev.issues[i];
-        if (!this.st.kinds.has(is.kind) || (L >= 0 && is.layer !== L) || (this.st.netFilter && !this.st.netFilter.has(is.net))) continue;
+        if (!this.st.kinds.has(is.kind) || (L >= 0 && is.layer !== L) || (this.st.netFilter ? !this.st.netFilter.has(is.net) : is.minor && i !== this.st.selIssue)) continue;
         const sel = i === this.st.selIssue;
         const r = (sel ? 11 : 7) * px;
         c.beginPath();
@@ -383,7 +445,7 @@ export class BoardView {
     c.globalAlpha = 1;
   }
 
-  /** the trace under a point (CSS pixels) */
+  /** the via, pad or trace under a point (CSS pixels), in that order */
   hit(px: number, py: number): Hit | null {
     const d = this.data;
     if (!d) return null;
@@ -391,12 +453,28 @@ export class BoardView {
     const T = d.traces;
     const B = 2;
     const tolPx = 5 / this.k;
+    const L = this.st.layer, filt = this.st.netFilter;
     let best: Hit | null = null, bd = Infinity;
     // segments are bucketed with their width: look as far as the tolerance reaches
     const nb = Math.min(4, Math.ceil(tolPx / B)), bi = Math.floor(x / B), bj = Math.floor(y / B);
-    const cand = new Set<number>();
-    for (let di = -nb; di <= nb; di++) for (let dj = -nb; dj <= nb; dj++) for (const s of this.segIndex.get(`${bi + di},${bj + dj}`) ?? []) cand.add(s);
-    for (const s of cand) {
+    const near = (m: Map<string, number[]>) => {
+      const out = new Set<number>();
+      for (let di = -nb; di <= nb; di++) for (let dj = -nb; dj <= nb; dj++) for (const s of m.get(`${bi + di},${bj + dj}`) ?? []) out.add(s);
+      return out;
+    };
+    // a via with traces on several layers: on its drill
+    for (const i of near(this.viaIndex)) {
+      const v = d.disc.vias[i], h = d.holes[v.hole];
+      if ((L >= 0 && (L < v.from || L > v.to)) || (filt && !filt.has(v.net))) continue;
+      if (Math.hypot(x - v.x, y - v.y) <= h.d / 2 + 2 / this.k) return { net: v.net, seg: -1, run: -1, pad: -1, via: i, x, y };
+    }
+    // a pad of the layer shown
+    for (const i of near(this.padIndex)) {
+      const p = d.disc.pads[i];
+      if ((L >= 0 && p.layer !== L) || (filt && !filt.has(p.net)) || p.via) continue;
+      if (inShape(p.shape, x, y, 1 / this.k)) return { net: p.net, seg: -1, run: -1, pad: i, via: -1, x, y };
+    }
+    for (const s of near(this.segIndex)) {
       if (this.st.layer >= 0 && T.layer[s] !== this.st.layer) continue;
       if (this.st.netFilter && !this.st.netFilter.has(T.net[s])) continue;
       const [x1, y1, x2, y2] = [T.xy[4 * s], T.xy[4 * s + 1], T.xy[4 * s + 2], T.xy[4 * s + 3]];
@@ -412,7 +490,7 @@ export class BoardView {
             run = i;
             break;
           }
-        best = { seg: s, run, x, y };
+        best = { net: T.net[s], seg: s, run, pad: -1, via: -1, x, y };
       }
     }
     return best;

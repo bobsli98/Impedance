@@ -62,6 +62,46 @@ export function findPairs(nets: string[]): Int32Array {
   return partner;
 }
 
+export type ReferenceFn = (L: number, dir: -1 | 1, x: number, y: number, ux: number, uy: number, w: number, own: number, pnet: number) => [number, number, number];
+
+/**
+ * The reference on one side of a piece of copper (a trace, a pad) of width w
+ * running along (ux, uy): the nearest layer with copper under the point that
+ * extends far enough to both sides. Returns [layer, net, distance from the
+ * copper's edge to the plane's edge] or [−1, −1, FAR].
+ */
+export function makeReference(nL: number, g: Grid, rasters: Uint16Array[]): ReferenceFn {
+  const c = g.c;
+  const maxProbe = Math.min(3, Math.max(1, 60 * c));
+  const kMax = Math.ceil(maxProbe / c);
+  return (L, dir, x, y, ux, uy, w, own, pnet) => {
+    const nx = -uy, ny = ux;
+    for (let k = L + dir; k >= 0 && k < nL; k += dir) {
+      const r = rasters[k];
+      const v = at(g, r, x, y);
+      // the trace's own copper elsewhere (its via pads) and its pair partner's are no reference
+      if (!v || v - 1 === own || v - 1 === pnet) continue;
+      // extent of this copper across the trace and along it, both ways from the point
+      const reach = (dx: number, dy: number, lim: number) => {
+        const kk = Math.min(kMax, Math.ceil(lim / c));
+        for (let q = 1; q <= kk; q++) if (!at(g, r, x + dx * q * c, y + dy * q * c)) return (q - 0.5) * c;
+        return kk >= kMax ? maxProbe : lim;
+      };
+      const e = [reach(nx, ny, maxProbe), reach(-nx, -ny, maxProbe)];
+      // a narrow strip (a trace running below, a pad) is no reference plane: look further
+      // (for a wide trace or a pad: copper as far as the probe reaches)
+      const wq = Math.min(w, 0.6 * maxProbe);
+      if (e[0] + e[1] < 3 * wq) continue;
+      // nor is a trace crossing below: copper that is narrow along the trace
+      const need = 1.5 * wq;
+      if (reach(ux, uy, need) + reach(-ux, -uy, need) < 2 * need - c) continue;
+      const edge = Math.min(e[0], e[1]) >= maxProbe ? FAR : Math.min(e[0], e[1]) - w / 2;
+      return [k, v - 1, edge];
+    }
+    return [-1, -1, FAR];
+  };
+}
+
 export interface AnalyzeOptions {
   /** nets whose traces are not analysed (planes, supplies) */
   skip?: Set<number>;
@@ -73,8 +113,6 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
   const nL = b.copper.length;
   const c = g.c;
   const step = c;
-  const maxProbe = Math.min(3, Math.max(1, 60 * c));
-  const kMax = Math.ceil(maxProbe / c);
 
   // segments of pair nets, bucketed per layer for the partner search
   const BK = 0.5;
@@ -119,31 +157,7 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
     n++;
   };
 
-  /** the reference on one side: the nearest layer with copper under the point that extends far enough to both sides */
-  const reference = (L: number, dir: -1 | 1, x: number, y: number, ux: number, uy: number, w: number, own: number, pnet: number): [number, number, number] => {
-    const nx = -uy, ny = ux;
-    for (let k = L + dir; k >= 0 && k < nL; k += dir) {
-      const r = rasters[k];
-      const v = at(g, r, x, y);
-      // the trace's own copper elsewhere (its via pads) and its pair partner's are no reference
-      if (!v || v - 1 === own || v - 1 === pnet) continue;
-      // extent of this copper across the trace and along it, both ways from the point
-      const reach = (dx: number, dy: number, lim: number) => {
-        const kk = Math.min(kMax, Math.ceil(lim / c));
-        for (let q = 1; q <= kk; q++) if (!at(g, r, x + dx * q * c, y + dy * q * c)) return (q - 0.5) * c;
-        return kk >= kMax ? maxProbe : lim;
-      };
-      const e = [reach(nx, ny, maxProbe), reach(-nx, -ny, maxProbe)];
-      // a narrow strip (a trace running below, a pad) is no reference plane: look further
-      if (e[0] + e[1] < 3 * w) continue;
-      // nor is a trace crossing below: copper that is narrow along the trace
-      const need = 1.5 * w;
-      if (reach(ux, uy, need) + reach(-ux, -uy, need) < 2 * need - c) continue;
-      const edge = Math.min(e[0], e[1]) >= maxProbe ? FAR : Math.min(e[0], e[1]) - w / 2;
-      return [k, v - 1, edge];
-    }
-    return [-1, -1, FAR];
-  };
+  const reference = makeReference(nL, g, rasters);
 
   const q = (v: number, d: number) => Math.round(v / d) * d;
   const tick = Math.max(1, Math.floor(T.n / 50));

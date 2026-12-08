@@ -15,7 +15,7 @@ import { tl, workerName } from '../i18n';
 import { parseNum } from '../ui/numText';
 import type { BoardResponse } from './board.worker';
 import type { BoardData } from './load';
-import { evaluate, DEFAULT_TARGETS, ISSUE_ORDER, SEVERITY, type Evaluation, type IssueKind, type Targets } from './evaluate';
+import { evaluate, DEFAULT_TARGETS, ISSUE_ORDER, SEVERITY, type Evaluation, type Issue, type IssueKind, type Targets } from './evaluate';
 import { stackFromFile, fits } from './stack';
 import { BoardView, BINS, NOREF_COLOR, PLANE_TRACE_COLOR, binOf, type Hit } from './view';
 import { KIND_LABEL, KIND_HELP, issueText, type Names } from './texts';
@@ -437,7 +437,7 @@ const legend = el('div', { class: 'legend bd-legend', hidden: true });
 const empty = el('div', { class: 'bd-empty' }, [
   el('h2', {}, [tl('Z0 und Rückstromwege direkt aus dem Layout')]),
   el('p', {}, [
-    tl('Öffne eine IPC-2581-Datei deines Boards. Für jede Leiterbahn sucht das Werkzeug die Kupferflächen darüber und darunter, rechnet daraus die Impedanz und zeigt, wo sie springt: fehlende oder falsche Referenzen, überquerte Splits und Lücken, Einschnürungen, getrennte Paare.'),
+    tl('Öffne eine IPC-2581-Datei deines Boards. Für jede Leiterbahn sucht das Werkzeug die Kupferflächen darüber und darunter, rechnet daraus die Impedanz und zeigt, wo sie springt: fehlende oder falsche Referenzen, überquerte Splits und Lücken, Einschnürungen, getrennte Paare, Pads, Via-Stubs und Abzweige.'),
   ]),
   el('p', { class: 'muted' }, [tl('Mit Formeln gerechnet, nicht mit dem Feldlöser: gut, um Fehler zu finden, nicht für die letzte Nachkommastelle. Eine Stelle genau rechnest du im Leiterbahn-Tool.')]),
 ]);
@@ -473,8 +473,8 @@ view.onHover = (h: Hit | null) => {
 };
 view.onPick = (h: Hit | null) => {
   if (!data) return;
-  view.st.selNet = h ? data.traces.net[h.seg] : -1;
-  view.st.selIssue = h && h.run >= 0 && ev ? ev.issueOf[h.run] : -1;
+  view.st.selNet = h ? h.net : -1;
+  view.st.selIssue = !h || !ev ? -1 : h.run >= 0 ? ev.issueOf[h.run] : h.pad >= 0 ? ev.padIssue[h.pad] : h.via >= 0 ? ev.issues.findIndex((is) => is.kind === 'stub' && is.site === h.via) : -1;
   view.draw();
   renderLists();
   renderSelection();
@@ -483,9 +483,39 @@ view.onPick = (h: Hit | null) => {
 /** what is under the pointer */
 function describe(h: Hit): HTMLElement[] {
   const d = data!, T = d.traces, R = d.runs, nm = names();
-  const s = h.seg, net = T.net[s];
+  const net = h.net;
   const p = d.partner[net];
   const out: HTMLElement[] = [el('b', {}, [nm.net(net), p >= 0 ? el('span', { class: 'muted' }, [` ⇄ ${nm.net(p)}`]) : ''])];
+  const flag = (is: number) => {
+    if (is >= 0 && ev) out.push(el('div', { class: 'bd-ro-issue sev' + SEVERITY[ev.issues[is].kind] }, [KIND_LABEL[ev.issues[is].kind]]));
+  };
+  if (h.pad >= 0) {
+    const pd = d.disc.pads[h.pad];
+    out.push(el('div', {}, [`${nm.layer(pd.layer)} · ${tl('Pad')} ${L(pd.w)} × ${L(pd.len)}`]));
+    if (!ev) return out;
+    const z = ev.padZ[h.pad], sum = ev.nets.find((x) => x.net === net);
+    const zt = isFinite(z) ? `${p >= 0 ? 'Zdiff' : 'Z₀'} ${ohm(z)}` : tl('ohne Referenz');
+    out.push(el('div', { class: 'bd-ro-z' }, [zt, sum && isFinite(sum.zMed) ? el('span', { class: 'muted' }, [tl` · Leitung ${ohm(sum.zMed)}`]) : '']));
+    const v = ev.model.get(pd.layer, pd.w, pd.refA, pd.refB, pd.gap, pd.pw);
+    if (pd.refA >= 0) out.push(el('div', { class: 'muted' }, [`${tl('oben')}: ${refName(pd.refA, pd.netA)}, ${L(v.hA)}`]));
+    if (pd.refB >= 0) out.push(el('div', { class: 'muted' }, [`${tl('unten')}: ${refName(pd.refB, pd.netB)}, ${L(v.hB)}`]));
+    flag(ev.padIssue[h.pad]);
+    return out;
+  }
+  if (h.via >= 0) {
+    const v = d.disc.vias[h.via], hole = d.holes[v.hole];
+    out.push(el('div', {}, [tl`Via ⌀ ${L(hole.d)}, ${nm.layer(v.from)}–${nm.layer(v.to)}`]));
+    out.push(el('div', { class: 'muted' }, [tl`Signal auf ${nm.layer(v.lo)}–${nm.layer(v.hi)}`]));
+    if (!ev) return out;
+    out.push(
+      el('div', { class: 'bd-ro-z' }, [
+        ev.stubEnd[h.via] >= 0 ? tl`Stub ${L(ev.stub[h.via])} bis ${nm.layer(ev.stubEnd[h.via])}, λ/4 bei ${fmt(ev.stubF[h.via], 3)} GHz` : tl('kein Stub'),
+      ]),
+    );
+    flag(ev.issues.findIndex((is) => is.kind === 'stub' && is.site === h.via));
+    return out;
+  }
+  const s = h.seg;
   out.push(el('div', {}, [`${nm.layer(T.layer[s])} · ${tl('Breite')} ${L(T.w[s])}`]));
   if (h.run < 0 || !ev) {
     out.push(el('div', { class: 'muted' }, [d.plane[net] ? tl('Flächen- oder Versorgungsnetz, nicht bewertet') : tl('nicht bewertet')]));
@@ -503,8 +533,7 @@ function describe(h: Hit): HTMLElement[] {
       ref >= 0 && edge < FAR ? tl` · Kante ${L(Math.max(0, edge))}` : '',
     ]);
   out.push(side(R.refA[i], R.netA[i], v.hA, R.edgeA[i], tl('oben')), side(R.refB[i], R.netB[i], v.hB, R.edgeB[i], tl('unten')));
-  const is = ev.issueOf[i];
-  if (is >= 0) out.push(el('div', { class: 'bd-ro-issue sev' + SEVERITY[ev.issues[is].kind] }, [KIND_LABEL[ev.issues[is].kind]]));
+  flag(ev.issueOf[i]);
   return out;
 }
 
@@ -540,8 +569,11 @@ function renderLists(): void {
   const filt = view.st.netFilter;
   const layer = view.st.layer;
   if (tab === 'issues') {
+    // pads, stubs and tees of single-ended nets only when the nets are filtered
+    const here = (is: Issue) => (!filt || filt.has(is.net)) && (layer < 0 || is.layer === layer);
+    const minor = filt ? 0 : ev.issues.filter((is) => is.minor && here(is)).length;
     const counts = new Map<IssueKind, number>();
-    for (const is of ev.issues) if ((!filt || filt.has(is.net)) && (layer < 0 || is.layer === layer)) counts.set(is.kind, (counts.get(is.kind) ?? 0) + 1);
+    for (const is of ev.issues) if (here(is) && (filt || !is.minor)) counts.set(is.kind, (counts.get(is.kind) ?? 0) + 1);
     chips.hidden = false;
     chips.replaceChildren(
       ...ISSUE_ORDER.filter((k) => counts.get(k)).map((k) => {
@@ -555,26 +587,46 @@ function renderLists(): void {
         return b;
       }),
     );
-    const shown = ev.issues.map((is, i) => [is, i] as const).filter(([is]) => kinds.has(is.kind) && (!filt || filt.has(is.net)) && (layer < 0 || is.layer === layer));
+    const shown = ev.issues.map((is, i) => [is, i] as const).filter(([is]) => kinds.has(is.kind) && here(is) && (filt || !is.minor));
+    const more = minor ? [el('p', { class: 'muted small' }, [tl`Dazu ${minor} Pads, Via-Stubs und Abzweige auf Einzelleitungen (an fast jedem Pin einer): filtere nach Netz, um sie zu sehen.`])] : [];
     if (!shown.length) {
       list.replaceChildren(
         el('p', { class: 'muted small' }, [
           ev.issues.length ? tl('Keine Befunde in dieser Auswahl.') : tl('Keine Befunde: alle Leiterbahnen haben durchgehend eine Referenz und springen nicht in der Impedanz.'),
         ]),
+        ...more,
       );
       return;
     }
-    list.replaceChildren(
-      ...shown.slice(0, LIST_MAX).map(([is, i]) => {
-        const row = el('button', { type: 'button', class: `bd-item sev${SEVERITY[is.kind]}${i === view.st.selIssue ? ' on' : ''}`, title: KIND_HELP[is.kind] }, [
-          el('div', { class: 'bd-item-head' }, [el('i', { class: 'dot' }), el('b', {}, [KIND_LABEL[is.kind]]), el('span', { class: 'bd-net' }, [nm.net(is.net)]), el('span', { class: 'muted' }, [nm.layer(is.layer)])]),
-          el('div', { class: 'bd-item-text' }, [issueText(is, nm)]),
-        ]);
-        row.addEventListener('click', () => pickIssue(i));
-        return row;
-      }),
-      ...(shown.length > LIST_MAX ? [el('p', { class: 'muted small' }, [tl`… und ${shown.length - LIST_MAX} weitere. Filtere nach Netz, Lage oder Art.`])] : []),
-    );
+    // a long list: the first of each kind, so that every kind shown has its share
+    const per = new Map<IssueKind, number>();
+    for (const [is] of shown) per.set(is.kind, (per.get(is.kind) ?? 0) + 1);
+    const cap = shown.length > LIST_MAX ? Math.max(20, Math.floor(LIST_MAX / per.size)) : Infinity;
+    const rows: HTMLElement[] = [];
+    const seen = new Map<IssueKind, number>();
+    for (const [is, i] of shown) {
+      const n = (seen.get(is.kind) ?? 0) + 1;
+      seen.set(is.kind, n);
+      if (n > cap) continue;
+      const row = el('button', { type: 'button', class: `bd-item sev${SEVERITY[is.kind]}${i === view.st.selIssue ? ' on' : ''}`, title: KIND_HELP[is.kind] }, [
+        el('div', { class: 'bd-item-head' }, [el('i', { class: 'dot' }), el('b', {}, [KIND_LABEL[is.kind]]), el('span', { class: 'bd-net' }, [nm.net(is.net)]), el('span', { class: 'muted' }, [nm.layer(is.layer)])]),
+        el('div', { class: 'bd-item-text' }, [issueText(is, nm)]),
+      ]);
+      row.addEventListener('click', () => pickIssue(i));
+      rows.push(row);
+      if (n === cap && per.get(is.kind)! > cap) {
+        const k = is.kind;
+        const only = el('button', { type: 'button', class: 'btn small ghost' }, [tl('nur diese Art zeigen')]);
+        only.addEventListener('click', () => {
+          kinds.clear();
+          kinds.add(k);
+          view.draw();
+          renderLists();
+        });
+        rows.push(el('div', { class: 'bd-more muted small' }, [el('span', {}, [tl`… und ${per.get(k)! - cap} weitere: ${KIND_LABEL[k]}`]), only]));
+      }
+    }
+    list.replaceChildren(...rows, ...more);
   } else {
     chips.hidden = true;
     const rows = ev.nets
@@ -678,7 +730,13 @@ function renderSelection(): void {
   // the trace tool gets the selected finding's stretch, else the longest cross-section on the layer shown
   let cut: Stretch | null = null, cutText = '';
   const iss = view.st.selIssue >= 0 ? ev.issues[view.st.selIssue] : null;
-  if (iss && iss.net === net) {
+  if (iss && iss.net === net && iss.kind === 'pad' && iss.site !== undefined) {
+    const pd = d.disc.pads[iss.site];
+    if (pd.refA >= 0 || pd.refB >= 0) {
+      cut = { layer: pd.layer, w: pd.w, refA: pd.refA, refB: pd.refB, gap: pd.gap, pw: pd.gap >= 0 ? pd.pw : 0 };
+      cutText = tl('Dieses Pad im Leiterbahn-Tool rechnen');
+    }
+  } else if (iss && iss.net === net) {
     const r = iss.runs.find((i) => R.refA[i] >= 0 || R.refB[i] >= 0);
     if (r !== undefined) {
       cut = stretchOf(r);
@@ -710,6 +768,26 @@ function renderSelection(): void {
       el('div', { class: 'muted small' }, [tl('Referenz') + ': ' + top(a.refs).slice(0, 2).map(([r]) => r).join(' · ')]),
     ]),
   );
+  // the net's discontinuities: pads, via stubs, branches
+  const disc: HTMLElement[] = [];
+  const padZ = d.disc.pads.map((pd, i) => (pd.net === net && !pd.via ? ev!.padZ[i] : NaN)).filter((z) => isFinite(z));
+  if (padZ.length === 1) disc.push(el('div', {}, [tl`Ein Pad: ${ohm(padZ[0])}`]));
+  else if (padZ.length) disc.push(el('div', {}, [tl`${padZ.length} Pads: ${fmt(Math.min(...padZ), 3)}–${fmt(Math.max(...padZ), 3)} Ω`]));
+  let sv = -1, nv = 0;
+  d.disc.vias.forEach((v, i) => {
+    if (v.net !== net) return;
+    nv++;
+    if (sv < 0 || ev!.stub[i] > ev!.stub[sv]) sv = i;
+  });
+  if (nv)
+    disc.push(
+      el('div', {}, [
+        sv >= 0 && ev.stubEnd[sv] >= 0 ? tl`${nv} Vias, längster Stub ${L(ev.stub[sv])} (λ/4 bei ${fmt(ev.stubF[sv], 3)} GHz)` : tl`${nv} Vias ohne Stub`,
+      ]),
+    );
+  const br = d.disc.branches.filter((b) => b.net === net);
+  if (br.length) disc.push(el('div', {}, [tl`${br.length} Abzweige oder offene Enden, längster ${L(Math.max(...br.map((b) => b.stub)))}`]));
+  const discBox = disc.length ? el('div', { class: 'bd-sel-layer' }, [el('b', {}, [tl('Diskontinuitäten')]), el('div', { class: 'muted small' }, disc)]) : '';
   const toTrace = cutParams
     ? el('a', { class: 'btn small ghost', href: traceHref(cutParams, unit), title: tl('Öffnet den Querschnitt dieses Abschnitts (Breite, Abstände, εr aus dem Lagenaufbau) als neues Profil im Leiterbahn-Tool, mit dem Feldlöser statt der Näherungsformel') }, [cutText])
     : el('p', { class: 'muted small' }, [tl('Ohne Referenzfläche gibt es keinen Querschnitt zum Nachrechnen.')]);
@@ -723,6 +801,7 @@ function renderSelection(): void {
         ])
       : el('p', { class: 'muted small' }, [d.plane[net] ? tl('Flächen- oder Versorgungsnetz, nicht bewertet') : tl('nicht bewertet')]),
     ...layersBox,
+    discBox,
     toTrace,
   );
 }

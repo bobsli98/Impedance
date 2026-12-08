@@ -7,6 +7,7 @@
 import { readIpc2581 } from './ipc2581';
 import { makeGrid, paintLayers, type Grid } from './raster';
 import { analyze, findPairs, planeNets, planeNetsFromVias, type Runs } from './analyze';
+import { findDiscontinuities, type Discontinuities } from './discont';
 import type { Hole, Traces, FileStack } from './types';
 import { tl } from '../i18n';
 
@@ -30,6 +31,8 @@ export interface BoardData {
   grid: Grid;
   rasters: Uint16Array[];
   runs: Runs;
+  /** pads with traces, vias with traces on several layers, branches */
+  disc: Discontinuities;
 }
 
 export function loadBoard(text: string, name: string, progress: (stage: string, f: number) => void = () => {}): BoardData {
@@ -60,6 +63,8 @@ export function loadBoard(text: string, name: string, progress: (stage: string, 
 
   progress(tl('Referenzen suchen'), 0);
   const runs = analyze(b, grid, rasters, partner, { skip, progress: (f) => progress(tl('Referenzen suchen'), f) });
+  progress(tl('Pads, Vias und Abzweige'), 0);
+  const disc = findDiscontinuities(b, { skip, partner, grid, rasters });
 
   const plane = new Uint8Array(b.nets.length);
   for (const s of skip) plane[s] = 1;
@@ -81,5 +86,6 @@ export function loadBoard(text: string, name: string, progress: (stage: string, 
     grid,
     rasters,
     runs,
+    disc,
   };
 }
