@@ -3,9 +3,10 @@
 // (thickness-weighted εr, as the stackup link of the trace tool does it). The
 // link opens the trace tool with '#p=…', the format of its shared links.
 //
-// The layout check calculates with rectangular traces and without solder mask;
-// the cross-section starts the same way so that both numbers belong to the
-// same geometry. Etching and mask can be added in the trace tool.
+// The cross-section gets the same sidewall etch as the layout check (the width
+// from the file at the base) and no solder mask, as the layout check counts
+// it, so that both numbers belong to the same geometry. Mask and the rest can
+// be added in the trace tool.
 
 import type { Params } from '../core/types';
 import type { LengthUnit } from '../app/units';
@@ -21,8 +22,8 @@ export interface Stretch {
   pw: number;
 }
 
-/** trace-tool parameters for the stretch, or null without a reference */
-export function traceParams(s: Stackup, r: Stretch): Partial<Params> | null {
+/** trace-tool parameters for the stretch (etch: sidewall etch per side, mm), or null without a reference */
+export function traceParams(s: Stackup, r: Stretch, etch = 0): Partial<Params> | null {
   const n = s.cu.length, L = r.layer;
   if (L < 0 || L >= n || n !== s.diel.length + 1) return null;
   const t = s.cu[L].t;
@@ -35,8 +36,9 @@ export function traceParams(s: Stackup, r: Stretch): Partial<Params> | null {
     w: diff ? (r.w + r.pw) / 2 : r.w,
     ...(diff ? { s: Math.max(r.gap, 0.001) } : {}),
     t,
+    widthRef: 'base',
     etchMode: 'delta',
-    etchDelta: 0,
+    etchDelta: Math.max(0, etch),
     mask: false,
     hatch: 'off',
   };

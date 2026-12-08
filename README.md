@@ -617,7 +617,10 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
 - **Lagenaufbau:** „Lagen definieren …“ öffnet den Editor mit den Kupferlagen
   der Datei (Namen und Anzahl fest, Dicken, εr, tan δ frei). Die Änderung bleibt
   für diese Datei gespeichert; „Für die Suite übernehmen“ macht ihn zum
-  gemeinsamen Lagenaufbau der anderen Werkzeuge.
+  gemeinsamen Lagenaufbau der anderen Werkzeuge. Darunter die Flankenätzung Δ
+  je Seite (Start 12,5 µm wie im Leiterbahn-Tool, 0 = rechteckig): Die
+  Leiterbahnen sind dann Trapeze, auf der Seite, auf der sie geätzt wurden
+  (Kern bzw. Substrat), so breit wie in der Datei, gegenüber um 2·Δ schmaler.
 - **Ziel:** Single-ended- und differenzielle Zielimpedanz, Toleranz, Mindestlänge
   eines Befunds. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
   `…P/…N`, `…+/…-`, `…DP/…DN/…DM`, `…_H/…_L`, auch mit Index). Flächen- und
@@ -633,8 +636,8 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   das Netz (rechts seine Lagen, Breiten und Referenzen). Von dort öffnet ein
   Knopf den Querschnitt des gewählten Befunds (sonst des längsten Abschnitts auf
   der Lage) als neues Profil im Leiterbahn-Tool, mit Breite, Paarabstand,
-  Abständen und εr aus dem Lagenaufbau, rechteckig und ohne Lötstopplack wie im
-  Layout-Check.
+  Abständen und εr aus dem Lagenaufbau, mit derselben Flankenätzung und ohne
+  Lötstopplack wie im Layout-Check.
 - **Befunde** (nach Schwere sortiert, je Art ein- und ausblendbar, ein Klick
   zoomt hin):
   - *Keine Referenz:* weder darüber noch darunter Kupfer, das den Rückstrom
@@ -672,6 +675,15 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Kopplung 2·Z0. Lötstopplack, Masse-Kupfer auf der eigenen Lage (koplanar) und
   der Einfluss naher Flächenkanten sind nicht in der Zahl; die Kanten kommen
   als Befund.
+- **Trapez:** Die Formeln rechnen mit einem Ersatzrechteck der Breite w − k·Δ
+  (Paarabstand + k·Δ, der Mittenabstand bleibt). k ist am Feldlöser des
+  Leiterbahn-Tools angepasst: k = (0,65 + 0,6·s)·(1 − 0,35·Δ/T), s der Anteil
+  des Felds auf der schmalen Seite (0: dort keine Fläche wie bei der
+  Microstrip, ½: mittige Stripline, 1: nur die schmale Seite hat eine Fläche),
+  T die Kupferdicke. Über 234 Querschnitte (Microstrip, überdeckt, Stripline,
+  Paare; T 18–70 µm, Δ 12,5 und 25 µm) trifft das die Änderung, die das Trapez
+  macht, im Mittel auf 0,3 % von Z, höchstens auf 1,7 %. Die mittlere Breite
+  (k = 1) läge bis zu 9 % daneben, ein Rechteck bis zu 13 %.
 - **Befunde:** jedes Stück wird mit der üblichen Referenz seines Netzes auf
   dieser Lage verglichen (die über die Länge häufigste), Stücke derselben Art
   werden entlang der Leiterbahn zusammengefasst. Eine Lücke mit derselben

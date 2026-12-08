@@ -8,7 +8,11 @@ import { stackFromFile } from '../src/board/stack';
 import { ZModel } from '../src/board/zmodel';
 import { demoBoard } from '../src/board/demo';
 import { microstripHJ, striplineOffset } from '../src/core/analytic';
-import { traceParams, traceHref } from '../src/board/handoff';
+import { traceParams, traceHref, type Stretch } from '../src/board/handoff';
+import { compute, headline } from '../src/core/compute';
+import { DEFAULT_PARAMS } from '../src/app/defaults';
+import { sanitize } from '../src/app/paramDefs';
+import type { Params } from '../src/core/types';
 
 // ------------------------------------------------------------------ small files
 const head = (units = 'MILLIMETER', layers = '', stack = '') => `<?xml version="1.0" encoding="UTF-8"?>
@@ -216,6 +220,10 @@ describe('the cross-section for the trace tool', () => {
     expect(traceParams(stack, { layer: 0, w: 0.2, refA: -1, refB: -1, gap: -1, pw: 0 })).toBeNull();
   });
 
+  test('the etch goes with it, the width from the file at the base', () => {
+    expect(traceParams(stack, { layer: 0, w: 0.36, refA: -1, refB: 1, gap: -1, pw: 0 }, 0.0125)).toMatchObject({ widthRef: 'base', etchMode: 'delta', etchDelta: 0.0125 });
+  });
+
   test('the link is the shared-link format of the trace tool', () => {
     const p = traceParams(stack, { layer: 0, w: 0.36, refA: -1, refB: 1, gap: -1, pw: 0 })!;
     const href = traceHref(p, 'mil');
@@ -245,6 +253,43 @@ describe('impedance model', () => {
     expect(sym.z).toBeCloseTo(striplineOffset(0.15, 0.035, 0.2, 4.2, 0.2, 4.2).z0, 9);
     // no reference: no impedance
     expect(Number.isNaN(m.get(0, 0.36, -1, -1, -1, 0).z)).toBe(true);
+  });
+});
+
+describe('trapezoidal traces', () => {
+  const b = readIpc2581(demoBoard());
+  const { stack } = stackFromFile(b.copper, b.stack);
+  const fem = (p: Partial<Params>) => {
+    const q = { ...DEFAULT_PARAMS, ...p } as Params;
+    sanitize(q);
+    return headline(compute(q, [2, 3]).best);
+  };
+  const z = (m: ZModel, c: Stretch) => {
+    const v = m.get(c.layer, c.w, c.refA, c.refB, c.gap, c.pw);
+    return c.gap >= 0 ? v.zd : v.z;
+  };
+
+  test('no etch: the rectangle as before', () => {
+    const a = new ZModel(stack), r = new ZModel(stack, 0);
+    expect(r.get(0, 0.15, -1, 1, -1, 0)).toEqual(a.get(0, 0.15, -1, 1, -1, 0));
+    expect(r.get(1, 0.12, 0, 2, 0.15, 0.12)).toEqual(a.get(1, 0.12, 0, 2, 0.15, 0.12));
+  });
+
+  test('the change a trapezoid makes is that of the field solver', () => {
+    // the trace tool's field solver on the cross-section the layout check hands over
+    const cases: Stretch[] = [
+      { layer: 0, w: 0.15, refA: -1, refB: 1, gap: -1, pw: 0 }, // microstrip
+      { layer: 0, w: 0.2, refA: -1, refB: 1, gap: 0.18, pw: 0.2 }, // microstrip pair
+      { layer: 1, w: 0.15, refA: 0, refB: 2, gap: -1, pw: 0 }, // stripline, wide side on the far plane
+      { layer: 2, w: 0.12, refA: 1, refB: 3, gap: -1, pw: 0 }, // stripline, wide side on the near plane
+      { layer: 2, w: 0.2, refA: 1, refB: -1, gap: -1, pw: 0 }, // only the narrow side faces a plane
+    ];
+    for (const c of cases) {
+      const layout = z(new ZModel(stack, 0.0125), c) / z(new ZModel(stack, 0), c);
+      const solver = fem(traceParams(stack, c, 0.0125)!) / fem(traceParams(stack, c, 0)!);
+      expect(layout).toBeGreaterThan(1);
+      expect(Math.abs(layout - solver)).toBeLessThan(0.004);
+    }
   });
 });
 

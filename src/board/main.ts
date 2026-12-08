@@ -6,7 +6,7 @@
 import '../styles.css';
 import './board.css';
 import { el, icon, segmented, toggle, toast } from '../ui/dom';
-import { fmt, fmtLen, UNIT_LABEL, type LengthUnit } from '../app/units';
+import { fmt, fmtLen, fromUnit, UNIT_LABEL, type LengthUnit } from '../app/units';
 import { suiteNav } from '../suite/nav';
 import { sitePage } from '../suite/site';
 import { openStackupEditor } from '../suite/stackupEditor';
@@ -51,6 +51,7 @@ function sanitizeTargets(r: Partial<Targets> | null): Targets {
     zdiff: num(r?.zdiff, 10, 1000, DEFAULT_TARGETS.zdiff),
     tol: num(r?.tol, 0.01, 0.5, DEFAULT_TARGETS.tol),
     minLen: num(r?.minLen, 0, 50, DEFAULT_TARGETS.minLen),
+    etch: num(r?.etch, 0, 0.2, DEFAULT_TARGETS.etch),
   };
 }
 
@@ -70,6 +71,8 @@ let unit: LengthUnit = ((): LengthUnit => {
 let ev: Evaluation | null = null;
 let netQuery = '';
 let tab: 'issues' | 'nets' = 'issues';
+/** the setting fields, shown again after a change of unit */
+const fieldSyncs: (() => void)[] = [];
 const kinds = new Set<IssueKind>(ISSUE_ORDER.filter((k) => k !== 'antipad'));
 
 const view = new BoardView();
@@ -274,6 +277,16 @@ const stackCard = el('section', { class: 'card' }, [
   el('div', { class: 'card-head' }, [el('h3', {}, [tl('Lagenaufbau')])]),
   stackBody,
   el('div', { class: 'bd-row' }, [editBtn, fromFileBtn, toSuiteBtn]),
+  el('div', { class: 'bd-fields bd-etch' }, [
+    numField(
+      tl('Flankenätzung Δ'),
+      () => targets.etch,
+      (v) => (targets.etch = v),
+      null,
+      tl('Geätzte Leiterbahnen sind Trapeze: auf der Seite, auf der sie geätzt wurden (Kern bzw. Substrat), so breit wie in der Datei, auf der anderen um 2·Δ schmaler. 0 = rechteckig. Das Leiterbahn-Tool startet mit 12,5 µm.'),
+    ),
+    el('p', { class: 'muted small' }, [tl('je Seite, Trapez · 0 = rechteckig')]),
+  ]),
 ]);
 
 function renderStack(): void {
@@ -309,19 +322,26 @@ function renderStack(): void {
 }
 
 // ------------------------------------------------------------------ left: targets
-function numField(label: string, get: () => number, set: (v: number) => void, suffix: string, title?: string): HTMLElement {
-  const inp = el('input', { type: 'text', class: 'bd-num', value: fmt(get(), 4), title }) as HTMLInputElement;
+/** a setting; suffix null: a length (mm inside), shown in the unit chosen */
+function numField(label: string, get: () => number, set: (v: number) => void, suffix: string | null, title?: string): HTMLElement {
+  const inp = el('input', { type: 'text', class: 'bd-num', title }) as HTMLInputElement;
+  const em = el('em', {});
+  const show = () => {
+    inp.value = suffix === null ? fmtLen(get(), unit, 3) : fmt(get(), 4);
+    em.textContent = suffix ?? UNIT_LABEL[unit];
+  };
   inp.addEventListener('change', () => {
     const v = parseNum(inp.value);
-    if (isFinite(v)) set(v);
+    if (isFinite(v)) set(suffix === null ? fromUnit(v, unit) : v);
     targets = sanitizeTargets(targets);
-    inp.value = fmt(get(), 4);
     saveJSON(TARGET_KEY, targets);
     recompute();
     renderAll();
   });
   inp.addEventListener('keydown', (e) => e.key === 'Enter' && inp.blur());
-  return el('label', { class: 'bd-field', title }, [el('span', {}, [label]), inp, el('em', {}, [suffix])]);
+  fieldSyncs.push(show);
+  show();
+  return el('label', { class: 'bd-field', title }, [el('span', {}, [label]), inp, em]);
 }
 const targetCard = el('section', { class: 'card' }, [
   el('div', { class: 'card-head' }, [el('h3', {}, [tl('Ziel')])]),
@@ -329,7 +349,7 @@ const targetCard = el('section', { class: 'card' }, [
     numField('Single-ended', () => targets.zse, (v) => (targets.zse = v), 'Ω'),
     numField(tl('Differenziell'), () => targets.zdiff, (v) => (targets.zdiff = v), 'Ω'),
     numField(tl('Toleranz'), () => targets.tol * 100, (v) => (targets.tol = v / 100), '± %'),
-    numField(tl('Ab Länge'), () => targets.minLen, (v) => (targets.minLen = v), 'mm', tl('Kürzere Befunde werden nicht gelistet (außer Lücken und Splits)')),
+    numField(tl('Ab Länge'), () => targets.minLen, (v) => (targets.minLen = v), null, tl('Kürzere Befunde werden nicht gelistet (außer Lücken und Splits)')),
   ]),
   el('p', { class: 'muted small' }, [tl('Paare erkennt das Werkzeug an den Netznamen (…_P/…_N, …+/…−, …DP/…DM). Flächen- und Versorgungsnetze werden nicht bewertet.')]),
 ]);
@@ -673,7 +693,7 @@ function renderSelection(): void {
       cutText = tl`Längsten Abschnitt auf ${nm.layer(l)} im Leiterbahn-Tool rechnen`;
     }
   }
-  const cutParams = cut && stack ? traceParams(stack, cut) : null;
+  const cutParams = cut && stack ? traceParams(stack, cut, targets.etch) : null;
   const top = (m: Map<string | number, number>) => [...m].sort((x, y) => y[1] - x[1]);
   const close = el('button', { type: 'button', class: 'btn icon-only small ghost', title: tl('Auswahl aufheben') }, ['×']);
   close.addEventListener('click', () => {
@@ -750,5 +770,6 @@ function renderAll(): void {
   refsToggle.sync();
   viasToggle.sync();
   unitSeg.sync();
+  for (const f of fieldSyncs) f();
 }
 renderAll();

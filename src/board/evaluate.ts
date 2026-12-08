@@ -18,9 +18,12 @@ export interface Targets {
   tol: number;
   /** findings shorter than this (mm) are left out, except gap crossings */
   minLen: number;
+  /** sidewall etch per side (mm): the traces are trapezoids, as drawn at their base; 0: rectangular */
+  etch: number;
 }
 
-export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1 };
+/** the etch as the trace tool starts with it */
+export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1, etch: 0.0125 };
 
 export type IssueKind = 'noref' | 'split' | 'slot' | 'void' | 'netchg' | 'zstep' | 'unpaired' | 'antipad' | 'edge';
 export const ISSUE_ORDER: IssueKind[] = ['noref', 'split', 'slot', 'netchg', 'void', 'zstep', 'unpaired', 'edge', 'antipad'];
@@ -102,7 +105,7 @@ function wMedian(v: number[], w: number[]): number {
 
 export function evaluate(d: EvalInput, stack: Stackup, tg: Targets): Evaluation {
   const { traces: T, runs: R } = d;
-  const model = new ZModel(stack);
+  const model = new ZModel(stack, tg.etch);
   const n = R.n;
   const zEff = new Float64Array(n), zSe = new Float64Array(n), target = new Float64Array(n);
   const coupled = new Uint8Array(n);

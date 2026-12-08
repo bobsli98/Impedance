@@ -189,6 +189,14 @@
   color: var(--faint);
   pointer-events: none;
 }
+.bd-etch {
+  margin-top: 12px;
+  align-items: end;
+}
+.bd-etch .muted.small {
+  margin: 0 0 7px;
+  font-size: 11px;
+}
 .bd-fields + .muted.small,
 .card > .muted.small {
   margin: 8px 0 0;
