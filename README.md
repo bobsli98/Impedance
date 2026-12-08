@@ -706,6 +706,11 @@ Build:
 - **Offline:** ein Service Worker (`sw.js`) hält Programmdateien und Seiten auf
   dem Gerät; mit `manifest.webmanifest` lässt sich die Suite als App
   installieren.
+- **Vorschaubild für geteilte Links:** `public/og-en.jpg` und `public/og-de.jpg`
+  (1200×630, Open Graph und Twitter-Karte; eingebunden, sobald die
+  Site-Adresse bekannt ist). Sie zeigen ein Feldbild aus der App selbst und
+  werden mit `node site/og-card.cjs` neu erzeugt (bei laufendem
+  `vite preview`, braucht Playwright), wenn sich Aussehen oder Texte ändern.
 - **Fehlerseite:** `404.html` (zweisprachig, `noindex`) für Adressen, die es
   nicht gibt. Ohne sie beantwortet Cloudflare Pages jede unbekannte Adresse mit
   der Startseite und Status 200.

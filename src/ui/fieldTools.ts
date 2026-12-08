@@ -3,13 +3,20 @@ import { traceCorners } from '../core/structure';
 
 export type ScalarKind = 'emag' | 'potential' | 'energy';
 
+/**
+ * Voltage of a conductor (1, 2, …) in a field mode. The modes are told apart
+ * by their voltages, never by their names: those are translated.
+ */
+export function modeVoltage(field: FieldData, mode: number, cond: number): number {
+  const w = field.modeW?.[mode];
+  return w ? (w[cond - 1] ?? 0) : cond === 1 ? 1 : 0;
+}
+
 /** Potential range of a field mode. */
 export function potentialRange(field: FieldData, mode: number): [number, number] {
   if (field.ranges?.[mode]) return field.ranges[mode];
-  const name = field.modeNames[mode] ?? '';
-  if (name.startsWith('Differenziell')) return [-0.5, 0.5];
-  if (name.startsWith('Gleichtakt')) return [0, 0.5];
-  return [0, 1];
+  const w = field.modeW?.[mode] ?? [1];
+  return [Math.min(0, ...w), Math.max(0, ...w)];
 }
 
 function percentile(vals: Float32Array | number[], q: number): number {
@@ -291,9 +298,8 @@ export interface FieldLine {
  * electric flux (D = er E), so line density reflects charge density.
  */
 export function fieldLines(grid: SampleGrid, st: Structure, field: FieldData, mode: number, count: number): FieldLine[] {
-  const name = field.modeNames[mode] ?? '';
-  const odd = name.startsWith('Differenziell');
-  const only1 = name.startsWith('Nur') || st.nCond === 1;
+  // lines start on the conductors at a voltage, with its sign (differential: + and −)
+  const volt = (cond: number) => (st.nCond === 1 ? 1 : modeVoltage(field, mode, cond));
   const lines: FieldLine[] = [];
   const cell = Math.min(grid.dx, grid.dy);
   const off = cell * 1.6;
@@ -302,8 +308,9 @@ export function fieldLines(grid: SampleGrid, st: Structure, field: FieldData, mo
   interface Seed { x: number; y: number; w: number }
   const perCond: { cond: number; sign: number; seeds: Seed[]; total: number }[] = [];
   for (const tr of st.traces) {
-    if (only1 && tr.cond !== 1) continue;
-    const sign = odd && tr.cond === 2 ? -1 : 1;
+    const v = volt(tr.cond);
+    if (v === 0) continue;
+    const sign = Math.sign(v);
     const c = traceCorners(tr);
     const poly = tr.t > 0 ? c : [c[0], c[1], [c[1][0], c[1][1]] as [number, number], [c[0][0], c[0][1]] as [number, number]];
     const seeds: Seed[] = [];
@@ -370,8 +377,8 @@ export function fieldLines(grid: SampleGrid, st: Structure, field: FieldData, mo
             break;
           }
         }
-        // in odd mode lines from the negative conductor that end on conductor 1 are duplicates
-        if (pc.sign < 0 && endSolid === 1) continue;
+        // in odd mode lines from the negative conductor that end on the positive one are duplicates
+        if (pc.sign < 0 && endSolid > 0 && endSolid !== 255 && volt(endSolid) > 0) continue;
         if (pts.length >= 6) lines.push({ pts: Float32Array.from(pts), sign: pc.sign });
       }
     }

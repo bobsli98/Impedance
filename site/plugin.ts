@@ -43,6 +43,11 @@ function redirectScript(l: Lang): string {
     : `(function(){try{${fromAddress}if(localStorage.getItem('lang')==='en')location.replace('../'+location.pathname.split('/').pop()+s+location.hash)}catch(e){}})();`;
 }
 
+const OG_ALT: Record<Lang, string> = {
+  en: 'Impedance Studio: field picture of a differential microstrip pair with field lines, differential impedance 102.39 Ω',
+  de: 'Impedance Studio: Feldbild eines differenziellen Microstrip-Paars mit Feldlinien, differenzielle Impedanz 102.39 Ω',
+};
+
 function headBlock(l: Lang, file: string, title: string, desc: string, preset?: string): string {
   const up = l === 'de' ? '../' : './';
   const lines = [
@@ -53,10 +58,19 @@ function headBlock(l: Lang, file: string, title: string, desc: string, preset?: 
     `<meta property="og:title" content="${esc(title)}" />`,
     `<meta property="og:description" content="${esc(desc)}" />`,
     `<meta property="og:locale" content="${l === 'de' ? 'de_DE' : 'en_GB'}" />`,
-    `<meta name="twitter:card" content="summary" />`,
   ];
   if (URL_BASE) {
     lines.push(`<link rel="canonical" href="${abs(l, file)}" />`, `<meta property="og:url" content="${abs(l, file)}" />`);
+    // the preview image of shared links (made with site/og-card.cjs); it needs an absolute address
+    lines.push(
+      `<meta property="og:image" content="${URL_BASE}/og-${l}.jpg" />`,
+      `<meta property="og:image:width" content="1200" />`,
+      `<meta property="og:image:height" content="630" />`,
+      `<meta property="og:image:alt" content="${esc(OG_ALT[l])}" />`,
+      `<meta name="twitter:card" content="summary_large_image" />`,
+    );
+  } else lines.push(`<meta name="twitter:card" content="summary" />`);
+  if (URL_BASE) {
     for (const x of LANGS) lines.push(`<link rel="alternate" hreflang="${x}" href="${abs(x, file)}" />`);
     lines.push(`<link rel="alternate" hreflang="x-default" href="${abs('en', file)}" />`);
   }
@@ -356,8 +370,10 @@ export function sitePlugin(): Plugin {
         this.emitFile({ type: 'asset', fileName: '404.html', source: notFoundHtml() });
 
         // offline: every program file and the public files; pages are cached as they are visited
-        // (not the host's own files such as _headers, which it does not serve)
-        const files = [...Object.keys(bundle), ...listFiles(publicDir)].filter((f) => !/\.(html|map|xml|txt)$/.test(f) && f !== 'sw.js' && !/(^|\/)_/.test(f)).sort();
+        // (not the host's own files such as _headers, which it does not serve, nor the link preview images)
+        const files = [...Object.keys(bundle), ...listFiles(publicDir)]
+          .filter((f) => !/\.(html|map|xml|txt)$/.test(f) && f !== 'sw.js' && !/(^|\/)_/.test(f) && !/^og-/.test(f))
+          .sort();
         const hash = createHash('sha256');
         for (const f of Object.keys(bundle).sort()) {
           const o = bundle[f];

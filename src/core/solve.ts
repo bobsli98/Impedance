@@ -327,7 +327,7 @@ export function buildFieldModes(parts: FieldPart[], spec: { name: string; w: num
     eTri.push(et);
     if (ez) ezTri.push(ez);
   }
-  const f: FieldData = { xy, tri, phi, emag, eTri, erTri: base.erTri, modeNames: modes.map((m) => m.name), ranges, bounds: base.bounds };
+  const f: FieldData = { xy, tri, phi, emag, eTri, erTri: base.erTri, modeNames: modes.map((m) => m.name), modeW: spec.map((m) => [...m.w]), ranges, bounds: base.bounds };
   if (hasZ) f.ezTri = ezTri;
   return f;
 }

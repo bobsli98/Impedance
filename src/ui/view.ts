@@ -3,7 +3,7 @@ import { buildStructure, traceCorners, maskPolygon, trapWidths, isDiff, effH2, e
 import type { Store, ViewMode } from '../app/store';
 import { fmtLen, UNIT_LABEL, fmt } from '../app/units';
 import { FieldGL } from './fieldGL';
-import { scalarField, contourSegments, SampleGrid, fieldLines, potentialRange, type FieldLine, type ScalarField } from './fieldTools';
+import { scalarField, contourSegments, SampleGrid, fieldLines, potentialRange, modeVoltage, type FieldLine, type ScalarField } from './fieldTools';
 import { cssGradient } from './colormaps';
 import { el } from './dom';
 import { hatchSpec, hatchCopper, hatchFill, cellLength, type HatchSpec, type HatchCellField } from '../core/hatch';
@@ -861,8 +861,10 @@ export class CrossSectionView {
       ctx.stroke();
       // polarity marker in diff field view
       if (sf && this.field && this.st.nCond === 2) {
-        const name = this.field.modeNames[this.store.ui.mode] ?? '';
-        const sign = name.startsWith('Differenziell') ? (tr.cond === 1 ? '+' : '−') : name.startsWith('Gleichtakt') ? '+' : tr.cond === 1 ? '1 V' : '0';
+        const m = this.store.ui.mode;
+        const v = modeVoltage(this.field, m, tr.cond), other = modeVoltage(this.field, m, 3 - tr.cond);
+        // differential: + and −; common mode: + on both; one conductor driven: 1 V and 0
+        const sign = v * other < 0 ? (v > 0 ? '+' : '−') : v === other ? '+' : v ? '1 V' : '0';
         const cx = (pts[0][0] + pts[1][0]) / 2, cy = (top + bot) / 2;
         if (bot - top > 9) {
           ctx.font = '700 11px var(--font-ui, system-ui)';

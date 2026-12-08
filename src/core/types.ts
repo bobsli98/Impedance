@@ -157,7 +157,10 @@ export interface FieldData {
   solidTri?: Uint8Array;
   /** a cut through a 3D solution: its position along the line (mm) */
   cutZ?: number;
+  /** names of the excitations, in the interface's language: for display only */
   modeNames: string[];
+  /** conductor voltages of each excitation (conductor 1 first): what the views go by */
+  modeW?: number[][];
   /** potential range of each mode (the colour scale of the potential view) */
   ranges?: [number, number][];
   bounds: { x0: number; x1: number; y0: number; y1: number };
