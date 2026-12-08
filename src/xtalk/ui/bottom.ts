@@ -10,6 +10,7 @@ import { LineChart, type Series } from '../../ui/chart';
 import { fmt, toUnit, fromUnit, UNIT_LABEL } from '../../app/units';
 import { el, segmented, download, icon, toast } from '../../ui/dom';
 import { tl } from '../../i18n';
+import { parseNum } from '../../ui/numText';
 
 const METHOD_HTML = tl`
 <div class="method-grid">
@@ -325,8 +326,7 @@ export class XBottom {
     }
     const key = this.sKey.value as XSweepKey;
     const d = SWEEP_KEYS.find((k) => k.key === key)!;
-    const parse = (t: string) => Number(t.replace(/,/g, '.'));
-    let a = parse(this.sFrom.value), b = parse(this.sTo.value);
+    let a = parseNum(this.sFrom.value), b = parseNum(this.sTo.value);
     const n = Math.max(3, Math.min(100, Math.round(Number(this.sN.value) || 15)));
     if (!isFinite(a) || !isFinite(b) || a === b) {
       toast(tl('Ungültiger Bereich'), 'err');

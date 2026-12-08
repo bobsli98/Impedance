@@ -8,6 +8,7 @@ import { toUnit, fromUnit, fmt, UNIT_LABEL, OZ_MM, type LengthUnit } from '../ap
 import { el } from '../ui/dom';
 import './suite.css';
 import { tl } from '../i18n';
+import { numText, parseNum } from '../ui/numText';
 
 export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s: Stackup) => void): void {
   let s: Stackup = structuredClone(start);
@@ -26,7 +27,7 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
   const lenInput = (get: () => number, set: (v: number) => void, title: string, oz = false) => {
     const i = el('input', { type: 'text', class: 'stk-num', value: fmt(toUnit(get(), unit), 4), title }) as HTMLInputElement;
     i.addEventListener('change', () => {
-      const m = i.value.trim().replace(/,/g, '.').match(/^([\d.]+)\s*(mm|um|µm|mil|oz)?$/i);
+      const m = (numText(i.value) ?? '').match(/^([\d.]+)\s*(mm|um|µm|mil|oz)?$/i);
       const v = m ? Number(m[1]) : NaN;
       if (isFinite(v) && v > 0) {
         const u = m![2]?.toLowerCase();
@@ -40,7 +41,7 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
   const numInput = (get: () => number, set: (v: number) => void, title: string, lo: number, hi: number) => {
     const i = el('input', { type: 'text', class: 'stk-num short', value: fmt(get(), 4), title }) as HTMLInputElement;
     i.addEventListener('change', () => {
-      const v = Number(i.value.replace(/,/g, '.'));
+      const v = parseNum(i.value);
       if (isFinite(v) && v >= lo && v <= hi) {
         set(v);
         s.preset = 'custom';

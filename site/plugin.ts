@@ -19,8 +19,12 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const dir = (l: Lang) => (l === 'de' ? 'de/' : '');
 /** public address of the site: SITE.url, or SITE_URL from the environment of the build */
 const URL_BASE = (process.env.SITE_URL || SITE.url).replace(/\/+$/, '');
-/** absolute address of a page (clean for the start pages), or '' without a site address */
-const abs = (l: Lang, file: string) => (URL_BASE ? `${URL_BASE}/${dir(l)}${file === 'index.html' ? '' : file}` : '');
+/** the host serves pages without .html and redirects there (Cloudflare Pages builds set CF_PAGES=1) */
+const CLEAN = SITE.cleanUrls ?? process.env.CF_PAGES === '1';
+/** a page's path from the site's root, as the host keeps it: '' for the start page */
+const pagePath = (l: Lang, file: string) => dir(l) + (file === 'index.html' ? '' : CLEAN ? file.replace(/\.html$/, '') : file);
+/** absolute address of a page, or '' without a site address */
+const abs = (l: Lang, file: string) => (URL_BASE ? `${URL_BASE}/${pagePath(l, file)}` : '');
 
 function disclaimer(l: Lang, short = false): string {
   setLang(l);
@@ -29,12 +33,14 @@ function disclaimer(l: Lang, short = false): string {
 
 /**
  * Sends German-speaking first-time visitors to the German copy, and anyone who
- * picked a language with the switch to that language. ?lang=… in the address wins.
+ * picked a language with the switch to that language. ?lang=… in the address wins
+ * and counts as a pick, so that the next page (another tool) keeps the language.
  */
 function redirectScript(l: Lang): string {
+  const fromAddress = `var s=location.search,q=/[?&]lang=(de|en)(?![^&#])/.exec(s);if(q){localStorage.setItem('lang',q[1]);return}if(/[?&]lang=/.test(s))return;`;
   return l === 'en'
-    ? `(function(){try{var s=location.search;if(/[?&]lang=/.test(s))return;var p=localStorage.getItem('lang'),n=((navigator.languages&&navigator.languages[0])||navigator.language||'').toLowerCase();if(p==='de'||(!p&&n.slice(0,2)==='de'))location.replace('de/'+location.pathname.split('/').pop()+s+location.hash)}catch(e){}})();`
-    : `(function(){try{var s=location.search;if(/[?&]lang=/.test(s))return;if(localStorage.getItem('lang')==='en')location.replace('../'+location.pathname.split('/').pop()+s+location.hash)}catch(e){}})();`;
+    ? `(function(){try{${fromAddress}var p=localStorage.getItem('lang'),n=((navigator.languages&&navigator.languages[0])||navigator.language||'').toLowerCase();if(p==='de'||(!p&&n.slice(0,2)==='de'))location.replace('de/'+location.pathname.split('/').pop()+s+location.hash)}catch(e){}})();`
+    : `(function(){try{${fromAddress}if(localStorage.getItem('lang')==='en')location.replace('../'+location.pathname.split('/').pop()+s+location.hash)}catch(e){}})();`;
 }
 
 function headBlock(l: Lang, file: string, title: string, desc: string, preset?: string): string {
@@ -165,6 +171,46 @@ function infoHtml(p: InfoPage, l: Lang): string {
 
 const FAVICON =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1720'/%3E%3Cpath d='M4 25h24' stroke='%23d4924f' stroke-width='3'/%3E%3Cpath d='M10 21l2-7h8l2 7z' fill='%23d4924f'/%3E%3Cpath d='M4 10c4 0 4-4 8-4s4 4 8 4 4-4 8-4' stroke='%235fd4ff' stroke-width='2' fill='none'/%3E%3C/svg%3E";
+
+/**
+ * The page hosts show for an address that does not exist (404.html at the root:
+ * Cloudflare Pages, Netlify, GitHub Pages). Without it Cloudflare Pages answers
+ * every unknown address with the start page and status 200. It can be served at
+ * any depth, so its links start at the site's root; it speaks both languages.
+ */
+function notFoundHtml(): string {
+  const root = URL_BASE ? `${URL_BASE}/` : '/';
+  const tools = (l: Lang) =>
+    (l === 'en'
+      ? [['index.html', 'Trace impedance'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Channel']]
+      : [['index.html', 'Leiterbahn-Impedanz'], ['via.html', 'Via'], ['xtalk.html', 'Crosstalk'], ['channel.html', 'Kanal']]
+    )
+      .map(([f, n]) => `<a href="${root}${pagePath(l, f)}">${n}</a>`)
+      .join(' · ');
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Page not found | Impedance Studio</title>
+    <link rel="icon" href="${FAVICON}" />
+    <style>${INFO_CSS.trim()}</style>
+  </head>
+  <body>
+    <header><a class="brand" href="${root}">Impedance Studio</a></header>
+    <main>
+      <h1>Page not found</h1>
+      <p>This address does not exist (any more). The tools: ${tools('en')}</p>
+      <div lang="de">
+        <h2>Seite nicht gefunden</h2>
+        <p>Diese Adresse gibt es nicht (mehr). Die Werkzeuge: ${tools('de')}</p>
+      </div>
+    </main>
+  </body>
+</html>
+`;
+}
 
 // ------------------------------------------------------------------ sitemap, robots, offline
 function sitemap(): string {
@@ -307,15 +353,17 @@ export function sitePlugin(): Plugin {
         for (const p of INFO_PAGES) for (const l of LANGS) this.emitFile({ type: 'asset', fileName: `${dir(l)}${p.name}.html`, source: infoHtml(p, l) });
         if (URL_BASE) this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap() });
         this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robots() });
+        this.emitFile({ type: 'asset', fileName: '404.html', source: notFoundHtml() });
 
         // offline: every program file and the public files; pages are cached as they are visited
-        const files = [...Object.keys(bundle), ...listFiles(publicDir)].filter((f) => !/\.(html|map|xml|txt)$/.test(f) && f !== 'sw.js').sort();
+        // (not the host's own files such as _headers, which it does not serve)
+        const files = [...Object.keys(bundle), ...listFiles(publicDir)].filter((f) => !/\.(html|map|xml|txt)$/.test(f) && f !== 'sw.js' && !/(^|\/)_/.test(f)).sort();
         const hash = createHash('sha256');
         for (const f of Object.keys(bundle).sort()) {
           const o = bundle[f];
           hash.update(f).update(o.type === 'asset' ? (typeof o.source === 'string' ? o.source : Buffer.from(o.source)) : o.code);
         }
-        const pages = Object.keys(bundle).filter((f) => f.endsWith('.html')).sort();
+        const pages = Object.keys(bundle).filter((f) => f.endsWith('.html') && f !== '404.html').sort();
         this.emitFile({ type: 'asset', fileName: 'sw.js', source: serviceWorker(files.map((f) => './' + f), pages.map((f) => './' + f), hash.digest('hex').slice(0, 12)) });
       },
     },

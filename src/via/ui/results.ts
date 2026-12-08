@@ -7,6 +7,7 @@ import { sParams, dB, profile } from '../line';
 import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el, icon, toast } from '../../ui/dom';
 import { tl } from '../../i18n';
+import { parseNum } from '../../ui/numText';
 
 const SIMPLE_ITEMS = new Set(['L', 'C', tl('Laufzeit'), 'Z_cm', 'S21', 'S11', tl('Stub-Resonanz'), 'Sdd21', 'Sdd11', tl('Z-Profil')]);
 
@@ -36,7 +37,7 @@ export class ViaResults {
     this.hero = el('section', { class: 'card hero' }, [el('div', { class: 'hero-top' }, [this.heroLabel, this.status]), this.heroValue, this.heroSub]);
     this.targetInput = el('input', { type: 'text', inputmode: 'decimal', class: 'target-input' }) as HTMLInputElement;
     const commit = () => {
-      const v = Number(this.targetInput.value.replace(/,/g, '.'));
+      const v = parseNum(this.targetInput.value);
       if (isFinite(v) && v > 0) store.setUI(store.params.diff ? { targetDiff: v } : { target: v });
       this.sync();
     };

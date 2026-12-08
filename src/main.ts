@@ -229,7 +229,7 @@ const tMesh = toggle(tl('Netz'), () => store.ui.showMesh, (v) => store.setUI({ s
 const tDims = toggle(tl('Maße'), () => store.ui.showDims, (v) => store.setUI({ showDims: v }));
 const tLog = toggle('log', () => store.ui.logScale, (v) => store.setUI({ logScale: v }), tl('Logarithmische Farbskala'));
 const densSel = el('select', { title: tl('Feldliniendichte') }) as HTMLSelectElement;
-for (const [l, v] of [[tl('dünn'), 0.6], ['normal', 1], [tl('dicht'), 1.7], ['sehr dicht', 2.6]] as [string, number][]) densSel.append(el('option', { value: String(v) }, [l]));
+for (const [l, v] of [[tl('dünn'), 0.6], ['normal', 1], [tl('dicht'), 1.7], [tl('sehr dicht'), 2.6]] as [string, number][]) densSel.append(el('option', { value: String(v) }, [l]));
 densSel.addEventListener('change', () => store.setUI({ lineDensity: Number(densSel.value) }));
 const fitBtn = el('button', { type: 'button', class: 'btn icon-only on', title: tl('Auto-Zoom: Ansicht folgt der Geometrie (F / Doppelklick). Zoomen oder Verschieben schaltet ihn ab.'), onclick: () => view.fit() }, [icon('fit')]);
 view.onAutoFitChange = (on) => fitBtn.classList.toggle('on', on);
@@ -398,6 +398,8 @@ const next = new NextSteps(
       tool: 'Crosstalk',
       sub: tl('NEXT, FEXT, Abstand'),
       href: () => handoffHref('xtalk', 'trace', book.activeId),
+      // a broadside pair (stacked over two layers) is no aggressor the crosstalk tool can model
+      when: () => store.params.topology !== 'broadside',
     },
     {
       glyph: 'via',

@@ -3,6 +3,7 @@
 
 import { toUnit, fromUnit, UNIT_LABEL, fmt, type LengthUnit } from '../../app/units';
 import { el } from '../../ui/dom';
+import { numText } from '../../ui/numText';
 
 export interface NumSpec {
   sym: string | (() => string);
@@ -129,7 +130,8 @@ export class NumRow {
     const s = this.spec;
     // leaving an untouched field must not write back its rounded display value
     if (this.input.value === this.shownText) return;
-    const txt = this.input.value.trim().replace(/,/g, '.');
+    // empty, or ambiguous like 1,000 in English: the value stays
+    const txt = numText(this.input.value);
     if (!txt) return this.sync(true);
     let v: number;
     try {

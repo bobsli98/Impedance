@@ -54,7 +54,11 @@ export interface Handoff<P> {
 /** the keys of the trace tool's cross-section */
 const TRACE_KEYS = Object.keys(DEFAULT_PARAMS) as (keyof Params)[];
 const pickTrace = (p: Params): Partial<Params> => Object.fromEntries(TRACE_KEYS.map((k) => [k, p[k]])) as Partial<Params>;
-const round = (x: number, step: number) => Math.round(x / step) * step;
+/** to a decimal step (0.1, 0.001), without binary leftovers such as 50.300000000000004 */
+const round = (x: number, step: number) => {
+  const n = Math.round(-Math.log10(step));
+  return Number((Math.round(x / step) * step).toFixed(n));
+};
 
 /** the trace's result, if it belongs to the trace as it is now */
 function traceResult(t: TraceProfile, p: Params) {
@@ -97,10 +101,13 @@ export function viaFromTrace(t: TraceProfile, shared: Stackup): Pick<ViaProfile,
   return { params, mode: linked ? 'shared' : 'quick', quick, ids: stack.cu.map((c) => c.id), target: t.target, targetDiff: t.targetDiff };
 }
 
-/** the crosstalk profile for a trace: the one made from it before, the untouched default, or a new one */
+/** the crosstalk profile for a trace: the one made from it before, the untouched default, or a new one (none for a broadside pair) */
 export function xtalkHandoff(traceId: string, prj: Project, shared: Stackup): Handoff<XtalkProfile> | null {
   const trace = prj.traces.find((t) => t.id === traceId);
-  if (!trace) return null;
+  // a broadside pair lies over two layers: in the crosstalk tool 'broadside'
+  // means a victim on the neighbouring layer, so its own two halves would be taken
+  // for aggressor and victim
+  if (!trace || trace.params.topology === 'broadside') return null;
   const built = xtalkFromTrace(trace, shared);
   const prev = prj.xtalks.find((x) => x.from === traceId);
   if (prev) {

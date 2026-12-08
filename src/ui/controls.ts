@@ -8,6 +8,7 @@ import { el, segmented, toggle } from './dom';
 import { openLayerPicker } from './layerPicker';
 import { LINK_KEYS, LINK_LABEL, linkLabel, linkSource, type LinkKey } from '../suite/project';
 import { tl } from '../i18n';
+import { numText } from './numText';
 
 const TOPO_ICONS: Record<Topology, string> = {
   microstrip: `<svg viewBox="0 0 64 40"><rect x="4" y="32" width="56" height="4" class="cu"/><rect x="4" y="16" width="56" height="16" class="die"/><path d="M24 16l2-4h12l2 4z" class="cu"/></svg>`,
@@ -539,7 +540,8 @@ export class ControlsPanel {
   private commitInput(row: Row): void {
     // leaving an untouched field must not write back its rounded display value
     if (row.input.value === row.shown) return;
-    const txt = row.input.value.trim().replace(/,/g, '.');
+    // empty, or ambiguous like 1,000 in English: the value stays
+    const txt = numText(row.input.value);
     if (!txt) return this.syncRow(row, true);
     let v: number;
     try {

@@ -136,7 +136,7 @@ export class ViaBottom {
         xName: 'f',
       });
       // the notch as in the key figures (found exactly, not on the plot's grid)
-      const notch = r.stubLen > 0.02 && isFinite(r.fStub) && r.fStub < p.fMax ? tl` · Einbruch bei ${fmt(r.fStub, 3)} GHz (${fmt(dB(sParams(r.odd, r.fStub, zref).s21), 3)} dB)` : '';
+      const notch = r.stubLen > 0.02 && isFinite(r.fStub) && r.fStub < p.fMax ? tl` · Einbruch bei ${fmt(r.fStub, 3)} GHz (${fmt(dB(sParams(r.odd, r.fStub, r.diff ? zref / 2 : zref).s21), 3)} dB)` : '';
       this.sNote.textContent = tl`Ports ${fmt(zref, 3)} Ω${r.diff ? tl(' differenziell') : ''}${notch}`;
     } else if (s.ui.bottomTab === 'tdr') {
       const tEnd = Math.max(60, 2 * (r.delay + Math.max(r.odd.tstubTop, r.odd.tstubBot)) * 1e12 + 5 * p.rise);

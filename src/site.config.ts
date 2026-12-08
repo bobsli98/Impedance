@@ -7,6 +7,13 @@ export const SITE = {
    */
   url: '',
   /**
+   * Whether the host serves a page without its .html (/xtalk for xtalk.html) and
+   * redirects to that address, as Cloudflare Pages does: canonical links and the
+   * sitemap then name the address the host keeps. null: on when the build runs on
+   * Cloudflare Pages (CF_PAGES=1), off elsewhere; set it for other hosts.
+   */
+  cleanUrls: null as null | boolean,
+  /**
    * Publish an imprint page. Switzerland: a free, non-commercial site of a private
    * person (no shop, no ads, no paid services) generally needs none; Art. 3 para. 1
    * lit. s UWG is aimed at electronic commerce. Germany and Austria require one for

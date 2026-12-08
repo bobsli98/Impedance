@@ -60,6 +60,11 @@ describe('handoff: crosstalk from a trace', () => {
     expect(xtalkHandoff('nope', prj, st8)).toBeNull();
   });
 
+  test('a broadside pair is not handed over (there its own halves would be aggressor and victim)', () => {
+    const prj = project({ traces: [trace({ params: { ...DEFAULT_PARAMS, topology: 'broadside' } })] });
+    expect(xtalkHandoff('t1', prj, st8)).toBeNull();
+  });
+
   test('an untouched default profile is replaced, a used one kept', () => {
     const fresh = sanitizeProject({ traces: [trace()], xtalks: [{ id: 'x0', name: '', params: DEFAULT_X, link: null, overrides: [], limit: 3, metric: 'max' }] });
     const r = xtalkHandoff('t1', fresh, st8)!;
@@ -99,7 +104,10 @@ describe('handoff: via from a trace', () => {
   test('ports at the trace impedance: the result when it fits, else the target; pairs differential', () => {
     const p = { ...DEFAULT_PARAMS };
     const withResult = trace({ params: p, result: { key: traceKey(traceEffective(trace({ params: p }), st8).params), precise: true, diff: false, z0: 47.26, eeff: 3, relErr: 0 } });
-    expect(viaFromTrace(withResult, st8).params.zRef).toBeCloseTo(47.3, 9);
+    // exactly the rounded value: it goes into exports such as the Touchstone header
+    expect(viaFromTrace(withResult, st8).params.zRef).toBe(47.3);
+    const odd = { ...withResult, result: { ...withResult.result!, z0: 50.27 } };
+    expect(String(viaFromTrace(odd, st8).params.zRef)).toBe('50.3');
     const stale = { ...withResult, result: { ...withResult.result!, key: 'other' } };
     expect(viaFromTrace(stale, st8).params.zRef).toBe(50);
     const pair = viaFromTrace(trace({ params: { ...DEFAULT_PARAMS, diff: true }, targetDiff: 90 }), st8);

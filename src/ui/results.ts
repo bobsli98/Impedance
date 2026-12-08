@@ -9,6 +9,7 @@ import { NUM_DEFS, DEF_BY_KEY, isShown, type NumKey } from '../app/paramDefs';
 import { fmt, fmtLen, UNIT_LABEL } from '../app/units';
 import { el, icon, toast, toggle } from './dom';
 import { tl } from '../i18n';
+import { parseNum } from './numText';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -78,7 +79,7 @@ export class ResultsPanel {
     const s = this.store;
     this.targetInput = el('input', { type: 'text', inputmode: 'decimal', class: 'target-input' }) as HTMLInputElement;
     const commit = () => {
-      const v = Number(this.targetInput.value.replace(/,/g, '.'));
+      const v = parseNum(this.targetInput.value);
       if (isFinite(v) && v > 0) s.setUI(isDiff(s.params) ? { targetDiff: v } : { target: v });
       this.sync();
     };

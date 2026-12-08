@@ -385,6 +385,8 @@ export const EN: Record<string, string> = {
   "Feldliniendichte": "Field line density",
   "dünn": "sparse",
   "dicht": "dense",
+  "sehr dicht": "very dense",
+  "„{0}“ ist mehrdeutig: bitte den Punkt als Dezimalzeichen und keine Tausendertrennzeichen verwenden (z. B. 1000 oder 1.5).": "“{0}” is ambiguous: please use a point as the decimal mark and no thousands separators (e.g. 1000 or 1.5).",
   "Auto-Zoom: Ansicht folgt der Geometrie (F / Doppelklick). Zoomen oder Verschieben schaltet ihn ab.": "Auto zoom: the view follows the geometry (F / double-click). Zooming or panning switches it off.",
   "Vergrößerte Ansicht der Leiterflanke": "Magnified view of the trace edge",
   "automatisch": "automatic",

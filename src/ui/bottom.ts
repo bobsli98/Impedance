@@ -9,6 +9,7 @@ import { fmt, toUnit, fromUnit, UNIT_LABEL, type LengthUnit } from '../app/units
 import { LineChart } from './chart';
 import { el, icon, download, segmented, toast } from './dom';
 import { tl } from '../i18n';
+import { parseNum } from './numText';
 
 const Q_LABEL: Record<Quantity, string> = {
   z0: 'Z₀',
@@ -157,8 +158,7 @@ export class BottomPanel {
     }
     const key = this.sweepKey.value as NumKey;
     const def = DEF_BY_KEY[key];
-    const parse = (t: string) => Number(t.replace(/,/g, '.'));
-    let a = parse(this.sweepFrom.value), b = parse(this.sweepTo.value);
+    let a = parseNum(this.sweepFrom.value), b = parseNum(this.sweepTo.value);
     const n = Math.max(3, Math.min(200, Math.round(Number(this.sweepN.value) || 21)));
     if (!isFinite(a) || !isFinite(b) || a === b) {
       toast(tl('Ungültiger Bereich'), 'err');
@@ -257,7 +257,7 @@ export class BottomPanel {
     this.tolBtn.addEventListener('click', () => this.runTol());
     const spec = el('input', { type: 'text', inputmode: 'decimal', class: 'short', value: String(this.tolSpec) }) as HTMLInputElement;
     spec.addEventListener('change', () => {
-      const v = Number(spec.value.replace(/,/g, '.'));
+      const v = parseNum(spec.value);
       if (v > 0) this.tolSpec = v;
       this.renderTol();
     });
@@ -355,7 +355,7 @@ export class BottomPanel {
       });
       const tinp = el('input', { type: 'text', inputmode: 'decimal', class: 'short', value: fmt(this.tolValues[k] ?? 10, 3) }) as HTMLInputElement;
       tinp.addEventListener('change', () => {
-        const v = Number(tinp.value.replace(/,/g, '.'));
+        const v = parseNum(tinp.value);
         if (v >= 0) this.tolValues[k] = v;
         this.renderTol();
       });
@@ -433,8 +433,8 @@ export class BottomPanel {
     if (!def || def.kind !== 'len') return;
     const to = this.store.ui.unit;
     for (const inp of [this.sweepFrom, this.sweepTo]) {
-      const v = Number(inp.value.replace(/,/g, '.'));
-      if (isFinite(v) && inp.value.trim() !== '') inp.value = fmt(toUnit(fromUnit(v, from), to), 4);
+      const v = parseNum(inp.value);
+      if (isFinite(v)) inp.value = fmt(toUnit(fromUnit(v, from), to), 4);
     }
     const unit = this.pages.sweep?.querySelector('.sweep-unit');
     if (unit) unit.textContent = UNIT_LABEL[to];

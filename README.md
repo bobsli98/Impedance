@@ -603,6 +603,8 @@ nächste, mit den Werten des gezeigten Profils:
 - **Leiterbahn → Crosstalk:** die Leiterbahn als Aggressor (Querschnitt und
   Verknüpfung mit dem Lagenaufbau übernommen), das Victim gleich gebaut, Abstand
   D = 2·W als Startwert; „Abstand finden“ sucht den kleinsten für den Grenzwert.
+  Für ein Broadside-Paar fehlt diese Frage: Es liegt über zwei Lagen, und im
+  Crosstalk-Werkzeug heißt „Broadside“ ein Victim auf der Nachbarlage.
 - **Leiterbahn → Via:** Leiterbreite an den Pads, die Impedanz der Leiterbahn
   als Port-Impedanz und als Ziel. Eine mit einer Lage verknüpfte Leiterbahn
   startet das Via auf dieser Lage des Lagenaufbaus, sonst eine Schnell-Platine
@@ -669,9 +671,12 @@ Template `` tl`Schritt ${n}: …` ``), `src/i18n/en.ts` hält die englischen
 Fassungen, nach dem deutschen Text geschlüsselt (Platzhalter `{0}`, `{1}`, …).
 `tests/i18n.test.ts` findet jeden `tl`-Aufruf im Quelltext und prüft, dass es
 eine englische Fassung mit denselben Platzhaltern gibt und kein Eintrag übrig
-ist. Die Sprache steht beim Laden fest (`<html lang>`, im Entwicklungsserver
-auch `?lang=de`); Web Worker bekommen sie über ihren Namen. Der Umschalter
-DE/EN merkt sich die Wahl.
+ist. Die Sprache steht beim Laden fest (`<html lang>`, oder `?lang=de` in der
+Adresse); Web Worker bekommen sie über ihren Namen. Der Umschalter DE/EN merkt
+sich die Wahl, ebenso ein `?lang=` in der Adresse, damit das nächste Werkzeug
+in derselben Sprache öffnet. Zahlen nehmen Komma und Punkt als Dezimalzeichen;
+im englischen Interface wird eine Eingabe wie „1,000“ (tausend oder eins?)
+mit einem Hinweis abgelehnt statt geraten.
 
 ## Veröffentlichen
 
@@ -701,6 +706,24 @@ Build:
 - **Offline:** ein Service Worker (`sw.js`) hält Programmdateien und Seiten auf
   dem Gerät; mit `manifest.webmanifest` lässt sich die Suite als App
   installieren.
+- **Fehlerseite:** `404.html` (zweisprachig, `noindex`) für Adressen, die es
+  nicht gibt. Ohne sie beantwortet Cloudflare Pages jede unbekannte Adresse mit
+  der Startseite und Status 200.
+- **Header:** `public/_headers` (Cloudflare Pages, Netlify): Programmdateien in
+  `assets/` ein Jahr im Cache (ihr Name ändert sich mit dem Inhalt), dazu
+  `nosniff`, `Referrer-Policy` und `Permissions-Policy`.
+
+### Cloudflare Pages
+
+Projekt mit dem Repository verbinden, Build-Befehl `npm run build`,
+Ausgabeordner `dist`, Umgebungsvariable `SITE_URL` mit der öffentlichen
+Adresse (z. B. `https://impedance-studio.pages.dev` oder die eigene Domain).
+Cloudflare liefert `xtalk.html` als `/xtalk` aus und leitet dorthin um; der
+Build erkennt Cloudflare (`CF_PAGES=1`) und nennt in canonical-Links und
+Sitemap diese Adressen (`cleanUrls` in `src/site.config.ts`, für andere Hoster
+von Hand). Mit `npx wrangler pages dev dist` lässt sich das Verhalten lokal
+prüfen (saubere Adressen, 404, Header). Die Node-Version für den Build steht in
+`.node-version`.
 
 In `src/site.config.ts` stehen außerdem die Site-Adresse (`url`, oder beim
 Build `SITE_URL=https://… npm run build`), ein Feedback-Link für die Fußzeile

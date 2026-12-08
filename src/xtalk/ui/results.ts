@@ -14,6 +14,7 @@ import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el, icon, toast } from '../../ui/dom';
 import type { Stage } from '../../app/solverClient';
 import { tl } from '../../i18n';
+import { parseNum } from '../../ui/numText';
 
 const SIMPLE_ITEMS = new Set(['Z Aggressor', 'Z Victim', tl('Laufzeit t_d'), 'L_sat', 'K_b', 'NEXT', 'FEXT']);
 export const METRIC_LABEL: Record<XMetric, string> = { next: 'NEXT', fext: 'FEXT', max: 'NEXT & FEXT' };
@@ -72,7 +73,7 @@ export class XResults {
     ]);
     this.limitInput = el('input', { type: 'text', inputmode: 'decimal', class: 'target-input' }) as HTMLInputElement;
     const commit = () => {
-      const v = Number(this.limitInput.value.replace(/,/g, '.').replace('%', ''));
+      const v = parseNum(this.limitInput.value.replace('%', ''));
       if (isFinite(v) && v > 0) store.setUI({ limit: v });
       this.sync();
     };

@@ -44,6 +44,8 @@ export interface Step {
   href?: () => string;
   /** something on this page */
   run?: () => void;
+  /** shown only while this holds (e.g. not for a line type the other tool cannot take) */
+  when?: () => boolean;
 }
 
 export class NextSteps {
@@ -58,7 +60,7 @@ export class NextSteps {
       el(
         'ul',
         { class: 'ns-list' },
-        steps.map((s) => el('li', {}, [this.item(s)])),
+        steps.map((s) => this.entry(s)),
       ),
     ]);
   }
@@ -66,6 +68,19 @@ export class NextSteps {
   /** questions and addresses follow the profile shown */
   sync(): void {
     for (const f of this.syncs) f();
+  }
+
+  private entry(s: Step): HTMLElement {
+    const li = el('li', {}, [this.item(s)]);
+    const when = s.when;
+    if (when) {
+      const show = () => {
+        li.hidden = !when();
+      };
+      show();
+      this.syncs.push(show);
+    }
+    return li;
   }
 
   private item(s: Step): HTMLElement {
