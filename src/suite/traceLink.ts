@@ -3,7 +3,7 @@
 // between become H₁/H₂ with their thickness-weighted εr.
 
 import type { Params, Topology } from '../core/types';
-import { spanDiel, traceEnvironment, type Stackup } from './stackup';
+import { spanDiel, traceEnvironment, touching, type Stackup } from './stackup';
 import { tl } from '../i18n';
 
 export interface LayerMapping {
@@ -27,9 +27,10 @@ export function traceFromLayer(s: Stackup, layer: number, cur: Pick<Params, 'top
   const t = s.cu[layer].t;
   // a pair keeps being a pair; broadside needs two layers and becomes edge-coupled
   const diff = cur.topology === 'broadside' ? true : cur.diff;
-  // the side the trace was etched on: a core next to it (cores carry the copper)
-  const coreBelow = layer < n - 1 && s.diel[layer].type === 'core';
-  const coreAbove = layer > 0 && s.diel[layer - 1].type === 'core';
+  // the side the trace was etched on: a core next to it (cores carry the copper;
+  // of a dielectric made of several sheets, the sheet the layer touches)
+  const coreBelow = layer < n - 1 && touching(s.diel[layer], 'top').type === 'core';
+  const coreAbove = layer > 0 && touching(s.diel[layer - 1], 'bottom').type === 'core';
 
   if (env.hBelow !== null && env.hAbove !== null) {
     const h1 = env.hBelow, h2 = env.hAbove;

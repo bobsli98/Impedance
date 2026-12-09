@@ -154,6 +154,24 @@ export const TOOL_PAGES: ToolPage[] = [
     },
   },
   {
+    file: 'stack.html',
+    src: 'stack.html',
+    meta: {
+      en: {
+        title: 'PCB Layer Stack-up Editor – Materials, Vias, Fabrication Drawing | Impedance Studio',
+        desc: 'Document a PCB stack-up layer by layer: prepreg, core, polyimide, adhesive, solder mask and finish with Dk/Df from a material library, via types and press cycles, with a drawing for the fabricator, IPC-2581 export and a printable sheet. The trace, via, crosstalk and channel tools compute with it.',
+        h1: 'PCB layer stack-up editor',
+        intro: 'Builds the stack-up of a rigid or flex board sheet by sheet, as a fabricator documents it, and draws it with legend, vias, press cycles and remarks. Several sheets between two copper layers become one equivalent dielectric for the calculators.',
+      },
+      de: {
+        title: 'Lagenaufbau der Leiterplatte – Materialien, Vias, Fertigungszeichnung | Impedance Studio',
+        desc: 'Den Lagenaufbau Schicht für Schicht dokumentieren: Prepreg, Core, Polyimid, Kleber, Lötstopplack und Oberfläche mit Dk/Df aus einer Materialbibliothek, Via-Typen und Presszyklen, mit Zeichnung für den Hersteller, IPC-2581-Export und Fertigungsblatt. Leiterbahn, Via, Crosstalk und Kanal rechnen damit.',
+        h1: 'Lagenaufbau der Leiterplatte',
+        intro: 'Baut den Lagenaufbau einer starren oder flexiblen Leiterplatte Schicht für Schicht auf, wie ihn ein Hersteller dokumentiert, und zeichnet ihn mit Legende, Vias, Presszyklen und Bemerkungen. Mehrere Schichten zwischen zwei Kupferlagen werden für die Rechner zu einer Ersatzschicht.',
+      },
+    },
+  },
+  {
     file: 'board.html',
     src: 'board.html',
     meta: {

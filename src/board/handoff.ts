@@ -9,7 +9,7 @@
 
 import type { Params } from '../core/types';
 import type { LengthUnit } from '../app/units';
-import { spanDiel, type Stackup } from '../suite/stackup';
+import { spanDiel, touching, type Stackup } from '../suite/stackup';
 import { toProcess, type Cpw, type Process } from './zmodel';
 import { SIDE_WIDE } from './analyze';
 
@@ -48,8 +48,8 @@ export function traceParams(s: Stackup, r: Stretch, process: Process | number = 
     ...coplanarParams(r.cpw, Math.min(above?.h ?? Infinity, below?.h ?? Infinity)),
   };
   // the side the trace was etched on: a core next to it (cores carry the copper)
-  const coreBelow = L < n - 1 && s.diel[L].type === 'core';
-  const coreAbove = L > 0 && s.diel[L - 1].type === 'core';
+  const coreBelow = L < n - 1 && touching(s.diel[L], 'top').type === 'core';
+  const coreAbove = L > 0 && touching(s.diel[L - 1], 'bottom').type === 'core';
   if (above && below)
     return {
       ...base,

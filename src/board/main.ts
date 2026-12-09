@@ -10,7 +10,7 @@ import { fmt, fmtLen, fromUnit, UNIT_LABEL, type LengthUnit } from '../app/units
 import { suiteNav } from '../suite/nav';
 import { sitePage } from '../suite/site';
 import { openStackupEditor } from '../suite/stackupEditor';
-import { saveStackup, sanitizeStackup, layerZ, type Stackup } from '../suite/stackup';
+import { loadStackup, saveStackup, sanitizeStackup, layerZ, type Stackup } from '../suite/stackup';
 import { tl, workerName } from '../i18n';
 import { parseNum } from '../ui/numText';
 import type { BoardResponse } from './board.worker';
@@ -319,7 +319,9 @@ const toSuiteBtn = el('button', { type: 'button', class: 'btn small ghost', titl
 toSuiteBtn.addEventListener('click', () => {
   if (!stack) return;
   if (!confirm(tl('Den Lagenaufbau der Suite durch den dieses Boards ersetzen?'))) return;
-  saveStackup({ ...stack, cu: stack.cu.map((c) => ({ ...c })) });
+  // the documentation of the layer stack tab (name, remarks, solder mask) stays; vias and press cycles of other copper layers drop out
+  const doc = loadStackup().doc;
+  saveStackup(sanitizeStackup({ ...stack, cu: stack.cu.map((c) => ({ ...c })), ...(doc ? { doc } : {}) }));
   toast(tl('Lagenaufbau übernommen: die anderen Werkzeuge rechnen jetzt damit.'));
 });
 const fromFileBtn = el('button', { type: 'button', class: 'btn small ghost', title: tl('Eigene Änderungen verwerfen') }, [tl('Aus der Datei')]);

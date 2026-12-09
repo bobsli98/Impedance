@@ -39,6 +39,9 @@ table.stk tr.cu td { background: #fbf3ea; }
 table.stk tr.cu.plane td { background: #f4e2cf; }
 table.stk tfoot td { border-top: 1px solid #b8c4d0; border-bottom: 0; padding-top: 4px; }
 table.stk td { padding: 1.5px 6px; font-size: 10px; }
+table.stk tr.part td, table.stk tr.outer td { color: #475569; }
+table.stk tr.part td:nth-child(2) { padding-left: 14px; }
+table.stk tr.eq td { font-style: italic; border-bottom: 1px solid #dbe3ea; }
 td.mode { white-space: nowrap; }
 td.chain { max-width: 340px; }
 @media print { body { margin: 0; } }

@@ -625,8 +625,19 @@ a.suite-link:hover {
   .app-header .level-seg {
     margin-left: 0;
   }
-  /* five tools across a 375 px screen */
+  /* the tool tabs scroll sideways when they do not fit */
+  .app-header .suite-nav {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    position: relative;
+  }
+  .app-header .suite-nav::-webkit-scrollbar {
+    display: none;
+  }
   .app-header .suite-link {
+    flex: none;
+    white-space: nowrap;
     padding: 4px 9px;
   }
   /* slimmer switches and icon buttons: from 360 px on the tools fit in two rows below the tabs */
@@ -878,3 +889,10 @@ a.suite-link:hover {
   }
 }
 
+.stk-fixed {
+  display: inline-block;
+  width: 60px;
+  text-align: right;
+  font-family: var(--font-num);
+  color: var(--muted);
+}

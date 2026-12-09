@@ -14,6 +14,29 @@ export interface CopperLayer {
   role: CopperRole;
   /** copper thickness */
   t: number;
+  /** documentation only (layer stack tab) */
+  material?: string;
+}
+
+/**
+ * One sheet of the build-up as the layer stack tab documents it: a prepreg,
+ * core, polyimide film, adhesive, solder mask or surface finish.
+ */
+export type PartType = 'prepreg' | 'core' | 'polyimide' | 'adhesive' | 'mask' | 'finish';
+export const PART_TYPES: PartType[] = ['prepreg', 'core', 'polyimide', 'adhesive', 'mask', 'finish'];
+
+export interface StackPart {
+  /** unique in the stackup (press cycles refer to it) */
+  id: string;
+  type: PartType;
+  h: number;
+  er: number;
+  tand: number;
+  material?: string;
+  /** glass style of a prepreg or core, e.g. 1080 */
+  cloth?: string;
+  /** resin content, e.g. 65% */
+  resin?: string;
 }
 
 export interface DielLayer {
@@ -22,6 +45,58 @@ export interface DielLayer {
   er: number;
   /** loss tangent */
   tand: number;
+  /**
+   * The sheets this dielectric is made of, top first (layer stack tab). With
+   * more than one, type, h, er and tand above are their equivalent
+   * (partsEquivalent) and are what the tools compute with.
+   */
+  parts?: StackPart[];
+}
+
+export type ViaKind = 'auto' | 'drilled' | 'microvia';
+export type ViaFill = 'none' | 'epoxy' | 'copper';
+
+/** a via type of the build-up, for the drawing and the manufacturer (layer stack tab) */
+export interface StackVia {
+  id: string;
+  name: string;
+  /** copper layer ids */
+  from: string;
+  to: string;
+  /** drill diameter */
+  drill: number;
+  kind: ViaKind;
+  fill: ViaFill;
+  /** stacked on the vias it touches */
+  stacked: boolean;
+  /** plated over (cap) */
+  capped: boolean;
+}
+
+/** a lamination cycle from one layer to another (copper or sheet ids) */
+export interface PressCycle {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+}
+
+export const MASK_COLORS = ['#065f46', '#1e293b', '#1e40af', '#991b1b', '#ca8a04'] as const;
+
+/** What the layer stack tab documents beyond the copper and dielectrics. */
+export interface StackDoc {
+  name: string;
+  /** sheets above the first copper layer, top first (solder mask, finish, coverlay) */
+  top: StackPart[];
+  /** sheets below the last copper layer, top first */
+  bot: StackPart[];
+  vias: StackVia[];
+  press: PressCycle[];
+  /** notes for the drawing (simple markdown) */
+  remarks: string;
+  /** edits are mirrored about the middle */
+  symmetric: boolean;
+  maskColor: string;
 }
 
 export interface Stackup {
@@ -30,15 +105,71 @@ export interface Stackup {
   cu: CopperLayer[];
   /** dielectric i lies between copper i and i+1 */
   diel: DielLayer[];
+  /** documentation of the layer stack tab; the tools compute without it */
+  doc?: StackDoc;
+}
+
+/** Sheets that carry the copper etched on them (the rest is pressed on). */
+export const carriesCopper = (t: PartType): boolean => t === 'core' || t === 'polyimide';
+
+/**
+ * One dielectric for several sheets between two copper layers: the total
+ * thickness, the series permittivity H/Σ(h/εr) (the field crosses the sheets
+ * one after the other) and the loss tangent weighted with the field energy
+ * Σ(h·tanδ/εr)/Σ(h/εr). Core when one of them carries copper.
+ */
+export function partsEquivalent(parts: StackPart[]): { type: DielType; h: number; er: number; tand: number } {
+  let h = 0, inv = 0, loss = 0;
+  for (const p of parts) {
+    h += p.h;
+    inv += p.h / p.er;
+    loss += (p.h * p.tand) / p.er;
+  }
+  const r = (x: number) => Math.round(x * 1e6) / 1e6;
+  return {
+    type: parts.some((p) => carriesCopper(p.type)) ? 'core' : 'prepreg',
+    h: r(h),
+    er: inv > 0 ? r(h / inv) : 1,
+    tand: inv > 0 ? r(loss / inv) : 0,
+  };
+}
+
+/** what a part type counts as for the tools */
+export const dielTypeOf = (t: PartType): DielType => (carriesCopper(t) ? 'core' : 'prepreg');
+
+/**
+ * The material a copper layer touches on one side of dielectric d: the
+ * sheet next to it when the dielectric is made of several, else d itself.
+ */
+export function touching(d: DielLayer, side: 'top' | 'bottom'): { type: DielType; er: number; tand: number } {
+  const p = d.parts && d.parts.length > 1 ? d.parts[side === 'top' ? 0 : d.parts.length - 1] : null;
+  return p ? { type: dielTypeOf(p.type), er: p.er, tand: p.tand } : { type: d.type, er: d.er, tand: d.tand };
+}
+
+/** The stackup as the tools compute with it (without the documentation), for result keys. */
+export function electricalStack(s: Stackup): Stackup {
+  return {
+    preset: s.preset,
+    cu: s.cu.map(({ id, name, role, t }) => ({ id, name, role, t })),
+    diel: s.diel.map(({ type, h, er, tand }) => ({ type, h, er, tand })),
+  };
 }
 
 const cu = (id: string, name: string, role: CopperRole, t: number): CopperLayer => ({ id, name, role, t });
 
-/** an id not used in `s` yet */
-function newLayerId(s: Stackup): string {
-  const used = new Set(s.cu.map((c) => c.id));
+/** ids of all copper layers and sheets */
+export function stackIds(s: Stackup): Set<string> {
+  const ids = new Set(s.cu.map((c) => c.id));
+  for (const d of s.diel) for (const p of d.parts ?? []) ids.add(p.id);
+  for (const p of [...(s.doc?.top ?? []), ...(s.doc?.bot ?? [])]) ids.add(p.id);
+  return ids;
+}
+
+/** an id not used in `s` yet (`prefix`: first letter) */
+export function newLayerId(s: Stackup, prefix = 'k'): string {
+  const used = stackIds(s);
   let id: string;
-  do id = 'k' + Math.random().toString(36).slice(2, 8);
+  do id = prefix.slice(0, 1) + Math.random().toString(36).slice(2, 8);
   while (used.has(id));
   return id;
 }
@@ -139,7 +270,8 @@ export function boardThickness(s: Stackup): number {
 export function gapDiel(s: Stackup, i: number): { er: number; tand: number } {
   const n = s.cu.length;
   if (i === 0 || i === n - 1) return { er: 1, tand: 0 };
-  const up = s.diel[i - 1], dn = s.diel[i];
+  // the sheets right above and below the layer (the whole dielectric when it is one)
+  const up = touching(s.diel[i - 1], 'bottom'), dn = touching(s.diel[i], 'top');
   const pick = up.type === 'prepreg' ? up : dn.type === 'prepreg' ? dn : up;
   return { er: pick.er, tand: pick.tand };
 }
@@ -153,6 +285,10 @@ const num = (v: unknown, lo: number, hi: number, def: number) => {
   return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : def;
 };
 
+/** text for markup and files: no tags, limited length */
+const cleanText = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[<>&"]/g, '').trim().slice(0, max) : '');
+const ID_RE = /^[\w-]{1,24}$/;
+
 /** Repair a stackup from storage or a link: well-typed values, at least two copper layers. */
 export function sanitizeStackup(raw: unknown): Stackup {
   const def = presetStackup(DEFAULT_STACK_ID);
@@ -160,32 +296,117 @@ export function sanitizeStackup(raw: unknown): Stackup {
   const r = raw as Partial<Stackup>;
   if (!Array.isArray(r.cu) || !Array.isArray(r.diel) || r.cu.length < 2 || r.cu.length > 40) return def;
   const ids = new Set<string>();
+  const uniqueId = (v: unknown, fallback: string): string => {
+    let id = typeof v === 'string' && ID_RE.test(v) ? v : fallback;
+    while (ids.has(id)) id += 'x';
+    ids.add(id);
+    return id;
+  };
   const cuL: CopperLayer[] = r.cu.map((c, i) => {
     const o = (c ?? {}) as Partial<CopperLayer>;
     // names reach markup (tooltips, report): no tags
     const name = typeof o.name === 'string' && o.name.length <= 24 ? o.name.replace(/[<>&"]/g, '').trim() : '';
     // older stackups have no ids: the same ones every time they are read
-    let id = typeof o.id === 'string' && /^[\w-]{1,24}$/.test(o.id) ? o.id : 'c' + (i + 1);
-    while (ids.has(id)) id += 'x';
-    ids.add(id);
-    return {
-      id,
+    const out: CopperLayer = {
+      id: uniqueId(o.id, 'c' + (i + 1)),
       name: name || 'L' + (i + 1),
       role: o.role === 'plane' ? 'plane' : 'signal',
       t: num(o.t, 0.001, 0.5, 0.035),
     };
+    const m = cleanText(o.material, 40);
+    if (m) out.material = m;
+    return out;
   });
+  let nPart = 0;
+  const part = (raw: unknown, finishOk: boolean): StackPart | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const o = raw as Partial<StackPart>;
+    const type = PART_TYPES.includes(o.type as PartType) ? (o.type as PartType) : 'prepreg';
+    if (type === 'finish' && !finishOk) return null;
+    const p: StackPart = {
+      id: uniqueId(o.id, 'p' + ++nPart),
+      type,
+      h: num(o.h, 0.0001, 10, 0.1),
+      er: num(o.er, 1, 20, 4),
+      tand: num(o.tand, 0, 0.2, 0.02),
+    };
+    for (const k of ['material', 'cloth', 'resin'] as const) {
+      const v = cleanText(o[k], 40);
+      if (v) p[k] = v;
+    }
+    return p;
+  };
+  const parts = (raw: unknown, finishOk: boolean, max: number): StackPart[] =>
+    Array.isArray(raw) ? (raw.slice(0, max).map((x) => part(x, finishOk)).filter(Boolean) as StackPart[]) : [];
   const dielL: DielLayer[] = [];
   for (let i = 0; i < cuL.length - 1; i++) {
     const o = (r.diel[i] ?? {}) as Partial<DielLayer>;
-    dielL.push({
+    const d: DielLayer = {
       type: o.type === 'core' ? 'core' : 'prepreg',
       h: num(o.h, 0.01, 10, 0.1),
       er: num(o.er, 1, 20, 4),
       tand: num(o.tand, 0, 0.2, 0.02),
-    });
+    };
+    const ps = parts(o.parts, false, 20);
+    if (ps.length > 1) {
+      // the sheets are the source: the dielectric is their equivalent
+      Object.assign(d, partsEquivalent(ps));
+      d.h = Math.max(0.01, d.h);
+      d.parts = ps;
+    } else if (ps.length === 1) {
+      // one sheet: the dielectric is the source (editors that know no sheets change it)
+      const p = ps[0];
+      p.h = d.h;
+      p.er = d.er;
+      p.tand = d.tand;
+      if (dielTypeOf(p.type) !== d.type) p.type = d.type;
+      d.parts = ps;
+    }
+    dielL.push(d);
   }
-  return { preset: typeof r.preset === 'string' ? r.preset.slice(0, 24) : 'custom', cu: cuL, diel: dielL };
+  const out: Stackup = { preset: typeof r.preset === 'string' ? r.preset.slice(0, 24) : 'custom', cu: cuL, diel: dielL };
+  if (r.doc && typeof r.doc === 'object') out.doc = sanitizeDoc(r.doc, out, (x) => parts(x, true, 12), uniqueId);
+  return out;
+}
+
+function sanitizeDoc(raw: object, s: Stackup, parts: (x: unknown) => StackPart[], uniqueId: (v: unknown, fb: string) => string): StackDoc {
+  const o = raw as Partial<StackDoc>;
+  const top = parts(o.top);
+  const bot = parts(o.bot);
+  const cuIds = new Set(s.cu.map((c) => c.id));
+  const allIds = new Set([...cuIds, ...top.map((p) => p.id), ...bot.map((p) => p.id), ...s.diel.flatMap((d) => (d.parts ?? []).map((p) => p.id))]);
+  const vias: StackVia[] = [];
+  if (Array.isArray(o.vias))
+    for (const v of o.vias.slice(0, 50)) {
+      if (!v || typeof v !== 'object' || !cuIds.has(v.from) || !cuIds.has(v.to)) continue;
+      vias.push({
+        id: uniqueId(v.id, 'v' + (vias.length + 1)),
+        name: cleanText(v.name, 40) || 'Via ' + (vias.length + 1),
+        from: v.from,
+        to: v.to,
+        drill: num(v.drill, 0.005, 10, 0.2),
+        kind: v.kind === 'drilled' || v.kind === 'microvia' ? v.kind : 'auto',
+        fill: v.fill === 'epoxy' || v.fill === 'copper' ? v.fill : 'none',
+        stacked: v.stacked === true,
+        capped: v.capped === true,
+      });
+    }
+  const press: PressCycle[] = [];
+  if (Array.isArray(o.press))
+    for (const c of o.press.slice(0, 20)) {
+      if (!c || typeof c !== 'object' || !allIds.has(c.from) || !allIds.has(c.to)) continue;
+      press.push({ id: uniqueId(c.id, 'm' + (press.length + 1)), name: cleanText(c.name, 40) || 'Press ' + (press.length + 1), from: c.from, to: c.to });
+    }
+  return {
+    name: cleanText(o.name, 80),
+    top,
+    bot,
+    vias,
+    press,
+    remarks: typeof o.remarks === 'string' ? o.remarks.slice(0, 8000) : '',
+    symmetric: o.symmetric === true,
+    maskColor: (MASK_COLORS as readonly string[]).includes(o.maskColor as string) ? (o.maskColor as string) : MASK_COLORS[0],
+  };
 }
 
 export const STACK_STORAGE_KEY = 'suite-stackup';
@@ -220,7 +441,9 @@ export function insertLayerBelow(s: Stackup, i: number): void {
   const iDiel = Math.min(i, s.diel.length - 1);
   const ref = s.diel[iDiel] ?? pp(0.1);
   s.cu.splice(i + 1, 0, cu(newLayerId(s), 'L' + (i + 2), 'signal', 0.035));
-  s.diel.splice(i + 1 > s.diel.length ? s.diel.length : i, 0, { ...ref });
+  const copy: DielLayer = structuredClone(ref);
+  for (const p of copy.parts ?? []) p.id = newLayerId(s, p.id);
+  s.diel.splice(i + 1 > s.diel.length ? s.diel.length : i, 0, copy);
   renumber(s);
   s.preset = 'custom';
 }

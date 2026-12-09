@@ -12,6 +12,11 @@ Feldlösern und Live-Darstellung der Felder. Die Navigation oben wechselt
 zwischen den Werkzeugen. Jedes funktioniert für sich allein; wer möchte, legt
 einen gemeinsamen Lagenaufbau an, den alle nutzen können.
 
+- **Lagenaufbau** (`stack.html`): der Aufbau der Leiterplatte Schicht für
+  Schicht – Prepreg, Core, Polyimid, Kleber, Lötstopplack, Oberfläche – mit
+  Materialbibliothek, Via-Typen, Presszyklen und Bemerkungen, als Zeichnung und
+  Fertigungsblatt für den Hersteller. Die anderen Werkzeuge rechnen mit diesem
+  Aufbau.
 - **Leiterbahn** (`index.html`): 2D-Feldlöser (quasi-TEM, Finite Elemente) für
   den Querschnitt von Leiterbahnen und Paaren.
 - **Via** (`via.html`): Impedanz, L, C, Laufzeit, Z-Profil, S-Parameter und TDR
@@ -1017,6 +1022,62 @@ einfügen und entfernen, Kupferlagen als Signal oder Ebene markieren und für
 jedes Dielektrikum Typ (Core/Prepreg), Dicke, εr und tan δ einstellen. Zwischen
 den Strukturen einer Kupferlage liegt das Harz des angrenzenden Prepregs.
 
+### Reiter „Lagenaufbau“
+
+Der Reiter beschreibt denselben Aufbau so, wie ihn ein Hersteller dokumentiert:
+als Liste aller Schichten von oben nach unten. Er übernimmt die Lagenaufbau-Teile
+eines eigenständigen Stackup-Werkzeugs (Tabelle, Materialbibliothek, Zeichnung,
+Vias, Presszyklen, Exporte); die Löser der Suite bleiben unverändert.
+
+- **Schichten:** Kupfer (Signal, Ebene), Prepreg, Core, Polyimid, Kleber,
+  Lötstopplack und Oberfläche, je mit Material, Dicke, εr (Dk), tan δ (Df),
+  Glasgewebe und Harzgehalt. Zeilen werden am Griff gezogen oder mit Alt+↑/↓
+  verschoben, Entf löscht die gewählte Zeile; jede Änderung ist mit Strg+Z
+  rückgängig zu machen. Ungültige Aufbauten (weniger als zwei Kupferlagen, eine
+  Lücke ohne Isolationsschicht, Oberfläche zwischen Kupferlagen) werden mit einer
+  Meldung abgelehnt.
+- **Mehrere Isolationsschichten zwischen zwei Kupferlagen** (Flex: Kleber +
+  Polyimid + Kleber; starr: zwei Prepregs) sind erlaubt. Die anderen Werkzeuge
+  rechnen dort mit einer Ersatzschicht: Summe der Dicken h = Σhᵢ, εr in Reihe
+  (H / Σ hᵢ/εrᵢ, wie hintereinander geschaltete Kondensatoren für das Feld
+  senkrecht zu den Lagen), tan δ nach Feldenergie gewichtet
+  (Σ hᵢ·tan δᵢ/εrᵢ / Σ hᵢ/εrᵢ). Die Tabelle zeigt diese Werte in einer Zeile
+  „↳ Ersatz“. Für die Seite, auf der eine Leiterbahn geätzt wurde, und für das
+  Harz zwischen den Strukturen einer Lage zählt die Schicht, die das Kupfer
+  berührt. Außenlagen (Lötstopplack, Coverlay, Oberfläche) sind Dokumentation;
+  die Rechner nehmen den Lötstopplack weiter aus ihren eigenen Einstellungen.
+- **Symmetrisch bearbeiten:** Änderungen an einer Schicht gelten auch für ihr
+  Spiegelbild, eingefügte Schichten erscheinen gespiegelt, beim Verschieben
+  wandert das Spiegelbild mit. „Oben → unten spiegeln“ gleicht die untere Hälfte
+  an die obere an.
+- **Materialbibliothek:** Dk und Df bei einer wählbaren Frequenz (linear
+  zwischen den angegebenen Frequenzen), Suche, aktive Palette (☆ anheften).
+  Ein Klick setzt das Material auf die gewählte Schicht, oder man zieht es
+  darauf. Eigene Bibliotheken werden als JSON geladen und gespeichert (dasselbe
+  Format wie im Stackup-Werkzeug: Liste mit `type`, `material`, `thickness` in
+  µm, `clothType`, `resin`, `freqSpecs` aus `freqGHz`, `dk`, `df`).
+- **Vias und Presszyklen:** Via-Typen mit Start- und Endlage, Bohrung, Art
+  (gebohrt, Microvia), Füllung, gestapelt und Deckel – mit Hinweis auf das
+  Risiko gestapelter Microvias und dem Aspektverhältnis; Presszyklen für
+  sequentielles Laminieren. Berechnet werden Vias weiter im Reiter Via.
+- **Kennwerte und Hinweise:** Gesamtdicke, Signal- und Ebenenlagen, mittleres
+  εr, Aspektverhältnis, Verzugsrisiko (symmetrisch oder nicht), Hinweise wie
+  zwei Cores aneinander oder fehlender Lötstopplack.
+- **Zeichnung:** maßstäblich oder kompakt, Legende mit wählbaren Spalten,
+  Lötstopplack-Farbe, Vias mit Füllung und Deckel, Presszyklen als Klammern,
+  Gesamtdicke ± 10 % und Bemerkungen in einfachem Markdown (seitlich oder unten,
+  mit Vorlage für die Angaben an den Hersteller).
+- **Exporte:** Fertigungsblatt drucken oder als PDF (Zeichnung, Schichttabelle
+  mit Ersatzwerten, Vias, Presszyklen, Bemerkungen), Zeichnung als PNG, Aufbau
+  als IPC-2581 (Stackup-Teil), Suite-JSON des Stackup-Werkzeugs laden und
+  speichern. Der Bericht unter „Profile & Export“ listet die Schichten mit
+  Material und Ersatzwerten.
+
+Im Editor der anderen Werkzeuge erscheinen Lücken aus mehreren Schichten als
+„N Schichten“ mit festen Ersatzwerten und einem Verweis auf den Reiter
+Lagenaufbau. Material, Namen und Bemerkungen ändern keine Ergebnisse: berechnete
+Vias bleiben gültig, solange sich die elektrischen Werte nicht ändern.
+
 ## Sprachen
 
 Die Oberfläche gibt es auf Englisch und Deutsch. Im Quelltext ist Deutsch die
@@ -1112,6 +1173,8 @@ Haftungsausschluss.
 ## Struktur
 
 ```
+src/stack/    Reiter Lagenaufbau: Schichtliste und Prüfungen (model.ts), Materialbibliothek,
+              Zeichnung (draw.ts), Fertigungsblatt, IPC-2581 und Suite-JSON (exchange.ts), UI
 src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt,
               Projekt und Profile, Verknüpfung, Übergabe zwischen den Werkzeugen
               (handoff.ts), Bericht, CSV, Touchstone, Export-Dialog, neues Projekt

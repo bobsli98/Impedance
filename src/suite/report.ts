@@ -4,7 +4,7 @@
 
 import type { LengthUnit } from '../app/units';
 import { fmt, fmtLen, toUnit, UNIT_LABEL } from '../app/units';
-import { layerZ, type Stackup } from './stackup';
+import { layerZ, type PartType, type StackPart, type Stackup } from './stackup';
 import { etchDelta, effH2, hatchLabel, hasCpw } from '../core/structure';
 import { deviation, traceIsDiff, traceName, viaAutoName, xtalkName, type LinkKey } from './project';
 import type { ReportModel, TraceRow, ViaRow, XtalkRow, ChannelRow } from './reportData';
@@ -282,14 +282,39 @@ function stackTable(s: Stackup, traces: TraceRow[], vias: ViaRow[], xtalks: Xtal
       .filter(Boolean)
       .join(', ');
   const rows: string[] = [];
+  const kind = (p: StackPart) => esc(partLabel(p.type) + (p.material ? ` · ${p.material}` : ''));
+  const partRow = (p: StackPart, cls: string) =>
+    `<tr class="${cls}"><td></td><td>${kind(p)}</td><td class="num">${fmtLen(p.h, u, 4)}</td><td class="num">${p.type === 'finish' ? '' : fmt(p.er, 3)}</td><td class="num">${p.type === 'finish' ? '' : fmt(p.tand, 3)}</td><td></td></tr>`;
+  const top = s.doc?.top ?? [], bot = s.doc?.bot ?? [];
+  for (const p of top) rows.push(partRow(p, 'outer'));
   s.cu.forEach((c, i) => {
-    rows.push(`<tr class="cu ${c.role}"><td><b>${esc(c.name)}</b></td><td>${c.role === 'plane' ? tl('Ebene') : 'Signal'}</td><td class="num">${fmtLen(c.t, u, 3)}</td><td></td><td></td><td>${users(i)}</td></tr>`);
+    const cm = c.material ? ` · ${esc(c.material)}` : '';
+    rows.push(`<tr class="cu ${c.role}"><td><b>${esc(c.name)}</b></td><td>${c.role === 'plane' ? tl('Ebene') : 'Signal'}${cm}</td><td class="num">${fmtLen(c.t, u, 3)}</td><td></td><td></td><td>${users(i)}</td></tr>`);
     const d = s.diel[i];
-    if (d) rows.push(`<tr class="diel"><td></td><td>${d.type === 'core' ? 'Core' : 'Prepreg'}</td><td class="num">${fmtLen(d.h, u, 4)}</td><td class="num">${fmt(d.er, 3)}</td><td class="num">${fmt(d.tand, 3)}</td><td></td></tr>`);
+    if (!d) return;
+    const parts = d.parts ?? [];
+    if (parts.length > 1) {
+      // the sheets, then what the solvers use for them
+      for (const p of parts) rows.push(partRow(p, 'part'));
+      rows.push(`<tr class="diel eq"><td></td><td>${tl`Ersatz (${parts.length} Schichten)`}</td><td class="num">${fmtLen(d.h, u, 4)}</td><td class="num">${fmt(d.er, 3)}</td><td class="num">${fmt(d.tand, 3)}</td><td></td></tr>`);
+    } else {
+      const m = parts[0]?.material ? ` · ${esc(parts[0].material)}` : '';
+      const label = parts[0] ? partLabel(parts[0].type) : d.type === 'core' ? 'Core' : 'Prepreg';
+      rows.push(`<tr class="diel"><td></td><td>${esc(label)}${m}</td><td class="num">${fmtLen(d.h, u, 4)}</td><td class="num">${fmt(d.er, 3)}</td><td class="num">${fmt(d.tand, 3)}</td><td></td></tr>`);
+    }
   });
+  for (const p of bot) rows.push(partRow(p, 'outer'));
+  const H = layerZ(s).H;
+  const outer = [...top, ...bot].reduce((a, p) => a + p.h, 0);
+  const foot = outer
+    ? tl`<tr><td colspan="2">Kupfer und Isolation</td><td class="num"><b>${fmt(toUnit(H, u), 4)}</b></td><td colspan="3"></td></tr><tr><td colspan="2">Gesamt mit Außenlagen</td><td class="num"><b>${fmt(toUnit(H + outer, u), 4)}</b></td><td colspan="3"></td></tr>`
+    : tl`<tr><td colspan="2">Gesamt</td><td class="num"><b>${fmt(toUnit(H, u), 4)}</b></td><td colspan="3"></td></tr>`;
   return tl`<table class="grid stk"><thead><tr><th>Lage</th><th>Art</th><th class="num">Dicke [${U}]</th><th class="num">εr</th><th class="num">tan δ</th><th>Profile</th></tr></thead><tbody>${rows.join('')}</tbody>
-    <tfoot><tr><td colspan="2">Gesamt</td><td class="num"><b>${fmt(toUnit(layerZ(s).H, u), 4)}</b></td><td colspan="3"></td></tr></tfoot></table>`;
+    <tfoot>${foot}</tfoot></table>`;
 }
+
+const partLabel = (t: PartType): string =>
+  ({ prepreg: 'Prepreg', core: 'Core', polyimide: tl('Polyimid'), adhesive: tl('Kleber'), mask: tl('Lötstopplack'), finish: tl('Oberfläche') })[t];
 
 function stackSVG(s: Stackup, traces: TraceRow[], xtalks: XtalkRow[]): string {
   const W = 230, x0 = 58, w = 150;

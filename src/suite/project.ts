@@ -12,7 +12,7 @@ import type { ViaParams } from '../via/types';
 import type { XParams } from '../xtalk/types';
 import type { ChannelParams } from '../channel/types';
 import type { StackMode } from '../via/store';
-import { sanitizeQuick, sanitizeStackup, layerZ, type QuickStack, type Stackup } from './stackup';
+import { sanitizeQuick, sanitizeStackup, electricalStack, layerZ, type QuickStack, type Stackup } from './stackup';
 import { traceFromLayer, dualFromLayers, dualPairs } from './traceLink';
 import { etchDelta, effH2, hatchLabel, hasCpw } from '../core/structure';
 import { tl, dec, csvSep } from '../i18n';
@@ -593,7 +593,8 @@ export function viaStack(v: ViaProfile, shared: Stackup, quickStackup: (q: Quick
 // ---------------------------------------------------------------- result keys
 export const traceKey = (p: Params): string => JSON.stringify(p);
 export const xtalkKey = (p: XParams): string => JSON.stringify(p);
-export const viaKey = (s: Stackup, p: ViaParams): string => JSON.stringify([s, p]);
+// the documentation of the layer stack tab (names of materials, remarks …) changes no result
+export const viaKey = (s: Stackup, p: ViaParams): string => JSON.stringify([electricalStack(s), p]);
 
 /** deviation from the target in percent, or null without a result */
 export function deviation(z: number | undefined, target: number): number | null {

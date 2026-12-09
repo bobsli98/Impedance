@@ -9,6 +9,7 @@ import { el } from '../ui/dom';
 import './suite.css';
 import { tl } from '../i18n';
 import { numText, parseNum } from '../ui/numText';
+import { stackPageHref } from './nav';
 
 export interface EditorOptions {
   /** the copper layers are given (a board's): no presets, no adding or removing, names and roles fixed */
@@ -98,7 +99,23 @@ export function openStackupEditor(start: Stackup, unit: LengthUnit, onApply: (s:
           el('td', { class: 'stk-act' }, opts.fixed ? [] : [add, del]),
         ]),
       );
-      if (i < s.diel.length) {
+      if (i < s.diel.length && (s.diel[i].parts?.length ?? 0) > 1) {
+        // several sheets: edited in the layer stack tab, shown here as their equivalent
+        const d = s.diel[i];
+        const note = tl`aus ${d.parts!.length} Schichten – im Reiter Lagenaufbau bearbeiten`;
+        rows.push(
+          el('tr', { class: 'stk-diel ' + d.type, title: note }, [
+            el('td', {}, [el('span', { class: 'stk-sw' })]),
+            el('td', {}, []),
+            el('td', { class: 'muted small' }, [tl`${d.parts!.length} Schichten`]),
+            el('td', { class: 'num' }, [el('span', { class: 'stk-fixed' }, [fmt(toUnit(d.h, unit), 4)]), el('span', { class: 'unit' }, [UNIT_LABEL[unit]])]),
+            el('td', { class: 'num' }, [el('span', { class: 'lab' }, ['εr']), el('span', { class: 'stk-fixed' }, [fmt(d.er, 4)])]),
+            el('td', { class: 'num' }, [el('span', { class: 'lab' }, ['tan δ']), el('span', { class: 'stk-fixed' }, [fmt(d.tand, 3)])]),
+            el('td', { class: 'muted small' }, [el('a', { href: stackPageHref() }, [tl('Lagenaufbau')])]),
+            el('td', {}, []),
+          ]),
+        );
+      } else if (i < s.diel.length) {
         const d = s.diel[i];
         const type = el('select', {}, [el('option', { value: 'prepreg' }, ['Prepreg']), el('option', { value: 'core' }, ['Core'])]) as HTMLSelectElement;
         type.value = d.type;
