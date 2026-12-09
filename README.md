@@ -499,7 +499,10 @@ zusammen, von Port 1 bis Port 2, und zeigt, was davon am Ende ankommt.
     Rückbohrung.
   - **Leitung:** eigene Werte Z, εeff, Länge, tan δ und Leiterdämpfung α_c bei
     1 GHz (wächst mit √f), mit Vorlagen für Steckverbinder, Koaxkabel und
-    Gehäuse.
+    Gehäuse. Als **offener Stich** hängt sie am Pfad, statt in ihm zu liegen
+    (ein Abzweig der Leiterbahn, das ungenutzte Ende eines Vias): eine
+    Querimpedanz Z·coth(γl), ohne Laufzeit und Länge des Pfads, mit der
+    Kerbe in |S21| bei λ/4. Die Seitenansicht zeigt sie als gestrichelten Ast.
   - **Bauteil:** Querkapazität nach Masse, Serien-L und -R, mit Vorlagen für
     Koppelkondensator, ESD-Schutz, Pad, Serienwiderstand und Bonddraht.
   „öffnen ↗“ zeigt das Profil im Leiterbahn- bzw. Via-Tool; Änderungen dort
@@ -666,6 +669,15 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Lage) als neues Profil im Leiterbahn-Tool, mit Breite, Paarabstand,
   Abständen und εr aus dem Lagenaufbau, mit derselben Flankenätzung und auf
   Außenlagen demselben Lötstopplack wie im Layout-Check.
+- **TDR im Kanal-Tool:** Die Karte des gewählten Netzes nennt seinen Pfad
+  (Länge, Vias, wie viel davon abseits in Abzweigen und Stubs liegt) und
+  öffnet ihn als neuen Kanal im Kanal-Tool, von jedem der beiden Enden aus
+  („ab U3“): jedes Stück Leiterbahn mit Z, εeff, tan δ und einer
+  Schätzung der Leiterverluste aus diesem Check, Pads als kurze Stücke, Vias
+  mit ihrer Laufzeit, Abzweige und ungenutzte Via-Enden als offene Stiche,
+  die Ports mit den Zielimpedanzen und der Anstiegszeit des Checks. Dort gibt
+  es TDR, S-Parameter (auch als Touchstone), Sprungantwort und Auge. Wie genau
+  das ist, steht unter „Methode (Layout)“.
 - **Befunde** (nach Schwere sortiert, je Art ein- und ausblendbar, ein Klick
   zoomt hin):
   - *Keine Referenz:* weder darüber noch darunter Kupfer, das den Rückstrom
@@ -867,6 +879,36 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Fläche auf beiden Seiten ist ein Schlitz, mit verschiedenen Netzen ein Split.
   Fehlende Fläche in der Nähe einer Bohrung, die durch diese Lage geht, gilt als
   Antipad.
+- **Pfad eines Netzes (TDR):** die Leiterbahnen, Pads und Vias des Netzes als
+  Graph (Punkte auf 5 µm gerundet, Enden mitten auf einer anderen Leiterbahn
+  teilen sie). Die Enden sind die beiden Pins, zwischen denen der Weg am
+  längsten ist, ohne Pins die äußersten Pads bzw. offenen Enden; der Weg
+  zwischen ihnen ist der kürzeste im Graphen. Als erstes Ende steht ein IC
+  (U…), dann ein Stecker (J…, P…, X…, CN…). Was abseits liegt, hängt als
+  offener Stich an seinem Knoten: Abzweige mit ihrer Länge, Via-Hülsen
+  jenseits der genutzten Lagen mit der Länge aus dem Lagenaufbau. Bei Paaren
+  der Pfad einer der beiden Leitungen mit der differenziellen Impedanz. Über 36 Stücke fasst der Check zusammen:
+  zuerst Stücke unter einem Zwanzigstel der Anstiegszeit in den Nachbarn mit
+  der ähnlicheren Impedanz, dann Nachbarn mit dem kleinsten Unterschied
+  (gewichtet mit der Laufzeit); dabei bleiben Induktivität L = Z·τ,
+  Kapazität C = τ/Z und Laufzeit erhalten. Sind es zu viele Stiche, werden
+  die kürzesten zur Kapazität der Leitung neben ihnen.
+- **Wie genau das TDR ist:** Die Stufen der Kurve sind so genau wie die
+  Impedanzen des Checks (Formeln 1–2 % neben dem Feldlöser, mit Feldlöser
+  dessen Genauigkeit), Orte und Laufzeiten so genau wie εeff (auf Außenlagen
+  mit Lötstopplack die Formel). Abschätzungen sind: Pads (Leitungsstück so
+  breit wie das Pad, ohne Streufelder), Vias (nur ihre Laufzeit, Z aus den
+  Nachbarn – das Via-Tool rechnet sie genauer), Stiche (ideale offene
+  Leitung ohne Endkapazität) und Leiterverluste (Skin-Effekt aus der Breite,
+  ohne Rauheit). Stücke ohne Referenz haben keine bestimmbare Impedanz; sie
+  bekommen die der Nachbarn, und die Karte warnt, wenn das über 20 % des
+  Pfads sind (auf zweilagigen Boards ohne Fläche häufig). Es fehlen Treiber,
+  Gehäuse, Stecker und Empfänger; beide Enden sind mit der Zielimpedanz
+  abgeschlossen, die Kurve zeigt die Leitung auf dem Board, nicht das ganze
+  Signal. Die Fertigung streut die Impedanz meist um ±10 %. Ein gemessenes
+  TDR derselben Platine sieht deshalb ähnlich aus (dieselben Stufen an
+  denselben Orten), aber nicht gleich; als Vergleich zwischen Varianten und
+  zum Finden der Stellen taugt es, als Abnahme nicht.
 - **Grenzen:** Der Querschnitt ist idealisiert: Referenzflächen ohne Ende zu
   beiden Seiten, Lötstopplack gleichmäßig dick, Masse-Kupfer auf der eigenen
   Lage als gerade Streifen parallel zur Leiterbahn (Vias in der Masse daneben
@@ -911,6 +953,9 @@ nächste, mit den Werten des gezeigten Profils:
 - **Crosstalk → Kanal:** die Leiterbahn als Victim über die gekoppelte Länge, der
   Aggressor des Crosstalk-Profils daneben (gleiche Richtung, FEXT am Empfänger);
   das Augendiagramm zeigt, was das Übersprechen kostet.
+- **Layout-Check → Kanal:** der Pfad eines Netzes als Kette eigener Leitungen
+  (siehe Layout-Check, „TDR im Kanal-Tool“), über die Adresse
+  (`channel.html#net=…`). Ein Kanal desselben Namens wird ersetzt.
 - **Toleranzanalyse** (Leiterbahn): schaltet auf „Experte“ und startet die
   Analyse; oben steht die Antwort (Nominal, Worst Case, statistisch), darunter
   die Beiträge der Maße.
@@ -1054,6 +1099,7 @@ src/channel/  Kanal-Tool: Kette aus ABCD-Zweitoren, TDR/Sprungantwort per FFT, A
               Auflösung gegen die Profile, Modell-Worker mit Cache, Zustand, UI
 src/board/    Layout-Check: IPC-2581-Leser, Raster der Kupferlagen, Referenzen entlang
               der Leiterbahnen, Pads, Vias und Abzweige, Impedanzmodell, Befunde,
-              Ansicht, Beispiel-Board
+              Pfad eines Netzes für das Kanal-Tool (netpath.ts), Ansicht,
+              Beispiel-Board
 tests/        Genauigkeit gegen analytische Lösungen, Funktions- und Topologietests
 ```

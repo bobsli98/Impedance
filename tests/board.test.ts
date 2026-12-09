@@ -14,6 +14,10 @@ import { cutsOf } from '../src/board/refine';
 import { demoBoard } from '../src/board/demo';
 import { microstripHJ, striplineOffset } from '../src/core/analytic';
 import { traceParams, traceHref, type Stretch } from '../src/board/handoff';
+import { netPath, pathChain, linkPorts, type NetPath, type PathPiece } from '../src/board/netpath';
+import { channelHref, readNetLink } from '../src/suite/netLink';
+import { sanitizeChannel, channelLength } from '../src/channel/resolve';
+import { DEFAULT_CHANNEL } from '../src/channel/types';
 import { compute, headline } from '../src/core/compute';
 import { DEFAULT_PARAMS } from '../src/app/defaults';
 import { sanitize } from '../src/app/paramDefs';
@@ -952,5 +956,108 @@ describe('the field solver behind the formulas', () => {
     const za = a.nets.find((s) => s.net === clk)!.zMed, zb = b.nets.find((s) => s.net === clk)!.zMed;
     expect(zb).not.toBe(za);
     expect(Math.abs(zb / za - 1)).toBeLessThan(0.05);
+  });
+});
+
+describe('the TDR of a net in the channel tool', () => {
+  const d = loadBoard(demoBoard(), 'demo');
+  const { stack } = stackFromFile(d.layers, d.stack);
+  const ev = evaluate(d, stack, DEFAULT_TARGETS);
+  const net = (n: string) => d.nets.indexOf(n);
+  const sum = (n: string) => ev.nets.find((s) => s.net === net(n))!;
+  const names = { layer: (L: number) => d.layers[L].name, pad: 'Pad', branch: 'Abzweig', viastub: 'Via-Stub' };
+  /** delay of a piece or a line (ps) */
+  const tau = (x: { len: number; eeff: number }) => (x.len * Math.sqrt(x.eeff)) / 0.299792458;
+  const along = (ch: { stub: boolean; len: number; eeff: number }[]) => ch.filter((q) => !q.stub).reduce((a, q) => a + tau(q), 0);
+
+  test('a straight net: all its trace on the path, its delay, the narrow neck a step of its own', () => {
+    const p = netPath(d, ev, stack, net('CLK'))!;
+    expect(p.diff).toBe(false);
+    expect(p.len).toBeCloseTo(sum('CLK').len, 6);
+    expect([p.off, p.noref, p.vias]).toEqual([0, 0, 0]);
+    const ch = pathChain(p, names, 35);
+    expect(ch).toHaveLength(3);
+    expect(along(ch)).toBeCloseTo(sum('CLK').delay, 0);
+    expect(ch[0].z).toBeCloseTo(sum('CLK').zMed, 0);
+    expect(ch[1].z).toBeGreaterThan(1.5 * ch[0].z);
+    expect(ch.every((c) => c.name === 'TOP' && !c.stub && c.tand > 0 && c.ac > 0)).toBe(true);
+    // from the other end: the same chain the other way round
+    const back: NetPath = { ...p, pieces: [...p.pieces].reverse(), ends: [p.ends[1], p.ends[0]] };
+    expect(pathChain(back, names, 35)).toEqual([...ch].reverse());
+  });
+
+  test('a branch hangs off the path as an open stub; a via lies in it', () => {
+    const r = netPath(d, ev, stack, net('RST'))!;
+    expect(r.off).toBeGreaterThan(2);
+    expect(r.len + r.off).toBeCloseTo(sum('RST').len, 6);
+    const rc = pathChain(r, names, 35);
+    const st = rc.filter((c) => c.stub);
+    expect(st).toHaveLength(1);
+    expect(st[0].name).toBe('Abzweig TOP');
+    expect(st[0].len).toBeCloseTo(r.off, 2);
+    // the branch is not at either end
+    expect(rc.indexOf(st[0])).toBeGreaterThan(0);
+    expect(rc.indexOf(st[0])).toBeLessThan(rc.length - 1);
+    expect(along(rc) + tau(st[0])).toBeCloseTo(sum('RST').delay, 0);
+
+    const s = netPath(d, ev, stack, net('SDA'))!;
+    expect(s.vias).toBe(1);
+    expect(s.noref).toBeGreaterThan(0);
+    const via = s.pieces.find((q) => q.what === 'via')!;
+    expect(Number.isFinite(via.z) && via.z > 0).toBe(true);
+    expect(via.from).not.toBe(via.layer);
+    // no impedance left undefined: where the trace has no reference, the neighbours' one
+    const sc = pathChain(s, names, 35);
+    expect(sc.every((c) => Number.isFinite(c.z) && c.z > 0 && c.eeff >= 1 && Number.isFinite(c.tand))).toBe(true);
+  });
+
+  test('a pair: differential impedance, the pads of its coupling capacitors on the path', () => {
+    const p = netPath(d, ev, stack, net('TX_P'))!;
+    expect(p.diff).toBe(true);
+    expect(p.pieces.some((q) => q.what === 'pad')).toBe(true);
+    const ch = pathChain(p, names, 35);
+    expect(ch[0].z).toBeCloseTo(sum('TX_P').zMed, 0);
+    expect(ch[0].z).toBeGreaterThan(80);
+  });
+
+  test('a long path: at most 36 lines, its inductance and capacitance kept', () => {
+    const piece = (z: number, len: number, what: PathPiece['what'] = 'trace'): PathPiece => ({ what, layer: 0, z, eeff: 3, len, tand: 0.02, ac: 2 });
+    const lc = (xs: { z: number; len: number; eeff: number; stub?: boolean }[]) => [xs.filter((x) => !x.stub).reduce((a, x) => a + x.z * tau(x), 0), xs.reduce((a, x) => a + tau(x) / x.z, 0)];
+    const mk = (pieces: PathPiece[]): NetPath => ({ net: 0, diff: false, ends: ['U1', 'J1'], pieces, len: 0, off: 0, noref: 0, vias: 0 });
+    // 100 stretches of 45 and 55 Ω
+    const a = Array.from({ length: 100 }, (_, i) => piece(i % 2 ? 55 : 45, 1 + (i % 7) / 10));
+    const ca = pathChain(mk(a), names);
+    expect(ca.length).toBeLessThanOrEqual(36);
+    const [l0, c0] = lc(a), [l1, c1] = lc(ca);
+    expect(l1 / l0).toBeCloseTo(1, 3);
+    expect(c1 / c0).toBeCloseTo(1, 3);
+    // a stub after every stretch: the shortest stubs become capacitance of their line, none is lost
+    const b = a.slice(0, 30).flatMap((x, i) => [x, piece(50, 0.5 + i / 20, 'branch')]);
+    const cb = pathChain(mk(b), names);
+    expect(cb.length).toBeLessThanOrEqual(36);
+    expect(cb.filter((x) => x.stub).length).toBeLessThanOrEqual(12);
+    expect(lc(cb)[1] / lc(b.map((x) => ({ ...x, stub: x.what === 'branch' })))[1]).toBeCloseTo(1, 3);
+    // stretches far shorter than the edge: into their neighbour
+    const c = [piece(50, 10), piece(80, 0.05), piece(60, 10)];
+    expect(pathChain(mk(c), names, 0)).toHaveLength(3);
+    const cc = pathChain(mk(c), names, 35);
+    // the one nearer in impedance takes it
+    expect(cc.map((x) => x.z)).toEqual([50, expect.closeTo(60.1, 1)]);
+  });
+
+  test('the address carries the chain to the channel tool, which keeps it', () => {
+    const p = netPath(d, ev, stack, net('RST'))!;
+    const lines = pathChain(p, names, 35);
+    const link = { name: 'TDR RST (U1 → J1)', diff: false, ...linkPorts(DEFAULT_TARGETS), lines };
+    const href = channelHref(link);
+    expect(href.startsWith('./channel.html#net=')).toBe(true);
+    expect(readNetLink(href.slice(href.indexOf('#')))).toEqual(link);
+    expect(readNetLink('#net=@@')).toBeNull();
+    expect(readNetLink('#from=trace')).toBeNull();
+    expect(linkPorts({ ...DEFAULT_TARGETS, tr: 0 }).rise).toBe(35);
+    const ch = sanitizeChannel({ ...DEFAULT_CHANNEL, elements: lines.map((x) => ({ kind: 'line', ...x, stub: x.stub || undefined })) });
+    expect(ch.elements).toHaveLength(lines.length);
+    expect(ch.elements.filter((e) => e.kind === 'line' && e.stub)).toHaveLength(1);
+    expect(channelLength(ch)).toBeCloseTo(p.len, 1);
   });
 });

@@ -9,7 +9,7 @@ import './channel.css';
 import { ChStore, type ChUI, type NewElement } from './store';
 import { ModelCache } from './client';
 import { evaluate, type ChEval } from './evaluate';
-import { resolveChannel, sanitizeChannel, channelAutoName, chainText } from './resolve';
+import { resolveChannel, sanitizeChannel, channelAutoName, chainText, channelLength } from './resolve';
 import { DEFAULT_CHANNEL, type ChannelParams } from './types';
 import { ChControls, catalogOf } from './ui/controls';
 import { ChannelView } from './ui/view';
@@ -22,6 +22,7 @@ import { ProfileBook } from '../suite/profiles';
 import { ProfileTabs } from '../suite/profileTabs';
 import { newId, loadProject, PROJECT_KEY, type ChannelProfile, type Project } from '../suite/project';
 import { takeHandoff } from '../suite/handoff';
+import { readNetLink, type NetLink } from '../suite/netLink';
 import { isUntouched } from '../suite/reportData';
 import { openProjectDialog } from '../suite/exportDialog';
 import { channelRow } from '../suite/reportData';
@@ -29,8 +30,10 @@ import { loadStackup, STACK_STORAGE_KEY, type Stackup } from '../suite/stackup';
 import { tl } from '../i18n';
 import { sitePage } from '../suite/site';
 
-// opened from another tool with a trace, via or crosstalk profile
+// opened from another tool with a trace, via or crosstalk profile, or from the layout check with a net
 const handed = takeHandoff();
+const netLink = readNetLink(location.hash);
+if (netLink) history.replaceState(history.state, '', location.pathname + location.search);
 const store = new ChStore();
 let prj: Project = loadProject();
 let stack: Stackup = loadStackup();
@@ -148,7 +151,39 @@ function openHanded(h: { from: 'trace' | 'via' | 'xtalk'; id: string }): boolean
   setTimeout(() => toast(made, 'ok', 7000), 400);
   return true;
 }
-if (!(handed && openHanded(handed))) {
+/**
+ * A net of the layout check as a channel of lines: one of the same name is
+ * brought up to date, else a new one (in place of the untouched default).
+ */
+function openNetLink(l: NetLink): boolean {
+  if (!l.lines.length) return false;
+  const params = sanitizeChannel({
+    ...DEFAULT_CHANNEL,
+    diff: l.diff,
+    zRef: l.zRef,
+    zRefDiff: l.zRefDiff,
+    rise: l.rise,
+    elements: l.lines.map((x) => ({ id: newId(), kind: 'line', name: x.name, z: x.z, eeff: x.eeff, len: x.len, tand: x.tand, ac: x.ac, ...(x.stub ? { stub: true } : {}) })),
+  });
+  const name = l.name.slice(0, 60);
+  const has = book.items.find((c) => c.name === name);
+  const only = book.items.length === 1 && isUntouched('channels', book.items[0]) ? book.items[0] : null;
+  const p: ChannelProfile = has ? { ...has, params, result: undefined } : only ? { ...only, name, params, result: undefined } : { ...newProfile(params), name };
+  book.put(p);
+  loadProfile(p);
+  setTimeout(
+    () =>
+      toast(
+        tl`„${name}“ aus dem Layout-Check: ${params.elements.length} Elemente mit Impedanz und Laufzeit von dort. Vias zählen nur mit ihrer Laufzeit, Treiber und Empfänger fehlen – die Kurve zeigt die Leitung, nicht das ganze Signal.`,
+        'ok',
+        9000,
+      ),
+    400,
+  );
+  return true;
+}
+
+if (!(netLink && openNetLink(netLink)) && !(handed && openHanded(handed))) {
   const a = book.active;
   if (!a) {
     const p = newProfile(starter());
@@ -284,7 +319,7 @@ function syncTitle(): void {
   const p = store.params;
   const u = store.ui.unit;
   const n = p.elements.length;
-  const len = p.elements.reduce((a, e) => a + (e.kind === 'trace' || e.kind === 'line' ? e.len : 0), 0);
+  const len = channelLength(p);
   const parts = [`<b>${p.diff ? tl('Differenziell') : 'Single-ended'}</b>`, `${n} ${n === 1 ? tl('Element') : tl('Elemente')}`];
   if (len > 0) parts.push(`${fmtLen(len, u, 4)} ${UNIT_LABEL[u]}`);
   if (ev.an) parts.push(tl`Laufzeit ${fmt(ev.an.summary.delay, 4)} ps`);

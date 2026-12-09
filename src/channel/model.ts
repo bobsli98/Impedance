@@ -28,8 +28,9 @@ export type Seg =
    * a line: impedance per line (Ω), εeff, length (mm), tan δ, its conductors.
    * With fRef (GHz) z, εeff and tan δ hold there and the dielectric follows the
    * causal Djordjevic-Sarkar model; without, εr and tan δ are constant.
+   * shunt: an open stub hanging off the path (no delay along it).
    */
-  | { kind: 'line'; z: number; eeff: number; len: number; tand: number; fRef?: number; cond?: Cond }
+  | { kind: 'line'; z: number; eeff: number; len: number; tand: number; fRef?: number; cond?: Cond; shunt?: boolean }
   /** a via (its odd/single-ended mode) */
   | { kind: 'via'; line: ModeLine }
   /** series R (Ω) and L (H), shunt C (F) */
@@ -37,14 +38,14 @@ export type Seg =
 
 /** one-way delay of a segment (ps) */
 export function segDelay(s: Seg): number {
-  if (s.kind === 'line') return (s.len * Math.sqrt(s.eeff)) / C0;
+  if (s.kind === 'line') return s.shunt ? 0 : (s.len * Math.sqrt(s.eeff)) / C0;
   if (s.kind === 'via') return s.line.tpath * 1e12;
   return Math.sqrt(Math.max(0, s.l * s.c)) * 1e12;
 }
 
 /** the impedance a segment shows (per line); parts have none */
 export function segZ(s: Seg): number | null {
-  if (s.kind === 'line') return s.z;
+  if (s.kind === 'line') return s.shunt ? null : s.z;
   if (s.kind === 'via') return s.line.zpath;
   return null;
 }
@@ -123,8 +124,15 @@ function partABCD(s: Extract<Seg, { kind: 'part' }>, w: number): ABCD {
   return mulM(mulM(ser, sh), ser);
 }
 
+/** an open stub across the path: its input admittance tanh(γℓ)/Z in shunt */
+function stubABCD(s: Extract<Seg, { kind: 'line' }>, w: number): ABCD {
+  if (!(s.len > 0) || !(w > 0)) return I2;
+  const { Z, gl } = lineProp(s.z, s.eeff, s.len, s.tand, w, s.cond, s.fRef);
+  return [[1, 0], [0, 0], div(sinh(gl), mul(Z, cosh(gl))), [1, 0]];
+}
+
 export function segABCD(s: Seg, w: number): ABCD {
-  if (s.kind === 'line') return lineABCD(s.z, s.eeff, s.len, s.tand, w, s.cond, s.fRef);
+  if (s.kind === 'line') return s.shunt ? stubABCD(s, w) : lineABCD(s.z, s.eeff, s.len, s.tand, w, s.cond, s.fRef);
   if (s.kind === 'via') return viaABCD(s.line, w);
   return partABCD(s, w);
 }

@@ -47,6 +47,8 @@ export interface LineEl {
   tand: number;
   /** conductor attenuation at 1 GHz (dB/m), growing with √f */
   ac: number;
+  /** an open stub hanging off the path (a branch of the trace, the unused end of a via barrel), not a piece of it */
+  stub?: boolean;
 }
 
 /** a lumped part: series R and L, shunt C to ground (per line of a pair) */

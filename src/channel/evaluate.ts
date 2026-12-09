@@ -93,9 +93,9 @@ export function evaluate(
       xtUsed,
       z: zs !== null ? zs * zk : null,
       // a part without L and C has no delay to speak of
-      delay: seg && !(seg.kind === 'part' && segDelay(seg) === 0) ? segDelay(seg) : null,
+      delay: seg && !(seg.kind === 'part' && segDelay(seg) === 0) && !(seg.kind === 'line' && seg.shunt) ? segDelay(seg) : null,
       gamma,
-      loss: seg?.kind === 'line' ? lineLoss(seg, p.rate / 2) : null,
+      loss: seg?.kind === 'line' && !seg.shunt ? lineLoss(seg, p.rate / 2) : null,
     };
   });
   const bad = items.find((i) => i.error);

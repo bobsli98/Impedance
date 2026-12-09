@@ -24,6 +24,7 @@ import { demoBoard } from './demo';
 import { traceParams, traceHref, type Stretch } from './handoff';
 import { Refiner, cutsOf } from './refine';
 import { boardCSV, boardReportHTML, signedPs, type ExportInput } from './export';
+import { netPath, pathChain, channelHref, linkPorts, type NetPath } from './netpath';
 
 // ------------------------------------------------------------------ state
 const TARGET_KEY = 'board-targets';
@@ -971,6 +972,54 @@ function renderSelection(): void {
     ...layersBox,
     discBox,
     toTrace,
+    tdrBox(net),
+  );
+}
+
+/**
+ * The net's path as a channel for the channel tool's TDR, from either end:
+ * its pieces with the impedance and delay found here, vias as delay, branches
+ * and via stubs as open stubs. What it can and cannot say is in its tooltip.
+ */
+function tdrBox(net: number): HTMLElement | string {
+  if (!data || !ev || !stack) return '';
+  // a pair from its first line (the partner runs alongside)
+  const p0 = data.partner[net];
+  const lead = p0 >= 0 && p0 < net ? p0 : net;
+  let path: NetPath | null = null;
+  try {
+    path = netPath(data, ev, stack, lead);
+  } catch {
+    path = null;
+  }
+  if (!path) return '';
+  const nm = names();
+  const pnames = { layer: (l: number) => nm.layer(l), pad: tl('Pad'), branch: tl('Abzweig'), viastub: tl('Via-Stub') };
+  const ports = linkPorts(targets);
+  const endName = (i: 0 | 1) => path!.ends[i] || (i === 0 ? tl('Ende 1') : tl('Ende 2'));
+  const link = (rev: boolean) => {
+    const p = rev ? { ...path!, pieces: [...path!.pieces].reverse(), ends: [path!.ends[1], path!.ends[0]] as [string, string] } : path!;
+    const [a, b] = rev ? [endName(1), endName(0)] : [endName(0), endName(1)];
+    const lines = pathChain(p, pnames, ports.rise);
+    const href = channelHref({ name: `TDR ${nm.net(lead)}${path!.diff ? ` ⇄ ${nm.net(data!.partner[lead])}` : ''} (${a} → ${b})`.slice(0, 60), diff: path!.diff, ...ports, lines });
+    return el('a', { class: 'btn small ghost', href, target: '_blank', rel: 'noopener', title: tl`TDR von ${a} aus: ${lines.length} Elemente im Kanal-Tool` }, [tl`ab ${a}`]);
+  };
+  const facts = [tl`Pfad ${L(path.len, 3)}`, path.vias ? (path.vias === 1 ? tl('ein Via') : tl`${path.vias} Vias`) : '', path.off > 0.05 ? tl`${L(path.off, 2)} abseits (Stiche)` : ''].filter(Boolean).join(' · ');
+  const warn = path.noref > 0.2 * path.len ? el('div', { class: 'bd-hot small' }, [tl`${L(path.noref, 2)} ohne Referenz: Z dort unbestimmt, im Kanal aus den Nachbarn`]) : '';
+  return el(
+    'div',
+    {
+      class: 'bd-sel-layer bd-tdr',
+      title: tl(
+        'Der Pfad des Netzes zwischen seinen Enden als Kette im Kanal-Tool: jedes Stück mit Impedanz, εeff und tan δ aus diesem Check, Vias nur mit ihrer Laufzeit, Abzweige und ungenutzte Via-Enden als offene Stiche. Die Stufen der TDR-Kurve sind so genau wie die Impedanzen hier (Formeln und Feldlöser, 1–2 %), Orte und Laufzeiten wie εeff. Pads, Vias und Stiche sind Abschätzungen; Treiber, Gehäuse, Stecker und Empfänger fehlen, die Enden sind mit den Zielwerten abgeschlossen. Die Fertigung streut Z meist um ±10 %.',
+      ),
+    },
+    [
+      el('b', {}, [tl('TDR im Kanal-Tool')]),
+      el('div', { class: 'muted small' }, [facts]),
+      warn,
+      el('div', { class: 'bd-tdr-btns' }, [link(false), link(true)]),
+    ],
   );
 }
 

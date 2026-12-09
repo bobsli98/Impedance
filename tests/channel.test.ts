@@ -5,7 +5,7 @@ import { sParams } from '../src/via/line';
 import { computeVia } from '../src/via/compute';
 import { DEFAULT_VIA } from '../src/via/defaults';
 import { presetStackup, DEFAULT_QUICK } from '../src/suite/stackup';
-import { sanitizeChannel, resolveChannel, segOf, channelKey, channelAutoName, chainText, layerTand, traceTands, uniformTands } from '../src/channel/resolve';
+import { sanitizeChannel, resolveChannel, segOf, channelKey, channelAutoName, chainText, channelLength, layerTand, traceTands, uniformTands } from '../src/channel/resolve';
 import { dielShares, effTand } from '../src/core/dielShare';
 import { analyseChannel, traceSummary } from '../src/suite/summaries';
 import { channelRow, reportModel } from '../src/suite/reportData';
@@ -43,6 +43,31 @@ describe('channel model', () => {
     expect(t.t[i]).toBeGreaterThan(segDelay(segs[0]) - 2);
     expect(t.t[i]).toBeLessThan(segDelay(segs[0]) + 2);
     expect(Math.max(...t.rho.map(Math.abs))).toBeLessThan(1e-3);
+  });
+
+  test('an open stub off the path: a notch at its quarter wave, nothing at DC, no delay along the path', () => {
+    const stub: Seg = { kind: 'line', z: 50, eeff: 4, len: 10, tand: 0, shunt: true };
+    const segs = [line(50, 20), stub, line(50, 20)];
+    const fq = C0 / (4 * 10 * 2) * 1e3; // GHz: c/(4·ℓ·√εeff), C0 in mm/ps
+    expect(mag(chainS(segs, fq, 50).s21)).toBeLessThan(1e-6);
+    expect(mag(chainS(segs, 0.001, 50).s21)).toBeCloseTo(1, 3);
+    // at half that frequency the stub is a shunt admittance j·tan(π/4)/Z = j/50: |S21| = 1/|1 + 1/2·j|
+    expect(mag(chainS(segs, fq / 2, 50).s21)).toBeCloseTo(1 / Math.hypot(1, 0.5), 6);
+    expect(segDelay(stub)).toBe(0);
+    expect(segWindows(segs)[2].t0).toBeCloseTo(segDelay(segs[0]), 9);
+    // the TDR: a dip where it hangs (its capacitance), its open end comes back after its round trip
+    const t = chainTime(segs, 50, 20);
+    const at = (ps: number) => zOfRho(t.rho[t.t.findIndex((x) => x >= ps)], 50);
+    const t0 = 2 * segDelay(segs[0]), ts = 2 * (10 * 2) / C0;
+    expect(at(t0 + 5)).toBeLessThan(40);
+    expect(at(t0 + ts + 15)).toBeGreaterThan(at(t0 + 5));
+    // a channel's line marked as a stub keeps it, becomes a shunt segment and is no length of the path
+    const p = sanitizeChannel({ ...DEFAULT_CHANNEL, elements: [{ kind: 'line', name: 'A', z: 50, eeff: 4, len: 20, tand: 0, ac: 0 }, { kind: 'line', name: 'S', z: 50, eeff: 4, len: 10, tand: 0, ac: 0, stub: true }] });
+    expect(p.elements[1]).toMatchObject({ kind: 'line', stub: true });
+    expect(p.elements[0]).not.toHaveProperty('stub');
+    expect(channelLength(p)).toBe(20);
+    const inp = resolveChannel(p, sanitizeProject({}), presetStackup('8l')).items[1].input!;
+    expect(segOf(inp, { trace: () => undefined, via: () => undefined }, p)).toMatchObject({ kind: 'line', shunt: true });
   });
 
   test('TDR of a 60 Ω section between 50 Ω shows 60 Ω for its round trip', () => {

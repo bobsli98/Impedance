@@ -8,7 +8,7 @@ import { readIpc2581 } from './ipc2581';
 import { makeGrid, paintLayers, type Grid } from './raster';
 import { analyze, findPairs, planeNets, planeNetsFromVias, type Runs } from './analyze';
 import { findDiscontinuities, type Discontinuities } from './discont';
-import type { Board, Bridge, Hole, Traces, FileStack } from './types';
+import type { Board, Bridge, Hole, Pin, Traces, FileStack } from './types';
 import { tl } from '../i18n';
 
 /** what the page gets: the board without its drawing list, the layers as rasters, the runs */
@@ -35,6 +35,8 @@ export interface BoardData {
   disc: Discontinuities;
   /** capacitors between two nets (by their names: C1, C_12 …), for the return current between planes */
   caps: Bridge[];
+  /** the component pins of the analysed nets (empty where the file does not name them) */
+  pins: Pin[];
 }
 
 /** the components named as capacitors (C followed by a digit or _) whose pins sit on exactly two nets */
@@ -112,5 +114,6 @@ export function loadBoard(text: string, name: string, progress: (stage: string, 
     runs,
     disc,
     caps: capsOf(b),
+    pins: b.pins.filter((p) => !skip.has(p.net)),
   };
 }

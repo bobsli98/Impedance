@@ -142,11 +142,11 @@ export class ChannelView {
       if (it.delay !== null) return it.delay;
       const e = it.el;
       if (e.kind === 'trace') return (e.len * Math.sqrt(3.4)) / C0;
-      if (e.kind === 'line') return (e.len * Math.sqrt(e.eeff)) / C0;
+      if (e.kind === 'line') return e.stub ? 0 : (e.len * Math.sqrt(e.eeff)) / C0;
       if (e.kind === 'via') return 15;
       return 0;
     };
-    const minW = (it: ElState): number => (it.el.kind === 'via' ? 30 : it.el.kind === 'part' ? 40 : 52);
+    const minW = (it: ElState): number => (it.el.kind === 'via' ? 30 : it.el.kind === 'part' || (it.el.kind === 'line' && it.el.stub) ? 40 : 52);
     const d = items.map(est);
     const span = Math.max(20, x1 - x0);
     let mins = items.map(minW);
@@ -227,7 +227,7 @@ export class ChannelView {
         return fig.join(' · ');
       });
     // a part's values sit lower (below its capacitor) than the others: two rows
-    const lower = items.map((it) => it.el.kind === 'part' && it.el.c > 0);
+    const lower = items.map((it) => (it.el.kind === 'part' && it.el.c > 0) || (it.el.kind === 'line' && !!it.el.stub));
     const upperFit = fitRow(xs, figTexts.map((t, i) => (lower[i] ? '' : t)), 5.8, left, w - right);
     const lowerFit = fitRow(xs, figTexts.map((t, i) => (lower[i] ? t : '')), 5.8, left, w - right);
     const figs = items.map((_, i) => (lower[i] ? lowerFit[i] : upperFit[i]));
@@ -259,6 +259,12 @@ export class ChannelView {
           g.push(`<path d="M${tip} ${y} l${5 * d} -3.5 v7 z" class="agg-tip${it.xtUsed ? '' : ' off'}"/>`);
           g.push(tl`<title>Aggressor ${esc(it.xt?.label ?? '')}: ${e.xt.dir === 'fext' ? tl('gleiche Richtung (FEXT)') : tl('Gegenrichtung (NEXT)')}, ${L(it.input.xt.len)} gekoppelt</title>`);
         }
+      } else if (e.kind === 'line' && e.stub) {
+        // an open stub: the path runs on, the stub hangs off it and ends open
+        pathH(pl.yIn, pl.x0, pl.x1);
+        const yc = pl.yIn + 24;
+        g.push(`<line x1="${xm}" x2="${xm}" y1="${pl.yIn}" y2="${yc}" class="path dashed"/>`);
+        g.push(`<circle cx="${xm}" cy="${yc + 3}" r="3" class="stubend"/>`);
       } else if (e.kind === 'line') {
         g.push(`<rect x="${pl.x0 + 1}" y="${pl.yIn - 7}" width="${pl.x1 - pl.x0 - 2}" height="14" rx="7" class="tube ext"/>`);
         pathH(pl.yIn, pl.x0, pl.x1, true);
@@ -293,7 +299,7 @@ export class ChannelView {
       // labels: number and name on top, figures below
       g.push(`<text x="${xm}" y="${top - 26}" class="elabel">${esc(heads[i])}</text>`);
       g.push(`<text x="${xm}" y="${top - 13}" class="ekind">${esc(kinds[i])}</text>`);
-      const yLab = Math.max(pl.yIn, pl.yOut) + (e.kind === 'part' && e.c > 0 ? 44 : 22);
+      const yLab = Math.max(pl.yIn, pl.yOut) + ((e.kind === 'part' && e.c > 0) || (e.kind === 'line' && e.stub) ? 44 : 22);
       if (figs[i]) g.push(`<text x="${xm}" y="${Math.min(h - 8, yLab)}" class="efig">${esc(figs[i])}</text>`);
       if (it.pending) g.push(tl`<text x="${xm}" y="${top0 - 12}" class="ebusy">rechnet …</text>`);
       else if (it.error) g.push(`<text x="${xm}" y="${top0 - 12}" class="emark err">⚠</text>`);
@@ -362,6 +368,7 @@ export const SVG_STYLE = `
 .ch-svg .pbox{fill:#1d2733;stroke:#fbbf24}
 .ch-svg .wire{stroke:#fbbf24;stroke-width:1.4}
 .ch-svg .cap{stroke:#fbbf24;stroke-width:2.4}
+.ch-svg .stubend{fill:#1d2733;stroke:#c084fc;stroke-width:1.6}
 .ch-svg .sep{stroke:rgba(255,255,255,.06);stroke-dasharray:2 4}
 .ch-svg .elabel{text-anchor:middle;font-weight:600;fill:#dbe7f2}
 .ch-svg .ekind{text-anchor:middle;font-size:10px;fill:rgba(210,222,235,.5)}

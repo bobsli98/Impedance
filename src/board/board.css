@@ -370,6 +370,14 @@
   padding: 6px 0;
   font-size: 12px;
 }
+.bd-tdr {
+  margin-top: 6px;
+}
+.bd-tdr-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .bd-sel .btn {
   margin-top: 6px;
   text-decoration: none;

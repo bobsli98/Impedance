@@ -418,6 +418,9 @@ export class ChControls {
             get: () => g()?.ac ?? 0, set: (v) => upd({ ac: Math.round(v * 1000) / 1000 }),
           }),
         );
+        const stub = toggle(tl('Offener Stich'), () => !!g()?.stub, (v) => upd({ stub: v }), tl('Hängt offen am Pfad, statt in ihm zu liegen: ein Abzweig der Leiterbahn oder das ungenutzte Ende eines Vias'));
+        body.push(stub.root);
+        syncers.push(stub.sync);
       } else {
         const g = () => cur() as PartEl | undefined;
         body.push(

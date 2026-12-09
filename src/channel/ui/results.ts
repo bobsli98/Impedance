@@ -6,6 +6,7 @@ import type { ChStore } from '../store';
 import type { ChEval } from '../evaluate';
 import { zOfRho } from '../model';
 import { riseOf } from './bottom';
+import { channelLength } from '../resolve';
 import { fmt, fmtLen, UNIT_LABEL } from '../../app/units';
 import { el } from '../../ui/dom';
 import { tl } from '../../i18n';
@@ -136,7 +137,7 @@ export class ChResults {
         items.push([tl('Auge mit XT'), `${fmt((sm.eyeHX ?? 0) * 100, 3)} %`, tl('Augenhöhe abzüglich des Übersprechens (XT)')]);
       }
       items.push([tl('Laufzeit'), `${fmt(sm.delay, 4)} ps`, tl('Summe der Laufzeiten aller Elemente')]);
-      const len = p.elements.reduce((a, e) => a + (e.kind === 'trace' || e.kind === 'line' ? e.len : 0), 0);
+      const len = channelLength(p);
       items.push([tl('Länge'), `${fmtLen(len, u, 4)} ${UNIT_LABEL[u]}`, tl('Leiterbahnen und Leitungen (ohne Vias)')]);
       const lt = ev.items.reduce((a, it) => a + (it.loss?.total ?? 0), 0), lc = ev.items.reduce((a, it) => a + (it.loss?.cond ?? 0), 0);
       items.push([tl('Leiter bei f_N'), p.cond ? `${fmt(lc, 3)} dB` : tl('aus'), tl('Dämpfung der Leiter (Skin-Effekt, Rauheit) aller Leiterbahnen und Leitungen bei f_N, angepasst gerechnet')]);

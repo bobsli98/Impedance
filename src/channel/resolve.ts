@@ -41,7 +41,7 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
     }
     else if (e.kind === 'via' && typeof e.ref === 'string') elements.push({ id: id(e.id), kind: 'via', ref: e.ref });
     else if (e.kind === 'line')
-      elements.push({ id: id(e.id), kind: 'line', name: str(e.name, 40), z: num(e.z, 1, 2000, 50), eeff: num(e.eeff, 1, 20, 3), len: num(e.len, 0, 2000, 10), tand: num(e.tand, 0, 0.2, 0), ac: num(e.ac, 0, 1000, 0) });
+      elements.push({ id: id(e.id), kind: 'line', name: str(e.name, 40), z: num(e.z, 1, 2000, 50), eeff: num(e.eeff, 1, 20, 3), len: num(e.len, 0, 2000, 10), tand: num(e.tand, 0, 0.2, 0), ac: num(e.ac, 0, 1000, 0), ...(e.stub === true ? { stub: true } : {}) });
     else if (e.kind === 'part') elements.push({ id: id(e.id), kind: 'part', name: str(e.name, 40), c: num(e.c, 0, 1000, 0.2), l: num(e.l, 0, 1000, 0), r: num(e.r, 0, 1e6, 0) });
   }
   return {
@@ -65,7 +65,7 @@ export function sanitizeChannel(raw: unknown): ChannelParams {
 export type ElInput =
   | { kind: 'trace'; key: string; params: Params; tand: number; tands: DielTands; len: number; xt?: XtInput }
   | { kind: 'via'; key: string; stack: Stackup; params: ViaParams }
-  | { kind: 'line'; z: number; eeff: number; len: number; tand: number; ac: number }
+  | { kind: 'line'; z: number; eeff: number; len: number; tand: number; ac: number; stub?: boolean }
   | { kind: 'part'; c: number; l: number; r: number };
 
 /** what an aggressor along a trace needs: its cross-section (key: of the solution), the coupled length, its direction */
@@ -176,7 +176,7 @@ export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | '
   const mode = (d: boolean) => (d ? tl('differenziell') : 'single-ended');
   let cur: number | null = null;
   const items = p.elements.map((el): ElInfo => {
-    const info: ElInfo = { el, label: '', kindLabel: KIND_LABEL[el.kind], layerIn: null, layerOut: null, layerText: '' };
+    const info: ElInfo = { el, label: '', kindLabel: el.kind === 'line' && el.stub ? tl('Stich') : KIND_LABEL[el.kind], layerIn: null, layerOut: null, layerText: '' };
     if (el.kind === 'trace') {
       const t = prj.traces.find((x) => x.id === el.ref);
       if (!t) return { ...info, label: tl('Profil fehlt'), error: tl('Das Leiterbahn-Profil gibt es nicht mehr – ein anderes wählen') };
@@ -227,7 +227,7 @@ export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | '
     } else if (el.kind === 'line') {
       info.label = el.name || tl('Leitung');
       info.tand = el.tand;
-      info.input = { kind: 'line', z: p.diff ? el.z / 2 : el.z, eeff: el.eeff, len: el.len, tand: el.tand, ac: el.ac };
+      info.input = { kind: 'line', z: p.diff ? el.z / 2 : el.z, eeff: el.eeff, len: el.len, tand: el.tand, ac: el.ac, ...(el.stub ? { stub: true } : {}) };
     } else {
       info.label = el.name || tl('Bauteil');
       info.input = { kind: 'part', c: el.c, l: el.l, r: el.r };
@@ -257,7 +257,7 @@ export interface ElModels {
 export function segOf(inp: ElInput, m: ElModels, p: Pick<ChannelParams, 'diff' | 'cond' | 'sigma' | 'rq'> & Partial<Pick<ChannelParams, 'fRef'>>): Seg | null {
   const sigma = p.sigma * 1e6;
   if (inp.kind === 'line') {
-    const seg: Seg = { kind: 'line', z: inp.z, eeff: inp.eeff, len: inp.len, tand: inp.tand, fRef: p.fRef };
+    const seg: Seg = { kind: 'line', z: inp.z, eeff: inp.eeff, len: inp.len, tand: inp.tand, fRef: p.fRef, ...(inp.stub ? { shunt: true } : {}) };
     // the given attenuation at 1 GHz: R = 2·Z·α, as from a surface with ∂L/∂n = R·μ0/Rs (smooth, so ∝ √f)
     if (p.cond && inp.ac > 0) seg.cond = { dLdn: (2 * inp.z * (inp.ac / (20 / Math.LN10)) * MU0) / Math.sqrt((Math.PI * 1e9 * MU0) / sigma), area: 0, sigma, rq: 0 };
     return seg;
@@ -308,7 +308,7 @@ export function chainText(items: ElInfo[], diff: boolean, L: (mm: number) => str
       const e = i.el;
       if (e.kind === 'trace') return `${i.layerText || i.label} ${L(e.len)}`;
       if (e.kind === 'via') return `Via ${i.layerText || i.label}`;
-      if (e.kind === 'line') return `${i.label} ${L(e.len)} (${dec(e.z, 4)} Ω${diff ? ' diff' : ''})`;
+      if (e.kind === 'line') return `${e.stub ? tl('Stich') + ' ' : ''}${i.label} ${L(e.len)} (${dec(e.z, 4)} Ω${diff ? ' diff' : ''})`;
       const v = [e.c ? `${dec(e.c)} pF` : '', e.l ? `${dec(e.l)} nH` : '', e.r ? `${dec(e.r)} Ω` : ''].filter(Boolean).join(', ');
       return `${i.label}${v ? ` (${v})` : ''}`;
     })
@@ -316,5 +316,5 @@ export function chainText(items: ElInfo[], diff: boolean, L: (mm: number) => str
 }
 
 /** total length of the traces and lines (mm) */
-export const channelLength = (p: ChannelParams): number => p.elements.reduce((a, e) => a + (e.kind === 'trace' || e.kind === 'line' ? e.len : 0), 0);
+export const channelLength = (p: ChannelParams): number => p.elements.reduce((a, e) => a + (e.kind === 'trace' || (e.kind === 'line' && !e.stub) ? e.len : 0), 0);
 
