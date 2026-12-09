@@ -13,6 +13,9 @@ import { remarksHTML, sheetHTML, layersCSV } from '../src/stack/sheet';
 import { profilesFromLegacy } from '../src/stack/traces';
 import { readIpc2581 } from '../src/board/ipc2581';
 import type { FileSheet } from '../src/board/types';
+// written by the original stackup tool (exportIPC2581, made for Cadence Allegro) for the same build-ups
+import allegro4l from './fixtures/allegro-4l-std.xml?raw';
+import allegroFlex from './fixtures/allegro-flex4.xml?raw';
 import { DEFAULT_LIBRARY, dkDfAt, parseLibrary } from '../src/stack/materials';
 import { DEFAULT_VIEW } from '../src/stack/draw';
 
@@ -462,5 +465,31 @@ describe('CSV of the layers', () => {
     expect(csv).toContain(';3,8;');
     expect(csv).not.toContain('"3,8"');
     expect(lines.some((l) => l.startsWith('Gesamt;') && l.includes('1546'))).toBe(true);
+  });
+});
+
+describe('IPC-2581 for Cadence Allegro', () => {
+  // nominal thicknesses, no plating: what the original tool knows
+  const nominal = (id: string): TabState => {
+    const st = preset(id);
+    st.doc.pressed = false;
+    st.rows = st.rows.map((r) => ({ ...r, plating: undefined }));
+    return st;
+  };
+  const at = new Date('2026-01-01T00:00:00Z');
+
+  test('the same file as the original tool, byte for byte', () => {
+    expect(ipc2581(nominal('4l-std'), at)).toBe(allegro4l);
+    expect(ipc2581(nominal('flex4'), at)).toBe(allegroFlex);
+  });
+
+  test('pressed prepreg and plated copper go in as built', () => {
+    const st = nominal('4l-std');
+    st.doc.pressed = true;
+    const i = st.rows.findIndex((r) => r.name === 'L1_TOP');
+    st.rows[i] = { ...st.rows[i], h: 0.018, plating: 0.025 };
+    const x = ipc2581(st, at);
+    expect(x).toContain('<StackupLayer layerOrGroupRef="TOP" thickness="0.0430"');
+    expect(x).toContain('<StackupLayer layerOrGroupRef="DIELECTRIC_INDEX_2" thickness="0.1982"');
   });
 });

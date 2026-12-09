@@ -1107,7 +1107,9 @@ Vias, Presszyklen, Exporte); die Löser der Suite bleiben unverändert.
   Schichttabelle mit Folie, Galvanik, Kupferanteil und Nenndicke vor dem
   Pressen, Impedanzen, Vias mit IPC-4761, Presszyklen, Bemerkungen), Zeichnung
   als PNG, Lagen und Vias als CSV (deutsch mit Semikolon und Dezimalkomma),
-  Aufbau als IPC-2581 (Stackup-Teil), Suite-JSON des Stackup-Werkzeugs laden und
+  Aufbau als IPC-2581 für Cadence Allegro (dieselbe Datei wie der Export des
+  Stackup-Werkzeugs, ein Test vergleicht sie Byte für Byte; mit „Prepreg
+  gepresst“ und Galvanik stehen die Dicken wie gefertigt darin), Suite-JSON des Stackup-Werkzeugs laden und
   speichern (mit gepressten Dicken für das alte Werkzeug und einer Kopie des
   vollständigen Aufbaus für dieses). Der Bericht unter „Profile & Export“
   listet die Schichten mit Material und Ersatzwerten.

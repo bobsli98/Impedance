@@ -1,0 +1,151 @@
+<?xml version = "1.0" encoding = "UTF-8"?>
+<IPC-2581 revision="C" xmlns="http://webstds.ipc.org/2581" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Content roleRef="Owner">
+    <StepRef name="4_Layer_Standard_Stackup"/>
+    <LayerRef name="SOLDERMASK_TOP"/>
+    <LayerRef name="TOP"/>
+    <LayerRef name="DIELECTRIC_INDEX_2"/>
+    <LayerRef name="L2_GND"/>
+    <LayerRef name="DIELECTRIC_INDEX_3"/>
+    <LayerRef name="L3_PWR"/>
+    <LayerRef name="DIELECTRIC_INDEX_4"/>
+    <LayerRef name="BOTTOM"/>
+    <LayerRef name="SOLDERMASK_BOTTOM"/>
+    <DictionaryColor>
+      <EntryColor id="COLOR_TOP"><Color r="38" g="255" b="38"/></EntryColor>
+      <EntryColor id="COLOR_BOTTOM"><Color r="255" g="255" b="0"/></EntryColor>
+    </DictionaryColor>
+    <DictionaryLineDesc units="MILLIMETER"><EntryLineDesc id="ROUND_0"><LineDesc lineEnd="ROUND" lineWidth="0.0"/></EntryLineDesc></DictionaryLineDesc>
+    <DictionaryFillDesc units="MILLIMETER"><EntryFillDesc id="SOLID_FILL"><FillDesc fillProperty="FILL"/></EntryFillDesc><EntryFillDesc id="HOLLOW"><FillDesc fillProperty="HOLLOW"/></EntryFillDesc></DictionaryFillDesc>
+    <DictionaryStandard units="MILLIMETER"></DictionaryStandard>
+    <DictionaryUser units="MILLIMETER"></DictionaryUser>
+  </Content>
+  <LogisticHeader>
+    <Role id="Owner" roleFunction="SENDER"/>
+    <Enterprise id="UNKNOWN" code="UNKNOWN"/>
+    <Person name="engineer" enterpriseRef="UNKNOWN" roleRef="Owner"/>
+  </LogisticHeader>
+  <HistoryRecord number="1" origination="2026-01-01T00:00:00" software="allegro_25.1S010(11/23/2025)" lastChange="2026-01-01T00:00:00">
+    <FileRevision fileRevisionId="1" comment="">
+      <SoftwarePackage name="Allegro" revision="allegro_25.1S010(11/23/2025)" vendor="Cadence"><Certification certificationStatus="CERTIFIED"/></SoftwarePackage>
+    </FileRevision>
+  </HistoryRecord>
+  <Ecad name="Design">
+    <CadHeader units="MILLIMETER">
+      <Spec name="SPEC_LAYER_SOLDERMASK_TOP">
+        <General type="MATERIAL"><Property text="PSR9000_FXT"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="MASK"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="0.0" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="3.8000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0300"/></Dielectric>
+      </Spec>
+      <Spec name="SPEC_LAYER_TOP">
+        <General type="MATERIAL"><Property text="COPPER"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="CONDUCTOR"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="596000.0000" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="1.0000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0000"/></Dielectric>
+        <Conductor type="ETCH_FACTOR"><Property value="90.0000"/></Conductor>
+        <General type="OTHER" comment="LAYER_EMBEDDED_STATUS"><Property text="NOT_EMBEDDED"/></General>
+      </Spec>
+      <Spec name="SPEC_LAYER_DIELECTRIC_INDEX_2">
+        <General type="MATERIAL"><Property text="370HR"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="DIELECTRIC"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="0.0" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="4.2000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0180"/></Dielectric>
+      </Spec>
+      <Spec name="SPEC_LAYER_L2_GND">
+        <General type="MATERIAL"><Property text="COPPER"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="CONDUCTOR"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="596000.0000" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="1.0000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0000"/></Dielectric>
+        <Conductor type="ETCH_FACTOR"><Property value="90.0000"/></Conductor>
+        <General type="OTHER" comment="LAYER_EMBEDDED_STATUS"><Property text="NOT_EMBEDDED"/></General>
+      </Spec>
+      <Spec name="SPEC_LAYER_DIELECTRIC_INDEX_3">
+        <General type="MATERIAL"><Property text="370HR"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="DIELECTRIC"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="0.0" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="4.5000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0160"/></Dielectric>
+      </Spec>
+      <Spec name="SPEC_LAYER_L3_PWR">
+        <General type="MATERIAL"><Property text="COPPER"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="CONDUCTOR"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="596000.0000" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="1.0000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0000"/></Dielectric>
+        <Conductor type="ETCH_FACTOR"><Property value="90.0000"/></Conductor>
+        <General type="OTHER" comment="LAYER_EMBEDDED_STATUS"><Property text="NOT_EMBEDDED"/></General>
+      </Spec>
+      <Spec name="SPEC_LAYER_DIELECTRIC_INDEX_4">
+        <General type="MATERIAL"><Property text="370HR"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="DIELECTRIC"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="0.0" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="4.2000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0180"/></Dielectric>
+      </Spec>
+      <Spec name="SPEC_LAYER_BOTTOM">
+        <General type="MATERIAL"><Property text="COPPER"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="CONDUCTOR"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="596000.0000" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="1.0000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0000"/></Dielectric>
+        <Conductor type="ETCH_FACTOR"><Property value="90.0000"/></Conductor>
+        <General type="OTHER" comment="LAYER_EMBEDDED_STATUS"><Property text="NOT_EMBEDDED"/></General>
+      </Spec>
+      <Spec name="SPEC_LAYER_SOLDERMASK_BOTTOM">
+        <General type="MATERIAL"><Property text="PSR9000_FXT"/></General>
+        <General type="OTHER" comment="LAYER_TYPE"><Property text="MASK"/></General>
+        <Conductor type="CONDUCTIVITY"><Property value="0.0" unit="MHO/CM"/></Conductor>
+        <Dielectric type="DIELECTRIC_CONSTANT"><Property value="3.8000"/></Dielectric>
+        <Dielectric type="LOSS_TANGENT"><Property value="0.0300"/></Dielectric>
+      </Spec>
+    </CadHeader>
+    <CadData>
+      <Layer name="SOLDERMASK_TOP" layerFunction="SOLDERMASK" side="TOP" polarity="POSITIVE"></Layer>
+      <Layer name="TOP" layerFunction="CONDUCTOR" side="INTERNAL" polarity="POSITIVE"></Layer>
+      <Layer name="DIELECTRIC_INDEX_2" layerFunction="DIELPREG" side="INTERNAL" polarity="POSITIVE"></Layer>
+      <Layer name="L2_GND" layerFunction="CONDUCTOR" side="INTERNAL" polarity="POSITIVE"></Layer>
+      <Layer name="DIELECTRIC_INDEX_3" layerFunction="DIELCORE" side="INTERNAL" polarity="POSITIVE"></Layer>
+      <Layer name="L3_PWR" layerFunction="CONDUCTOR" side="INTERNAL" polarity="POSITIVE"></Layer>
+      <Layer name="DIELECTRIC_INDEX_4" layerFunction="DIELPREG" side="INTERNAL" polarity="POSITIVE"></Layer>
+      <Layer name="BOTTOM" layerFunction="CONDUCTOR" side="INTERNAL" polarity="POSITIVE"></Layer>
+      <Layer name="SOLDERMASK_BOTTOM" layerFunction="SOLDERMASK" side="BOTTOM" polarity="POSITIVE"></Layer>
+      <Stackup name="PRIMARY" overallThickness="1.5460" tolPlus="0.0" tolMinus="0.0" whereMeasured="METAL">
+        <StackupGroup name="GROUP_PRIMARY" thickness="1.5460" tolPlus="0.0" tolMinus="0.0">
+          <StackupLayer layerOrGroupRef="SOLDERMASK_TOP" thickness="0.0200" tolPlus="0.0" tolMinus="0.0" sequence="1">
+            <SpecRef id="SPEC_LAYER_SOLDERMASK_TOP"/>
+          </StackupLayer>
+          <StackupLayer layerOrGroupRef="TOP" thickness="0.0350" tolPlus="0.0" tolMinus="0.0" sequence="2">
+            <SpecRef id="SPEC_LAYER_TOP"/>
+          </StackupLayer>
+          <StackupLayer layerOrGroupRef="DIELECTRIC_INDEX_2" thickness="0.2000" tolPlus="0.0" tolMinus="0.0" sequence="3">
+            <SpecRef id="SPEC_LAYER_DIELECTRIC_INDEX_2"/>
+          </StackupLayer>
+          <StackupLayer layerOrGroupRef="L2_GND" thickness="0.0180" tolPlus="0.0" tolMinus="0.0" sequence="4">
+            <SpecRef id="SPEC_LAYER_L2_GND"/>
+          </StackupLayer>
+          <StackupLayer layerOrGroupRef="DIELECTRIC_INDEX_3" thickness="1.0000" tolPlus="0.0" tolMinus="0.0" sequence="5">
+            <SpecRef id="SPEC_LAYER_DIELECTRIC_INDEX_3"/>
+          </StackupLayer>
+          <StackupLayer layerOrGroupRef="L3_PWR" thickness="0.0180" tolPlus="0.0" tolMinus="0.0" sequence="6">
+            <SpecRef id="SPEC_LAYER_L3_PWR"/>
+          </StackupLayer>
+          <StackupLayer layerOrGroupRef="DIELECTRIC_INDEX_4" thickness="0.2000" tolPlus="0.0" tolMinus="0.0" sequence="7">
+            <SpecRef id="SPEC_LAYER_DIELECTRIC_INDEX_4"/>
+          </StackupLayer>
+          <StackupLayer layerOrGroupRef="BOTTOM" thickness="0.0350" tolPlus="0.0" tolMinus="0.0" sequence="8">
+            <SpecRef id="SPEC_LAYER_BOTTOM"/>
+          </StackupLayer>
+          <StackupLayer layerOrGroupRef="SOLDERMASK_BOTTOM" thickness="0.0200" tolPlus="0.0" tolMinus="0.0" sequence="9">
+            <SpecRef id="SPEC_LAYER_SOLDERMASK_BOTTOM"/>
+          </StackupLayer>
+        </StackupGroup>
+      </Stackup>
+      <Step name="4_Layer_Standard_Stackup"></Step>
+    </CadData>
+  </Ecad>
+</IPC-2581>
