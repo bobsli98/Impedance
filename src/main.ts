@@ -17,6 +17,7 @@ import { ProfileTabs, devStatus } from './suite/profileTabs';
 import { newId, traceName, traceKey, deviation, traceIsDiff, PROJECT_KEY, LINK_LABEL, linkLabel, type TraceProfile } from './suite/project';
 import { traceSummary } from './suite/summaries';
 import { openProjectDialog } from './suite/exportDialog';
+import { startNewProject } from './suite/newProject';
 import { NextSteps } from './ui/nextSteps';
 import { handoffHref } from './suite/handoff';
 import { traceEffective } from './suite/reportData';
@@ -171,6 +172,7 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), tl('Parameter ins Profil laden (JSON)')]),
   el('button', { type: 'button', onclick: () => download(tl('querschnitt.png'), dataURLtoBlob(view.exportPNG())) }, [icon('image'), tl('Querschnitt als PNG')]),
   el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), tl('Zusammenfassung kopieren')]),
+  el('div', { class: 'menu-sep', role: 'separator' }),
   el('button', {
     type: 'button',
     onclick: () => {
@@ -179,8 +181,9 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
       toast(tl('Profil auf Standardwerte zurückgesetzt – Strg+Z macht es rückgängig'));
     },
   }, [icon('reset'), tl('Profil zurücksetzen')]),
+  el('button', { type: 'button', onclick: () => startNewProject() }, [icon('reset'), tl('Neues Projekt (alles zurücksetzen) …')]),
 ]);
-const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
+const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Export, Import und Zurücksetzen') }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   exportMenu.classList.toggle('hidden');

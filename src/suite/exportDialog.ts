@@ -9,6 +9,7 @@ import { PRECISION_LEVELS } from '../app/store';
 import { VIA_LEVELS } from '../via/store';
 import { X_LEVELS } from '../xtalk/store';
 import { loadStackup, saveStackup } from './stackup';
+import { startNewProject } from './newProject';
 import { loadProject, updateProject, saveProject, projectFile, parseProjectFile, profilesCSV, traceName, viaAutoName, xtalkName } from './project';
 import { reportModel, inReport, isUntouched, viaEffective, channelRow, type ReportModel } from './reportData';
 import { chainText, channelAutoName, channelLength } from '../channel/resolve';
@@ -277,6 +278,12 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
     inp.click();
   });
 
+  const newBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Alle Profile und den Lagenaufbau verwerfen und neu beginnen') }, [icon('reset'), tl('Neues Projekt …')]);
+  newBtn.addEventListener('click', () => {
+    o.flush();
+    startNewProject();
+  });
+
   const close = () => {
     closed = true;
     ro.disconnect();
@@ -295,7 +302,7 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
       tl('Die Profile aller Tools mit dem Lagenaufbau. Links wählst du, was in Bericht und CSV kommt. Fehlende oder veraltete Ergebnisse werden mit Standardpräzision nachgerechnet; verknüpfte Profile nehmen den aktuellen Lagenaufbau.'),
     ]),
     el('div', { class: 'rep-body' }, [list, sheet]),
-    el('footer', { class: 'modal-foot' }, [loadBtn, saveBtn, status, el('div', { class: 'tb-spacer' }), csvBtn, htmlBtn, printBtn, closeBtn]),
+    el('footer', { class: 'modal-foot' }, [newBtn, loadBtn, saveBtn, status, el('div', { class: 'tb-spacer' }), csvBtn, htmlBtn, printBtn, closeBtn]),
   ]);
   const overlay = el('div', { class: 'modal-overlay' }, [dialog]);
   overlay.addEventListener('pointerdown', (e) => {

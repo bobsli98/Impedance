@@ -211,3 +211,20 @@
 .target-dev.xt-limit-dev {
   white-space: normal;
 }
+
+/* phones: no view title above the picture, so both keys move up and shrink */
+@media (max-width: 720px) {
+  .xt-app .view .legend {
+    top: 8px;
+  }
+  .xt-linekey {
+    top: 8px;
+    left: 8px;
+    padding: 5px 8px;
+    font-size: 10px;
+    gap: 2px;
+  }
+  .xt-linekey .lk-title {
+    display: none;
+  }
+}

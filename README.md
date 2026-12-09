@@ -268,7 +268,11 @@ Wirkung, die Grenzfälle, die Stetigkeit und die Zielsuche.
 
 Die Ansicht folgt der Geometrie mit einem animierten Auto-Zoom. Wer selbst zoomt
 (Mausrad, auf Touch-Geräten zwei Finger) oder verschiebt, schaltet ihn ab; `F`
-oder ein Doppelklick schaltet ihn wieder ein. Feldlinien beginnen nur an Leitern,
+oder ein Doppelklick schaltet ihn wieder ein. Ein Antippen oder ein Zittern von
+wenigen Pixeln gilt nicht als Verschieben. Schiebt eine Änderung alle Leiter aus
+dem Bild oder schrumpfen sie auf wenige Pixel, rahmt die Ansicht sie von selbst
+wieder ein. Verliert der Browser die WebGL-Fläche (GPU-Reset, Speicherdruck auf
+Handys), baut die Ansicht sie neu auf. Feldlinien beginnen nur an Leitern,
 die gerade im Bild liegen. Auf Handy und Tablet hängt beim Scrollen durch die
 Eingaben unten ein kleiner Chip mit dem aktuellen Ergebnis; ein Tipp darauf
 springt zurück nach oben. Bei Änderungen an Dicke, Ätzung oder Trapezform blendet sich eine
@@ -442,7 +446,8 @@ Leiterbahn-Tool.
   Anteil. Das macht sichtbar, wie viel Feld ein Guard oder ein größerer Abstand
   abfängt.
 - **Ziehen im Querschnitt:** Kanten ändern W, S und W_G; einen Leiter seitlich
-  ziehen ändert D (bei Nachbarlage den Versatz X).
+  ziehen ändert D (bei Nachbarlage den Versatz X). Zoomen, Verschieben,
+  Zwei-Finger-Zoom und das Wiedereinrahmen wie im Leiterbahn-Tool.
 - **Profile, Undo, Teilen-Link, JSON, PNG, Zusammenfassung** wie in den anderen
   Werkzeugen. Die Profil-Tabs zeigen NEXT und FEXT.
 
@@ -995,6 +1000,12 @@ markiert und zunächst abgewählt.
 - **HTML:** der Bericht als Datei.
 - **Projekt speichern / laden:** Lagenaufbau und alle Profile als JSON-Datei,
   z. B. zur Ablage beim Layout oder zur Weitergabe.
+- **Neues Projekt:** verwirft nach einer Rückfrage alle Profile aller Werkzeuge
+  und den Lagenaufbau; die Seite startet wie beim ersten Besuch. Einstellungen
+  (Einheit, Sprache, eingeklappte Abschnitte) bleiben. Eine Minute lang holt
+  „Rückgängig“ in der Meldung das alte Projekt zurück. Dasselbe steht im
+  Export-Menü jedes Werkzeugs, unter einer Trennlinie zusammen mit „Profil
+  zurücksetzen“ (nur das offene Profil, mit Strg+Z rückgängig).
 
 ## Gemeinsamer Lagenaufbau
 
@@ -1103,8 +1114,8 @@ Haftungsausschluss.
 ```
 src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt,
               Projekt und Profile, Verknüpfung, Übergabe zwischen den Werkzeugen
-              (handoff.ts), Bericht, CSV, Touchstone, Export-Dialog,
-              Seitenrahmen (Sprache, Fußzeile, Hinweis), Haftungsausschluss
+              (handoff.ts), Bericht, CSV, Touchstone, Export-Dialog, neues Projekt
+              (newProject.ts), Seitenrahmen (Sprache, Fußzeile, Hinweis), Haftungsausschluss
 src/i18n/     tl() und die englischen Texte
 site/         Build-Plugin der Website: deutsche Kopien, Themen- und Info-Seiten, SEO, Offline
 src/core/     Leiterbahn: Geometrie, Netz, FEM, Modalanalyse, Formeln, Sweep/Ziel/Toleranz,

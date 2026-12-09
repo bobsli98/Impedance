@@ -2,7 +2,7 @@ import type { FieldData, Params, Structure, TraceShape } from '../core/types';
 import { buildStructure, traceCorners, maskPolygon, trapWidths, isDiff, effH2, etchDelta } from '../core/structure';
 import type { Store, ViewMode } from '../app/store';
 import { fmtLen, UNIT_LABEL, fmt } from '../app/units';
-import { FieldGL } from './fieldGL';
+import { FieldGL, PAN_SLOP } from './fieldGL';
 import { scalarField, contourSegments, SampleGrid, fieldLines, potentialRange, modeVoltage, type FieldLine, type ScalarField } from './fieldTools';
 import { cssGradient } from './colormaps';
 import { el } from './dom';
@@ -73,7 +73,7 @@ export class CrossSectionView {
   private animT = 0;
   private animRaf = 0;
   private dpr = 1;
-  private drag: null | { kind: 'pan' | 'handle'; id?: string; sx: number; sy: number; cam: Cam; p0: Params; axis?: 'x' | 'y' } = null;
+  private drag: null | { kind: 'pan' | 'handle'; id?: string; sx: number; sy: number; cam: Cam; p0: Params; axis?: 'x' | 'y'; moved?: boolean } = null;
   onDragEnd: () => void = () => {};
   onAutoFitChange: (on: boolean) => void = () => {};
 
@@ -108,6 +108,7 @@ export class CrossSectionView {
     for (const ev of ['pointerdown', 'wheel', 'dblclick'] as const) this.cutBox.addEventListener(ev, (e) => e.stopPropagation());
     this.root = el('div', { class: 'view' }, [glCanvas, this.overlay, this.legend, this.tooltip, this.status, this.cutBox]);
     this.gl = new FieldGL(glCanvas);
+    this.gl.onRestored = () => this.render();
     this.ctx = this.overlay.getContext('2d')!;
     new ResizeObserver(() => this.resize()).observe(this.root);
     this.bindEvents();
@@ -134,6 +135,9 @@ export class CrossSectionView {
         const t = this.fitTarget();
         if (t.scale < this.cam.scale * 0.92) this.animateTo({ ...t, scale: t.scale * 0.85 });
       }
+    } else if (!first && !this.store.interacting && this.lostFromView()) {
+      // framed by hand, and the change took the conductors out of sight: frame them again
+      this.fit();
     }
     this.render();
   }
@@ -319,6 +323,27 @@ export class CrossSectionView {
   }
 
   // ------------------------------------------------------------ geometry helpers
+  /**
+   * The conductors are out of the picture, or only a speck in it (after the
+   * user zoomed or panned and a value then moved or shrank them a lot).
+   */
+  private lostFromView(): boolean {
+    const c = this.cam;
+    const px = (x: number) => (x - c.cx) * c.scale + c.w / 2;
+    const py = (y: number) => c.h / 2 - (y - c.cy) * c.scale;
+    let seen = 0, wMax = 0, hMax = 0;
+    for (const tr of this.st.traces) {
+      const hw = Math.max(tr.wb, tr.wt) / 2;
+      const x0 = px(tr.cx - hw), x1 = px(tr.cx + hw), y0 = py(tr.yb + tr.t), y1 = py(tr.yb);
+      if (x1 >= 0 && x0 <= c.w && y1 >= 0 && y0 <= c.h) seen++;
+      wMax = Math.max(wMax, x1 - x0);
+      hMax = Math.max(hMax, y1 - y0);
+    }
+    if (!this.st.traces.length) return false;
+    // none in the picture, or each smaller than a few pixels
+    return seen === 0 || (wMax < 4 && hMax < 4);
+  }
+
   private focusBox(): { x0: number; x1: number; y0: number; y1: number; minW: number } {
     const st = this.st;
     let x0 = Infinity, x1 = -Infinity, yTop = 0;
@@ -1512,6 +1537,9 @@ export class CrossSectionView {
       if (this.drag) {
         const d = this.drag;
         if (d.kind === 'pan') {
+          // a tap or a jitter of a few pixels is no pan: it would end the automatic framing
+          if (!d.moved && Math.hypot(x - d.sx, y - d.sy) < PAN_SLOP) return;
+          d.moved = true;
           this.cam.cx = d.cam.cx - (x - d.sx) / this.cam.scale;
           this.cam.cy = d.cam.cy + (y - d.sy) / this.cam.scale;
           this.setAutoFit(false);

@@ -5,6 +5,7 @@ import { el } from '../ui/dom';
 import { lang, tl, type Lang } from '../i18n';
 import { DISCLAIMER, DISCLAIMER_SHORT } from './disclaimer';
 import { SITE } from '../site.config';
+import { offerProjectUndo } from './newProject';
 
 const ACK_KEY = 'disclaimer-ack';
 const ACK_VERSION = '1';
@@ -118,4 +119,5 @@ export function sitePage(app: HTMLElement, title: string): void {
   firstVisitNotice();
   analytics();
   offline();
+  offerProjectUndo();
 }

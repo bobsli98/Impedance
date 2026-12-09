@@ -25,6 +25,9 @@ void main() {
   frag = vec4(texture(uLut, vec2(t, 0.5)).rgb, 1.0);
 }`;
 
+/** pixels a pointer has to move on a field view before it pans (a tap must not end the automatic framing) */
+export const PAN_SLOP = 4;
+
 export class FieldGL {
   readonly canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext | null;
@@ -39,11 +42,36 @@ export class FieldGL {
   private lutName = '';
   ok = false;
 
+  /** what was uploaded last: a lost context is rebuilt from it */
+  private last: { xy?: Float32Array; tri?: Uint32Array; values?: Float32Array; lut?: Colormap | 'diverging' } = {};
+  /** called when the browser has given back a lost context: draw again */
+  onRestored: () => void = () => {};
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    // the browser may drop the context (GPU reset, memory pressure on phones): keep it restorable and rebuild then
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.ok = false;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.init();
+      const l = this.last;
+      if (l.xy && l.tri) this.setMesh(l.xy, l.tri, this.origin);
+      if (l.values) this.setValues(l.values);
+      if (l.lut) {
+        this.lutName = '';
+        this.setColormap(l.lut);
+      }
+      this.onRestored();
+    });
     this.gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
-    if (!this.gl) return;
+    this.init();
+  }
+
+  private init(): void {
     const gl = this.gl;
+    if (!gl || gl.isContextLost()) return;
     const sh = (type: number, src: string) => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src);
@@ -73,14 +101,17 @@ export class FieldGL {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
     gl.bindVertexArray(null);
     this.lut = gl.createTexture();
+    this.nIdx = 0;
     this.ok = true;
   }
 
   setMesh(xy: Float32Array, tri: Uint32Array, origin: [number, number]): void {
-    const gl = this.gl;
-    if (!gl) return;
-    // positions relative to an origin to keep float32 precision
+    this.last.xy = xy;
+    this.last.tri = tri;
     this.origin = origin;
+    const gl = this.gl;
+    if (!gl || !this.ok) return;
+    // positions relative to an origin to keep float32 precision
     const rel = new Float32Array(xy.length);
     for (let i = 0; i < xy.length; i += 2) {
       rel[i] = xy[i] - origin[0];
@@ -96,15 +127,17 @@ export class FieldGL {
   }
 
   setValues(v: Float32Array): void {
+    this.last.values = v;
     const gl = this.gl;
-    if (!gl) return;
+    if (!gl || !this.ok) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.valBuf);
     gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW);
   }
 
   setColormap(name: Colormap | 'diverging'): void {
+    this.last.lut = name;
     const gl = this.gl;
-    if (!gl || name === this.lutName) return;
+    if (!gl || !this.ok || name === this.lutName) return;
     this.lutName = name;
     gl.bindTexture(gl.TEXTURE_2D, this.lut);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, colormapTexture(name));
@@ -127,7 +160,7 @@ export class FieldGL {
    */
   draw(view: { cx: number; cy: number; scale: number; w: number; h: number }, range: [number, number], bands = 0): void {
     const gl = this.gl;
-    if (!gl || !this.prog) return;
+    if (!gl || !this.prog || !this.ok) return;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -150,7 +183,7 @@ export class FieldGL {
 
   clear(): void {
     const gl = this.gl;
-    if (!gl) return;
+    if (!gl || !this.ok) return;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
   }

@@ -1582,4 +1582,12 @@ export const EN: Record<string, string> = {
   "Nach oben zum Ergebnis": "Up to the result",
   "Links mit „+ Leiterbahn“, „+ Via“, „+ Leitung“ oder „+ Bauteil“ anfügen": "Add on the left with “+ Trace”, “+ Via”, “+ Line” or “+ Component”",
   "Elemente mit den Knöpfen „+ …“ anfügen": "Add elements with the “+ …” buttons",
+  "Export, Import und Zurücksetzen": "Export, import and reset",
+  "Neues Projekt (alles zurücksetzen) …": "New project (reset everything) …",
+  "Alle Profile und den Lagenaufbau verwerfen und neu beginnen": "Discard all profiles and the stackup and start over",
+  "Neues Projekt …": "New project …",
+  "Neues Projekt beginnen? Alle {0} Profile aller Werkzeuge und der Lagenaufbau gehen auf die Standardwerte zurück. Einstellungen wie Einheit und Sprache bleiben. Wer das Projekt noch braucht, sichert es vorher unter „Profile & Export“ mit „Projekt speichern“.": "Start a new project? All {0} profiles of all tools and the stackup go back to the defaults. Settings such as unit and language stay. If you still need the project, save it first under “Profiles & export” with “Save project”.",
+  "Altes Projekt wiederhergestellt": "Previous project restored",
+  "Neues Projekt begonnen": "New project started",
+  "Rückgängig": "Undo",
 };

@@ -25,6 +25,7 @@ import { takeHandoff } from '../suite/handoff';
 import { readNetLink, type NetLink } from '../suite/netLink';
 import { isUntouched } from '../suite/reportData';
 import { openProjectDialog } from '../suite/exportDialog';
+import { startNewProject } from '../suite/newProject';
 import { channelRow } from '../suite/reportData';
 import { loadStackup, STACK_STORAGE_KEY, type Stackup } from '../suite/stackup';
 import { tl } from '../i18n';
@@ -280,6 +281,7 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', { type: 'button', onclick: () => importJSON() }, [icon('upload'), tl('Kanal ins Profil laden (JSON)')]),
   el('button', { type: 'button', onclick: () => download(tl('kanal.svg'), view.exportSVG(), 'image/svg+xml') }, [icon('image'), tl('Ansicht als SVG')]),
   el('button', { type: 'button', onclick: () => copySummary() }, [icon('copy'), tl('Zusammenfassung kopieren')]),
+  el('div', { class: 'menu-sep', role: 'separator' }),
   el('button', {
     type: 'button',
     onclick: () => {
@@ -287,8 +289,9 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
       toast(tl('Kanal geleert – Strg+Z macht es rückgängig'));
     },
   }, [icon('reset'), tl('Kanal leeren')]),
+  el('button', { type: 'button', onclick: () => startNewProject() }, [icon('reset'), tl('Neues Projekt (alles zurücksetzen) …')]),
 ]);
-const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: 'Export' }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
+const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Export, Import und Zurücksetzen') }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   exportMenu.classList.toggle('hidden');

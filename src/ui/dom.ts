@@ -76,13 +76,26 @@ export function toggle(label: string, get: () => boolean, set: (v: boolean) => v
   return { root, sync };
 }
 
-export function toast(msg: string, kind: 'ok' | 'err' = 'ok', ms = 2600): void {
+/** A short message; with `action` it carries a button (e.g. undo) and stays a little longer. */
+export function toast(msg: string, kind: 'ok' | 'err' = 'ok', ms = 2600, action?: { label: string; run: () => void }): void {
   let host = document.querySelector('.toasts');
   if (!host) {
     host = el('div', { class: 'toasts' });
     document.body.append(host);
   }
   const t = el('div', { class: 'toast ' + kind }, [msg]);
+  if (action) {
+    t.append(
+      el('button', {
+        type: 'button',
+        class: 'toast-act',
+        onclick: () => {
+          t.remove();
+          action.run();
+        },
+      }, [action.label]),
+    );
+  }
   host.append(t);
   setTimeout(() => t.classList.add('out'), ms);
   setTimeout(() => t.remove(), ms + 500);

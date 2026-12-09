@@ -5,7 +5,7 @@
 import type { FieldData, Structure, TraceShape } from '../../core/types';
 import { traceCorners, maskPolygon, trapWidths, effH2, etchDelta } from '../../core/structure';
 import { fmtLen, UNIT_LABEL, fmt } from '../../app/units';
-import { FieldGL } from '../../ui/fieldGL';
+import { FieldGL, PAN_SLOP } from '../../ui/fieldGL';
 import { scalarField, contourSegments, SampleGrid, potentialRange, type ScalarField } from '../../ui/fieldTools';
 import { cssGradient } from '../../ui/colormaps';
 import { el } from '../../ui/dom';
@@ -78,7 +78,7 @@ export class XCrossView {
   private first = true;
   /** label boxes drawn in this frame (dimensions move up instead of overlapping) */
   private placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
-  private drag: null | { kind: 'pan' | 'handle'; id?: string; sx: number; sy: number; cam: Cam; p0: XParams; xs0?: XStructure } = null;
+  private drag: null | { kind: 'pan' | 'handle'; id?: string; sx: number; sy: number; cam: Cam; p0: XParams; xs0?: XStructure; moved?: boolean } = null;
   onDragEnd: () => void = () => {};
   onAutoFitChange: (on: boolean) => void = () => {};
 
@@ -93,6 +93,7 @@ export class XCrossView {
     this.status = el('div', { class: 'view-status' });
     this.root = el('div', { class: 'view' }, [glCanvas, this.overlay, this.legend, this.lineKey, this.tooltip, this.status]);
     this.gl = new FieldGL(glCanvas);
+    this.gl.onRestored = () => this.render();
     this.ctx = this.overlay.getContext('2d')!;
     new ResizeObserver(() => this.resize()).observe(this.root);
     this.bindEvents();
@@ -121,6 +122,10 @@ export class XCrossView {
         const t = this.fitTarget();
         if (t.scale < this.cam.scale * 0.92) this.animateTo({ ...t, scale: t.scale * 0.85 });
       }
+    } else if (!this.first && !this.store.interacting && this.lostFromView()) {
+      // framed by hand, and the change took the conductors out of sight: frame them again
+      this.setAutoFit(true);
+      this.animateTo(this.fitTarget());
     }
     this.first = false;
     this.gridDirty = true;
@@ -227,6 +232,27 @@ export class XCrossView {
   }
 
   // ------------------------------------------------------------ geometry helpers
+  /**
+   * The conductors are out of the picture, or only a speck in it (after the
+   * user zoomed or panned and a value then moved or shrank them a lot).
+   */
+  private lostFromView(): boolean {
+    const c = this.cam;
+    const px = (x: number) => (x - c.cx) * c.scale + c.w / 2;
+    const py = (y: number) => c.h / 2 - (y - c.cy) * c.scale;
+    let seen = 0, wMax = 0, hMax = 0;
+    for (const tr of this.st.traces) {
+      const hw = Math.max(tr.wb, tr.wt) / 2;
+      const x0 = px(tr.cx - hw), x1 = px(tr.cx + hw), y0 = py(tr.yb + tr.t), y1 = py(tr.yb);
+      if (x1 >= 0 && x0 <= c.w && y1 >= 0 && y0 <= c.h) seen++;
+      wMax = Math.max(wMax, x1 - x0);
+      hMax = Math.max(hMax, y1 - y0);
+    }
+    if (!this.st.traces.length) return false;
+    // none in the picture, or each smaller than a few pixels
+    return seen === 0 || (wMax < 4 && hMax < 4);
+  }
+
   private focusBox(): { x0: number; x1: number; y0: number; y1: number; minW: number } {
     const st = this.st;
     let x0 = Infinity, x1 = -Infinity, yTop = 0;
@@ -922,28 +948,57 @@ export class XCrossView {
   // ------------------------------------------------------------ interaction
   private bindEvents(): void {
     const c = this.overlay;
+    /** the world point (wx, wy) at the screen point (mx, my), at this scale */
+    const zoomTo = (mx: number, my: number, scale: number, wx: number, wy: number) => {
+      this.cam.scale = Math.min(1e6, Math.max(2, scale));
+      this.cam.cx = wx - (mx - this.cam.w / 2) / this.cam.scale;
+      this.cam.cy = wy + (my - this.cam.h / 2) / this.cam.scale;
+      this.setAutoFit(false);
+      this.gridDirty = true;
+      this.render();
+    };
     c.addEventListener(
       'wheel',
       (e) => {
         e.preventDefault();
         const r = c.getBoundingClientRect();
         const mx = e.clientX - r.left, my = e.clientY - r.top;
-        const wx = this.sx(mx), wy = this.sy(my);
-        const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
-        this.cam.scale = Math.min(1e6, Math.max(2, this.cam.scale * f));
-        this.cam.cx = wx - (mx - this.cam.w / 2) / this.cam.scale;
-        this.cam.cy = wy + (my - this.cam.h / 2) / this.cam.scale;
-        this.setAutoFit(false);
-        this.gridDirty = true;
-        this.render();
+        zoomTo(mx, my, this.cam.scale * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), this.sx(mx), this.sy(my));
       },
       { passive: false },
     );
+
+    // two fingers: pinch to zoom about the point between them, which follows the fingers
+    const touch = new Map<number, { x: number; y: number }>();
+    let pinch: { d: number; scale: number; wx: number; wy: number } | null = null;
+    const twoFingers = () => {
+      const [a, b] = [...touch.values()];
+      return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    };
+
     c.addEventListener('pointerdown', (e) => {
       const r = c.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
+      try {
+        c.setPointerCapture(e.pointerId);
+      } catch {
+        /* a pointer that is already gone */
+      }
+      if (e.pointerType === 'touch') touch.set(e.pointerId, { x, y });
+      if (touch.size === 2) {
+        // the second finger: a drag the first one started is over, the pinch begins
+        if (this.drag?.kind === 'handle') {
+          this.store.interacting = false;
+          this.settle();
+          this.onDragEnd();
+        }
+        this.drag = null;
+        const f = twoFingers();
+        pinch = { d: f.d, scale: this.cam.scale, wx: this.sx(f.mx), wy: this.sy(f.my) };
+        return;
+      }
+      if (pinch) return;
       const h = this.handles.find((hh) => hh.hit(x, y));
-      c.setPointerCapture(e.pointerId);
       if (h && e.button === 0) {
         this.drag = { kind: 'handle', id: h.id, sx: x, sy: y, cam: { ...this.cam }, p0: { ...this.store.params }, xs0: this.xs };
         this.store.interacting = true;
@@ -955,9 +1010,20 @@ export class XCrossView {
     c.addEventListener('pointermove', (e) => {
       const r = c.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
+      if (touch.has(e.pointerId)) touch.set(e.pointerId, { x, y });
+      if (pinch) {
+        if (touch.size >= 2) {
+          const f = twoFingers();
+          zoomTo(f.mx, f.my, (pinch.scale * f.d) / pinch.d, pinch.wx, pinch.wy);
+        }
+        return;
+      }
       if (this.drag) {
         const d = this.drag;
         if (d.kind === 'pan') {
+          // a tap or a jitter of a few pixels is no pan: it would end the automatic framing
+          if (!d.moved && Math.hypot(x - d.sx, y - d.sy) < PAN_SLOP) return;
+          d.moved = true;
           this.cam.cx = d.cam.cx - (x - d.sx) / this.cam.scale;
           this.cam.cy = d.cam.cy + (y - d.sy) / this.cam.scale;
           this.setAutoFit(false);
@@ -972,7 +1038,13 @@ export class XCrossView {
       c.title = h ? h.title : '';
       this.drawOverlay();
     });
-    const end = () => {
+    const end = (e: PointerEvent) => {
+      touch.delete(e.pointerId);
+      if (pinch) {
+        // the pinch ends with the last finger (one lifted first does not start a pan)
+        if (touch.size === 0) pinch = null;
+        return;
+      }
       if (!this.drag) return;
       const wasHandle = this.drag.kind === 'handle';
       this.drag = null;

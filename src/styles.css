@@ -1301,6 +1301,11 @@ table.mini th {
 .menu button:hover {
   background: rgba(255, 255, 255, 0.06);
 }
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line2);
+}
 .toasts {
   position: fixed;
   bottom: 18px;
@@ -1319,6 +1324,20 @@ table.mini th {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   animation: tin 0.2s ease-out;
   transition: opacity 0.4s, transform 0.4s;
+}
+.toast-act {
+  margin-left: 12px;
+  padding: 2px 8px;
+  border: 1px solid #2c4a60;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.toast-act:hover {
+  background: rgba(103, 212, 255, 0.1);
 }
 .toast.err {
   border-color: rgba(248, 113, 113, 0.6);
