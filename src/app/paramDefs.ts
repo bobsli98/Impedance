@@ -1,12 +1,12 @@
 import type { Params } from '../core/types';
-import { isDiff, hatchOn } from '../core/structure';
+import { isDiff, hatchOn, hasCpw } from '../core/structure';
 import { DEFAULT_PARAMS } from './defaults';
 import { tl } from '../i18n';
 
 export type NumKey =
   | 'w' | 's' | 't' | 'etchDelta' | 'etchAngle' | 'etchFactor'
   | 'h1' | 'er1' | 'h2' | 'er2' | 'hs' | 'ers' | 'offset' | 'maskEr' | 'c1' | 'c2' | 'c3'
-  | 'hatchPitch' | 'hatchBar' | 'hatchOffset' | 'hatchBackH' | 'hatchBackEr';
+  | 'hatchPitch' | 'hatchBar' | 'hatchOffset' | 'hatchBackH' | 'hatchBackEr' | 'cpwG' | 'cpwGL' | 'cpwW';
 
 export type ParamKind = 'len' | 'er' | 'angle' | 'factor';
 
@@ -144,6 +144,21 @@ export const NUM_DEFS: NumDef[] = [
     visible: (p) => p.topology === 'microstrip' && p.mask && isDiff(p), sweepable: true, dim: 'c3',
   },
   {
+    key: 'cpwG', kind: 'len', min: 0.03, max: 2, log: true, hardMin: 0.005, hardMax: 50,
+    symbol: (p) => (p.cpwLeft === 'same' ? 'G' : 'G_R'), label: (p) => (p.cpwLeft === 'same' ? tl('Abstand zur Masse') : tl('Abstand zur Masse rechts')),
+    visible: hasCpw, sweepable: true, dim: 'cpwG',
+  },
+  {
+    key: 'cpwGL', advanced: true, kind: 'len', min: 0.03, max: 2, log: true, hardMin: 0.005, hardMax: 50,
+    symbol: () => 'G_L', label: () => tl('Abstand zur Masse links'),
+    visible: (p) => hasCpw(p) && p.cpwLeft === 'other', sweepable: true, dim: 'cpwGL',
+  },
+  {
+    key: 'cpwW', advanced: true, kind: 'len', min: 0.1, max: 5, log: true, hardMin: 0.01, hardMax: 50,
+    symbol: () => 'W_G', label: () => tl('Breite der Massestreifen'),
+    visible: hasCpw, sweepable: true, dim: 'cpwW',
+  },
+  {
     key: 'hatchPitch', kind: 'len', min: 0.1, max: 3, log: true, hardMin: 0.02, hardMax: 20,
     symbol: () => 'P', label: () => tl('Raster (Mitte–Mitte)'),
     visible: hatched, sweepable: true, dim: 'hatch',
@@ -203,7 +218,8 @@ export function sanitize(p: Params): void {
   oneOf('widthRef', ['base', 'mid', 'narrow'], 'base');
   oneOf('traceOn', ['lower', 'upper'], 'lower');
   oneOf('hatch', ['off', 'bottom', 'top', 'both'], 'off');
+  oneOf('cpwLeft', ['same', 'other', 'none'], 'same');
   if (p.hatchAngle !== 90) p.hatchAngle = 45;
-  for (const k of ['diff', 'symmetric', 'coreBetween', 'mask', 'hatchBackGnd'] as const) p[k] = !!p[k];
+  for (const k of ['diff', 'symmetric', 'coreBetween', 'mask', 'hatchBackGnd', 'cpw'] as const) p[k] = !!p[k];
   if (p.topology === 'broadside') p.diff = true;
 }

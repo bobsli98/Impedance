@@ -57,6 +57,15 @@ export interface Params {
   hatchBackH: number;
   hatchBackEr: number;
   hatchBackGnd: boolean;
+  /** coplanar ground: a ground strip on the trace's own layer, left and right (not broadside) */
+  cpw: boolean;
+  /** gap from the outer trace edge to the ground strip (reference side, like S); on the right when the left differs */
+  cpwG: number;
+  /** the left strip: at the same gap, at a gap of its own (cpwGL), or none (ground on one side only) */
+  cpwLeft: 'same' | 'other' | 'none';
+  cpwGL: number;
+  /** width of each ground strip */
+  cpwW: number;
 }
 
 /** where a dielectric lies: on the reference side of the trace (H₁), on the far side (H₂), between the two traces of a broadside pair (Hₛ) */

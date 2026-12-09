@@ -78,6 +78,8 @@ export function sanitizeX(raw: unknown): XParams {
   }
   // the solder mask between the traces is the coat over the substrate here
   p.c3 = p.c1;
+  // coplanar ground of the trace tool: here a guard trace between the lines takes its place
+  p.cpw = false;
   return p as unknown as XParams;
 }
 

@@ -1,9 +1,10 @@
 import { describe, test, expect } from 'vitest';
 import { readIpc2581, fileText } from '../src/board/ipc2581';
 import { loadBoard } from '../src/board/load';
-import { findPairs } from '../src/board/analyze';
-import { at } from '../src/board/raster';
-import { evaluate, procOf, reflection, stubReflection, reflLimit, stitchReach, CAP_REACH, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
+import { findPairs, makeSide, planeNets, FAR, SIDE_WIDE } from '../src/board/analyze';
+import { makeEdges } from '../src/board/edges';
+import { at, makeGrid, paintLayers } from '../src/board/raster';
+import { evaluate, coplanarOf, procOf, reflection, stubReflection, reflLimit, stitchReach, CAP_REACH, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
 import { issueText } from '../src/board/texts';
 import { boardCSV, boardReportHTML, sortedNets } from '../src/board/export';
 import { spanDiel, layerZ } from '../src/suite/stackup';
@@ -156,6 +157,22 @@ describe('IPC-2581 reader', () => {
     expect(await fileText(await zip(files, 0))).toBe(text);
     expect(await fileText(await zip(files, 8))).toBe(text);
     await expect(fileText(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0, 0, 0]).buffer)).rejects.toThrow(/ZIP/);
+  });
+
+  test('KiCad: its specs named <layer>_1 and referred to as SPEC_<layer>', () => {
+    const t = fourLayer(line('SIG', 2, 5, 18, 5), plane('GND'), '', plane('GND'))
+      .replace('<Spec name="PP">', '<Spec name="PP_1">')
+      .replace('<Spec name="CO">', '<Spec name="CO_1">')
+      .replace(/<SpecRef id="(PP|CO)"\/>/g, '<SpecRef id="SPEC_$1"/>');
+    const b = readIpc2581(t);
+    expect(b.stack.diel.map((x) => x.er)).toEqual([4, 4, 4]);
+  });
+
+  test('a large pad (a plug contact, an edge finger) does not make its net a plane', () => {
+    const b = readIpc2581(fourLayer(line('USB_D+', 2, 5, 12, 5) + smdPad('USB_D+', 12, 5, 1.1, 7.75), plane('GND'), '', plane('GND')));
+    const planes = planeNets(b);
+    expect(planes.has(b.nets.indexOf('GND'))).toBe(true);
+    expect(planes.has(b.nets.indexOf('USB_D+'))).toBe(false);
   });
 
   test('other files are refused', () => {
@@ -340,6 +357,96 @@ describe('solder mask', () => {
     // no mask where it has no thickness; εeff unchanged without air above
     expect(new ZModel(stack, { etch: 0, mask: { c1: 0, c2: 0, er: 3.5 } }).mask).toBeNull();
     expect(maskEeff(4.2, 4.2, mask, 0.3, 0.2)).toBe(4.2);
+  });
+});
+
+describe('coplanar ground', () => {
+  // SIG (0.25 mm) on TOP between two GND areas of the same layer, 0.147 mm from its edges, over the GND plane
+  const board = (g: number | null) =>
+    head('MILLIMETER', lay('TOP', 'SIGNAL') + lay('GND', 'PLANE')) +
+    `<Step name="s"><Profile>${rect(0, 0, 30, 20)}</Profile>` +
+    `<LayerFeature layerRef="TOP">${line('SIG', 2, 10, 28, 10)}` +
+    (g === null
+      ? ''
+      : `<Set net="GND"><Features><Location x="0" y="0"/><Contour>${rect(1, 10.125 + g, 29, 13)}</Contour></Features></Set>` +
+        `<Set net="GND"><Features><Location x="0" y="0"/><Contour>${rect(1, 7, 29, 9.875 - g)}</Contour></Features></Set>`) +
+    `</LayerFeature><LayerFeature layerRef="GND"><Set net="GND"><Features><Location x="0" y="0"/><Contour>${rect(0, 0, 30, 20)}</Contour></Features></Set></LayerFeature></Step>` +
+    tail;
+  const fem = (p: Partial<Params>) => {
+    const q = { ...DEFAULT_PARAMS, ...p } as Params;
+    sanitize(q);
+    return headline(compute(q, [2, 3]).best);
+  };
+
+  test('the gap is measured on the drawn outline, not to the raster cell', () => {
+    const b = readIpc2581(board(0.147));
+    // a coarse raster, as a large board gets it
+    const g = makeGrid(b.bbox, b.copper.length, 2e4);
+    expect(g.c).toBeGreaterThanOrEqual(0.15);
+    const r = paintLayers(b, g, b.copper.map(() => -1));
+    const sig = b.nets.indexOf('SIG'), gnd = b.nets.indexOf('GND');
+    const raster = makeSide(g, r), exact = makeSide(g, r, makeEdges(b));
+    for (const x of [5.03, 11.4, 20.77]) {
+      for (const [ny, side] of [[1, raster], [-1, raster], [1, exact], [-1, exact]] as const) {
+        const [gap, net, wd] = side(0, x, 10, 0, ny, 1, 0, 0.25, sig, -1, 0.125);
+        if (side === exact) {
+          expect(gap).toBeCloseTo(0.145, 9);
+          expect(net).toBe(gnd);
+          expect(wd).toBe(SIDE_WIDE);
+        } else expect(gap >= FAR || Math.abs(gap / g.c - Math.round(gap / g.c)) < 1e-6).toBe(true);
+      }
+    }
+  });
+
+  test('a trace between ground areas is found coplanar, and the model follows the solver', () => {
+    const d = loadBoard(board(0.147), 't');
+    const { stack } = stackFromFile(d.layers, d.stack);
+    const sig = d.nets.indexOf('SIG');
+    const model = new ZModel(stack);
+    const cpw = coplanarOf(d, model);
+    let n = 0;
+    for (let i = 0; i < d.runs.n; i++) {
+      const s = d.runs.seg[i];
+      if (d.traces.net[s] !== sig || d.runs.t1[i] - d.runs.t0[i] < 0.5) continue;
+      n++;
+      // the gap on the model's grid (a few per cent), both sides, the areas wide
+      const c = cpw[i]!;
+      expect(c.g).toBeCloseTo(0.145, 2);
+      expect(c.g2).toBe(c.g);
+      expect(c.wg).toBe(SIDE_WIDE);
+      const st: Stretch = { layer: 0, w: d.traces.w[s], refA: d.runs.refA[i], refB: d.runs.refB[i], gap: -1, pw: 0, cpw: c };
+      const p = traceParams(stack, st)!;
+      expect(p).toMatchObject({ cpw: true, cpwLeft: 'same', cpwG: c.g });
+      const on = model.get(0, st.w, st.refA, st.refB, -1, 0, cpw[i]).z, off = model.get(0, st.w, st.refA, st.refB, -1, 0).z;
+      // the ground beside lowers Z clearly; the layout's formula is within a few per cent of the solver
+      expect(on / off).toBeLessThan(0.9);
+      const solver = fem(p) / fem({ ...p, cpw: false });
+      expect(Math.abs(on / off - solver)).toBeLessThan(0.025);
+    }
+    expect(n).toBeGreaterThan(0);
+    // the solver takes the longest of the trace's cross-sections with ground; a short one next to it is scaled to it
+    const i0 = cpw.findIndex((c) => c);
+    const s0 = d.runs.seg[i0], w = d.traces.w[s0], rA = d.runs.refA[i0], rB = d.runs.refB[i0];
+    const c0 = cpw[i0]!, c1 = { ...c0, g: c0.g * 1.1 }, c2 = { ...c0, g: c0.g * 2 };
+    const f0 = model.get(0, w, rA, rB, -1, 0, c0).z, f1 = model.get(0, w, rA, rB, -1, 0, c1).z;
+    const solved = new ZModel(stack, 0, new Map([[zKey(0, w, rA, rB, -1, 0, c0), f0 * 1.02]]));
+    expect(solved.get(0, w, rA, rB, -1, 0, c0).z).toBeCloseTo(f0 * 1.02, 9);
+    expect(solved.source(0, w, rA, rB, -1, 0, c0)).toBe('solver');
+    expect(solved.get(0, w, rA, rB, -1, 0, c1).z).toBeCloseTo(f1 * 1.02, 9);
+    expect(solved.source(0, w, rA, rB, -1, 0, c1)).toBe('scaled');
+    // not across geometries: ground much farther, or another width, keeps the formula
+    expect(solved.get(0, w, rA, rB, -1, 0, c2).z).toBeCloseTo(model.get(0, w, rA, rB, -1, 0, c2).z, 9);
+    expect(solved.source(0, w, rA, rB, -1, 0, c2)).toBe('formula');
+    expect(solved.get(0, w * 1.5, rA, rB, -1, 0, c1).z).toBeCloseTo(model.get(0, w * 1.5, rA, rB, -1, 0, c1).z, 9);
+    expect(solved.source(0, w * 1.5, rA, rB, -1, 0, c1)).toBe('formula');
+    // the cuts: of the short ones with ground only the longest of their trace
+    const cuts = cutsOf(d, cpw.map((c, i) => (c && i === i0 ? c1 : c)), 1e9);
+    const withGnd = cuts.filter((c) => c.s.cpw);
+    expect(new Set(withGnd.map((c) => c.key.split('|').slice(0, 6).join('|'))).size).toBe(withGnd.length);
+    expect(cutsOf(d, cpw, 0).filter((c) => c.s.cpw).length).toBeGreaterThanOrEqual(withGnd.length);
+    // without the areas: nothing coplanar
+    const d0 = loadBoard(board(null), 't');
+    expect(coplanarOf(d0, new ZModel(stackFromFile(d0.layers, d0.stack).stack)).every((c) => c === null)).toBe(true);
   });
 });
 

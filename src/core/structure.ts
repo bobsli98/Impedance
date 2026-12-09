@@ -42,8 +42,12 @@ export function trapWidths(p: Params, w: number): { base: number; narrow: number
 /** Can the topology carry a hatched upper plane? */
 export const hasTopPlane = (p: Pick<Params, 'topology'>): boolean => p.topology === 'stripline' || p.topology === 'broadside';
 
-/** Which planes are hatched (the upper one only where there is one). */
-export function hatchedPlanes(p: Pick<Params, 'topology' | 'hatch'>): { bottom: boolean; top: boolean } {
+/** Ground strips on the trace layer (coplanar ground)? Not with a broadside pair. */
+export const hasCpw = (p: Pick<Params, 'topology'> & { cpw?: boolean }): boolean => !!p.cpw && p.topology !== 'broadside';
+
+/** Which planes are hatched (the upper one only where there is one). With coplanar ground the planes are solid. */
+export function hatchedPlanes(p: Pick<Params, 'topology' | 'hatch'> & { cpw?: boolean }): { bottom: boolean; top: boolean } {
+  if (hasCpw(p)) return { bottom: false, top: false };
   const h = p.hatch ?? 'off';
   // with a single plane (microstrip, embedded) every hatch setting means that plane
   if (!hasTopPlane(p)) return { bottom: h !== 'off', top: false };
@@ -51,7 +55,7 @@ export function hatchedPlanes(p: Pick<Params, 'topology' | 'hatch'>): { bottom: 
 }
 
 /** "gehacht 45°", "oben gehacht 90°", … or null for solid planes */
-export function hatchLabel(p: Pick<Params, 'topology' | 'hatch' | 'hatchAngle'>): string | null {
+export function hatchLabel(p: Pick<Params, 'topology' | 'hatch' | 'hatchAngle'> & { cpw?: boolean }): string | null {
   const h = hatchedPlanes(p);
   if (!h.bottom && !h.top) return null;
   const where = !hasTopPlane(p) ? '' : h.bottom && h.top ? tl('beide ') : h.top ? tl('oben ') : tl('unten ');
@@ -59,7 +63,7 @@ export function hatchLabel(p: Pick<Params, 'topology' | 'hatch' | 'hatchAngle'>)
 }
 
 /** Is a plane hatched (the hatch settings apply)? */
-export const hatchOn = (p: Pick<Params, 'topology' | 'hatch'>): boolean => {
+export const hatchOn = (p: Pick<Params, 'topology' | 'hatch'> & { cpw?: boolean }): boolean => {
   const h = hatchedPlanes(p);
   return h.bottom || h.top;
 };
@@ -73,7 +77,7 @@ export function effH2(p: Params): number {
   return p.topology === 'stripline' && p.symmetric ? p.h1 : p.h2;
 }
 
-function makeTrace(p: Params, w: number, cx: number, yb: number, baseDown: boolean, cond: number): TraceShape {
+function makeTrace(p: Params, w: number, cx: number, yb: number, baseDown: boolean, cond: number, ground = false): TraceShape {
   const { base, narrow } = trapWidths(p, w);
   return {
     cx,
@@ -82,6 +86,7 @@ function makeTrace(p: Params, w: number, cx: number, yb: number, baseDown: boole
     wb: baseDown ? base : narrow,
     wt: baseDown ? narrow : base,
     cond,
+    ...(ground ? { ground: true } : {}),
   };
 }
 
@@ -164,18 +169,33 @@ export function buildStructure(p: Params): Structure {
     }
   }
 
-  // centre the trace group horizontally (only matters for asymmetric widths)
+  // coplanar ground: a grounded strip on each side, on the level and with the
+  // etch of the signal traces; the gap G is measured at the reference side like S
+  if (hasCpw(p)) {
+    const g = Math.max(0, p.cpwG), wg = Math.max(0, p.cpwW);
+    const gl = p.cpwLeft === 'other' ? Math.max(0, p.cpwGL) : g;
+    const edge = Math.max(...cxs) + w / 2;
+    const t0 = traces[0];
+    const down = t0.wb >= t0.wt;
+    traces.push(makeTrace(p, wg, edge + g + wg / 2, t0.yb, down, 0, true));
+    if (p.cpwLeft !== 'none') traces.push(makeTrace(p, wg, -(edge + gl + wg / 2), t0.yb, down, 0, true));
+    dims.push(g, wg);
+    if (p.cpwLeft === 'other') dims.push(gl);
+  }
+
+  // centre the signal traces horizontally (only matters for asymmetric widths)
+  const sig = traces.filter((tr) => !tr.ground);
+  const shift = -(Math.min(...sig.map((tr) => tr.cx - Math.max(tr.wb, tr.wt) / 2)) + Math.max(...sig.map((tr) => tr.cx + Math.max(tr.wb, tr.wt) / 2))) / 2;
+  for (const tr of traces) tr.cx += shift;
   const minX = Math.min(...traces.map((tr) => tr.cx - Math.max(tr.wb, tr.wt) / 2));
   const maxX = Math.max(...traces.map((tr) => tr.cx + Math.max(tr.wb, tr.wt) / 2));
-  const shift = -(minX + maxX) / 2;
-  for (const tr of traces) tr.cx += shift;
 
   const positive = dims.filter((d) => d > 0 && isFinite(d));
   const minDim = Math.min(...positive);
   const heightTop = topGround ?? (layers[layers.length - 1]?.y1 ?? h1) + t;
   const extent = Math.max(maxX - minX, heightTop);
 
-  return { layers, traces, mask, topGround, nCond: traces.length, minDim, extent };
+  return { layers, traces, mask, topGround, nCond: traces.filter((tr) => !tr.ground).length, minDim, extent };
 }
 
 export function traceCorners(tr: TraceShape): [number, number][] {
@@ -225,11 +245,19 @@ export function maskPolygon(st: Structure, xL: number, xR: number): [number, num
   return poly;
 }
 
+/** The two signal traces of an edge-coupled pair, left first (ground strips do not count). */
+export function pairOf(st: Structure): [TraceShape, TraceShape] | null {
+  const sig = st.traces.filter((tr) => !tr.ground);
+  if (sig.length !== 2) return null;
+  return sig[0].cx < sig[1].cx ? [sig[0], sig[1]] : [sig[1], sig[0]];
+}
+
 /** Inner region between the two traces of a pair (where coat c3 applies). */
 export function maskBaseAt(st: Structure, x: number): number {
   const m = st.mask!;
-  if (st.traces.length === 2) {
-    const [a, b] = st.traces[0].cx < st.traces[1].cx ? st.traces : [st.traces[1], st.traces[0]];
+  const pr = pairOf(st);
+  if (pr) {
+    const [a, b] = pr;
     const xin0 = a.cx + Math.max(a.wb, a.wt) / 2;
     const xin1 = b.cx - Math.max(b.wb, b.wt) / 2;
     if (x > xin0 && x < xin1) return m.c3;

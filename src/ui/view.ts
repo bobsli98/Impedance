@@ -1,4 +1,4 @@
-import type { FieldData, Params, Structure } from '../core/types';
+import type { FieldData, Params, Structure, TraceShape } from '../core/types';
 import { buildStructure, traceCorners, maskPolygon, trapWidths, isDiff, effH2, etchDelta } from '../core/structure';
 import type { Store, ViewMode } from '../app/store';
 import { fmtLen, UNIT_LABEL, fmt } from '../app/units';
@@ -278,7 +278,7 @@ export class CrossSectionView {
 
   /** magnification the lens would have relative to the main view */
   private lensZoom(): number {
-    const tr = this.st.traces.find((t) => t.t > 0);
+    const tr = this.st.traces.find((t) => t.t > 0 && !t.ground);
     if (!tr) return 1;
     const LW = Math.min(300, this.cam.w * 0.32), LH = LW * 0.66;
     const spanY = tr.t + (this.st.mask?.c2 ?? 0);
@@ -323,11 +323,21 @@ export class CrossSectionView {
     const st = this.st;
     let x0 = Infinity, x1 = -Infinity, yTop = 0;
     for (const tr of st.traces) {
+      if (tr.ground) continue;
       x0 = Math.min(x0, tr.cx - Math.max(tr.wb, tr.wt) / 2);
       x1 = Math.max(x1, tr.cx + Math.max(tr.wb, tr.wt) / 2);
       yTop = Math.max(yTop, tr.yb + tr.t);
     }
     for (const l of st.layers) yTop = Math.max(yTop, l.y1);
+    // coplanar ground: the gaps and the start of each strip, not all of a wide strip
+    const sigSpan = x1 - x0;
+    for (const tr of st.traces) {
+      if (!tr.ground) continue;
+      const a = tr.cx - Math.max(tr.wb, tr.wt) / 2, b = tr.cx + Math.max(tr.wb, tr.wt) / 2;
+      const keep = Math.max(sigSpan * 0.5, (st.topGround ?? yTop) * 1.2);
+      if (tr.cx < 0) x0 = Math.min(x0, Math.max(a, b - keep));
+      else x1 = Math.max(x1, Math.min(b, a + keep));
+    }
     if (st.mask) yTop = Math.max(yTop, st.mask.y0 + st.mask.c1, ...st.traces.map((t) => t.yb + t.t + st.mask!.c2));
     const H = st.topGround ?? yTop;
     const span = x1 - x0;
@@ -859,6 +869,10 @@ export class CrossSectionView {
       ctx.strokeStyle = sf ? 'rgba(255,230,200,0.9)' : 'rgba(255,220,180,0.6)';
       ctx.lineWidth = 1;
       ctx.stroke();
+      if (tr.ground) {
+        this.groundHandles(tr, pts, top, bot);
+        continue;
+      }
       // polarity marker in diff field view
       if (sf && this.field && this.st.nCond === 2) {
         const m = this.store.ui.mode;
@@ -905,6 +919,43 @@ export class CrossSectionView {
         title: tl('Leiter verschieben'),
       });
     }
+  }
+
+  /** label and drag handles of a coplanar ground strip: inner edge G, outer edge W_G, body G */
+  private groundHandles(tr: TraceShape, pts: [number, number][], top: number, bot: number): void {
+    const ctx = this.ctx;
+    const side = tr.cx < 0 ? 'L' : 'R';
+    // inner edge (towards the signal) and outer edge, at the bottom face
+    const xIn = side === 'L' ? Math.max(pts[1][0], pts[2][0]) : Math.min(pts[0][0], pts[3][0]);
+    const xOut = side === 'L' ? Math.min(pts[0][0], pts[3][0]) : Math.max(pts[1][0], pts[2][0]);
+    if (bot - top > 9) {
+      ctx.font = '700 10px var(--font-ui, system-ui)';
+      ctx.fillStyle = 'rgba(60,25,0,0.85)';
+      ctx.textAlign = side === 'L' ? 'right' : 'left';
+      ctx.fillText(tl('GND'), xIn + (side === 'L' ? -6 : 6), (top + bot) / 2 + 4);
+      ctx.textAlign = 'left';
+    }
+    const tolPx = 6;
+    const inY = (y: number) => y >= top - 6 && y <= bot + 6;
+    const lo = Math.min(xIn, xOut), hi = Math.max(xIn, xOut);
+    this.handles.push({
+      id: `gnd-${side}-in`,
+      hit: (x, y) => inY(y) && Math.abs(x - xIn) < tolPx,
+      cursor: 'ew-resize',
+      title: tl('Abstand zur Masse ziehen'),
+    });
+    this.handles.push({
+      id: `gnd-${side}-out`,
+      hit: (x, y) => inY(y) && Math.abs(x - xOut) < tolPx,
+      cursor: 'ew-resize',
+      title: tl('Breite der Masse ziehen'),
+    });
+    this.handles.push({
+      id: `gnd-${side}-body`,
+      hit: (x, y) => inY(y) && x > lo + tolPx && x < hi - tolPx,
+      cursor: 'ew-resize',
+      title: tl('Massestreifen verschieben'),
+    });
   }
 
   private drawMesh(): void {
@@ -997,14 +1048,19 @@ export class CrossSectionView {
   }
 
   // ------------------------------------------------------------ dimensions
+  /** labels of the horizontal dimensions drawn in this frame (to keep them apart) */
+  private dimBoxes: { x0: number; x1: number; y: number }[] = [];
+
   private drawDimensions(): void {
+    this.dimBoxes = [];
     const p = this.store.params;
     const st = this.st;
     const u = this.store.ui.unit;
     const ctx = this.ctx;
     const unit = UNIT_LABEL[u];
     const L = (v: number) => `${fmtLen(v, u, 4)} ${unit}`;
-    const trs = [...st.traces].sort((a, b) => a.cx - b.cx);
+    const trs = st.traces.filter((t) => !t.ground).sort((a, b) => a.cx - b.cx);
+    const gnds = st.traces.filter((t) => t.ground).sort((a, b) => a.cx - b.cx);
     const t1 = st.traces[0];
     const diff = isDiff(p);
     const yTopAll = Math.max(...st.traces.map((t) => t.yb + t.t), st.mask ? Math.max(...st.traces.map((t) => t.yb + t.t + st.mask!.c2)) : 0);
@@ -1035,6 +1091,22 @@ export class CrossSectionView {
       const yLine = this.wy(yTopAll) - gap;
       this.dimH(xb, xa2, yLine, `S ${L(p.s)}`, 's', yr, true);
     }
+    // coplanar ground: G on the right, W_G of the left strip when it is asked for
+    const gR = gnds.find((g) => g.cx > 0), gL = gnds.find((g) => g.cx < 0);
+    if (gR) {
+      const [, xb, yr] = refEdges(trs[trs.length - 1], p.w);
+      const [xg] = refEdges(gR, p.cpwW);
+      this.dimH(xb, xg, this.wy(yTopAll) - gap, `${p.cpwLeft === 'same' ? 'G' : 'G_R'} ${L(p.cpwG)}`, 'cpwG', yr, true);
+      if (gL && p.cpwLeft === 'other') {
+        const [xa, , yl] = refEdges(trs[0], p.w);
+        const [, xg2] = refEdges(gL, p.cpwW);
+        this.dimH(xg2, xa, this.wy(yTopAll) - gap, `G_L ${L(p.cpwGL)}`, 'cpwGL', yl, true);
+      }
+      if (this.highlight === 'cpwW') {
+        const [xa, xc, yl] = refEdges(gR, p.cpwW);
+        this.dimH(xa, xc, this.wy(yTopAll) - gap * 2, `W_G ${L(p.cpwW)}`, 'cpwW', yl);
+      }
+    }
     // broadside offset
     if (p.topology === 'broadside' && Math.abs(p.offset) > 1e-9) {
       const a = st.traces[0], b = st.traces[1];
@@ -1044,8 +1116,16 @@ export class CrossSectionView {
     // T at the right of the rightmost trace
     if (t1.t > 0) {
       const tr = trs[trs.length - 1];
-      const x = this.wx(tr.cx + Math.max(tr.wb, tr.wt) / 2) + 16;
-      this.dimV(x, tr.yb, tr.yb + tr.t, `T ${L(p.t)}`, 't', 'right');
+      // with coplanar ground the gap is taken by G: T goes onto the right strip
+      const g = gnds.find((q) => q.cx < 0);
+      if (g) {
+        // on the left strip (the legend sits in the lower right)
+        const xi = this.wx(g.cx + Math.max(g.wb, g.wt) / 2), xo = this.wx(g.cx - Math.max(g.wb, g.wt) / 2);
+        this.dimV(Math.max(xi - 40, (xi + xo) / 2), tr.yb, tr.yb + tr.t, `T ${L(p.t)}`, 't', 'left');
+      } else if (gR) {
+        const xi = this.wx(gR.cx - Math.max(gR.wb, gR.wt) / 2), xo = this.wx(gR.cx + Math.max(gR.wb, gR.wt) / 2);
+        this.dimV(Math.min(xi + 40, (xi + xo) / 2), tr.yb, tr.yb + tr.t, `T ${L(p.t)}`, 't', 'right');
+      } else this.dimV(this.wx(tr.cx + Math.max(tr.wb, tr.wt) / 2) + 16, tr.yb, tr.yb + tr.t, `T ${L(p.t)}`, 't', 'right');
     }
     // etch
     const d = etchDelta(p);
@@ -1111,6 +1191,14 @@ export class CrossSectionView {
     const ctx = this.ctx;
     const s = this.dimStyle(id);
     const a = this.wx(Math.min(x0, x1)), b = this.wx(Math.max(x0, x1));
+    // a label that would cover one drawn before (narrow W next to S) moves a row up
+    if (!small) {
+      ctx.font = '600 11.5px var(--font-ui, system-ui)';
+      const half = ctx.measureText(label).width / 2 + 9;
+      const xm = (a + b) / 2;
+      for (let k = 0; k < 4 && this.dimBoxes.some((q) => q.y === py && q.x0 < xm + half && q.x1 > xm - half); k++) py -= 24;
+      this.dimBoxes.push({ x0: xm - half, x1: xm + half, y: py });
+    }
     const yr = this.wy(yRef);
     ctx.strokeStyle = s.color;
     ctx.fillStyle = s.color;
@@ -1196,7 +1284,7 @@ export class CrossSectionView {
   private drawLens(): void {
     const alpha = this.lensAlpha;
     if (alpha <= 0.01 || !this.lensPossible() || this.inLens) return;
-    const tr = [...this.st.traces].filter((t) => t.t > 0).sort((a, b) => b.cx - a.cx)[0];
+    const tr = [...this.st.traces].filter((t) => t.t > 0 && !t.ground).sort((a, b) => b.cx - a.cx)[0];
     const ctx = this.ctx;
     const LW = Math.round(Math.min(300, this.cam.w * 0.32)), LH = Math.round(LW * 0.66);
     const X0 = 12, Y0 = 46;
@@ -1431,14 +1519,23 @@ export class CrossSectionView {
     const patch: Partial<Params> = {};
     const diff = isDiff(p0);
     const min = 0.001;
-    if (id.startsWith('edge-')) {
+    if (id.startsWith('gnd-')) {
+      // coplanar ground: the inner edge and the body set G, the outer edge W_G
+      const [, side, part] = id.split('-');
+      const out = side === 'R' ? dxw : -dxw; // movement away from the signal
+      // the left strip has a gap of its own when it differs
+      const gk = side === 'L' && p0.cpwLeft === 'other' ? 'cpwGL' : 'cpwG';
+      if (part === 'out') patch.cpwW = Math.max(min, p0.cpwW + out);
+      else patch[gk] = Math.max(min, p0[gk] + out);
+      if (part === 'in') patch.cpwW = Math.max(min, p0.cpwW - out);
+    } else if (id.startsWith('edge-')) {
       const [, condS, side] = id.split('-');
       const cond = Number(condS);
       const sgn = side === 'R' ? 1 : -1;
       // which trace is on which side
       const st0 = buildStructure(p0);
-      const tr = st0.traces.find((t) => t.cond === cond)!;
-      const other = st0.traces.find((t) => t.cond !== cond);
+      const tr = st0.traces.find((t) => t.cond === cond && !t.ground)!;
+      const other = st0.traces.find((t) => t.cond !== cond && !t.ground);
       const outer = !other || (side === 'R' ? tr.cx > other.cx : tr.cx < other.cx) || p0.topology === 'broadside';
       if (diff && p0.topology !== 'broadside' && !outer) {
         // inner edge: change the spacing, keep width
@@ -1458,8 +1555,8 @@ export class CrossSectionView {
         if (p0.topology === 'broadside') patch.offset = p0.offset + (cond === 2 ? 1 : -1) * dxw * 2;
         else if (diff) {
           const st0 = buildStructure(p0);
-          const tr = st0.traces.find((t) => t.cond === cond)!;
-          const other = st0.traces.find((t) => t.cond !== cond)!;
+          const tr = st0.traces.find((t) => t.cond === cond && !t.ground)!;
+          const other = st0.traces.find((t) => t.cond !== cond && !t.ground)!;
           const dir = tr.cx > other.cx ? 1 : -1;
           patch.s = Math.max(min, p0.s + dir * dxw * 2);
         }

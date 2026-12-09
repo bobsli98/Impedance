@@ -35,6 +35,11 @@ export const DEFAULT_PARAMS: Params = {
   hatchBackH: 0.05,
   hatchBackEr: 3.4,
   hatchBackGnd: false,
+  cpw: false,
+  cpwG: 0.2,
+  cpwLeft: 'same',
+  cpwGL: 0.3,
+  cpwW: 0.8,
 };
 
 /** Sensible starting geometry when switching topology (keeps materials). */

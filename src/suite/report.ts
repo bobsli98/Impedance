@@ -5,7 +5,7 @@
 import type { LengthUnit } from '../app/units';
 import { fmt, fmtLen, toUnit, UNIT_LABEL } from '../app/units';
 import { layerZ, type Stackup } from './stackup';
-import { etchDelta, effH2, hatchLabel } from '../core/structure';
+import { etchDelta, effH2, hatchLabel, hasCpw } from '../core/structure';
 import { deviation, traceIsDiff, traceName, viaAutoName, xtalkName, type LinkKey } from './project';
 import type { ReportModel, TraceRow, ViaRow, XtalkRow, ChannelRow } from './reportData';
 import { chainText, channelAutoName, channelLength } from '../channel/resolve';
@@ -78,7 +78,11 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
         <td><b>${esc(traceName(r.profile, m.shared))}</b>${r.linkError ? `<div class="note warn">${esc(r.linkError)}</div>` : ''}</td>
         <td>${r.profile.link ? esc(r.layer) : tl('<span class="muted">eigene Werte</span>')}</td>
         <td>${esc(r.refs)}${hatchNote}</td>
-        <td>${traceCell(r, 'topology', TOPO[p.topology])}<div class="note">${diff ? tl('differenziell') : 'single-ended'}</div></td>
+        <td>${traceCell(r, 'topology', TOPO[p.topology])}<div class="note">${diff ? tl('differenziell') : 'single-ended'}</div>${
+          hasCpw(p)
+            ? tl`<div class="note">koplanare Masse: G ${L(p.cpwG)}${p.cpwLeft === 'other' ? tl`, links ${L(p.cpwGL)}` : p.cpwLeft === 'none' ? tl(', nur einseitig') : ''}, W<sub>G</sub> ${L(p.cpwW)}</div>`
+            : ''
+        }</td>
         <td class="num">${L(p.w)}${wNote}</td>
         <td class="num">${sCell}</td>
         <td class="num">${traceCell(r, 't', L(p.t))}</td>
@@ -92,6 +96,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
     .join('');
   const anyOverride = m.traces.some((r) => r.profile.link && r.profile.overrides.length);
   const anyHatch = m.traces.some((r) => hatchLabel(r.params));
+  const anyCpw = m.traces.some((r) => hasCpw(r.params));
   const traceTable = m.traces.length
     ? tl`<h2>Leiterbahnen</h2>
       <table class="grid">
@@ -107,7 +112,7 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
         anyOverride ? tl('<sup>*</sup> lokal abweichend vom Lagenaufbau. ') : ''
       }Z bei differenziellen Paaren: Z<sub>diff</sub>.${
         anyHatch ? tl(' Gehachte Bezugsflächen (P Raster, B Stegbreite) als 3D-Gitterzelle gerechnet; „massiv“: dieselbe Leitung über massiven Flächen.') : ''
-      }</p>`
+      }${anyCpw ? tl(' Koplanare Masse: Massestreifen der Breite W<sub>G</sub> im Abstand G auf der Leiterlage, auf Massepotential.') : ''}</p>`
     : '';
 
   // ------------------------------------------------------------ vias

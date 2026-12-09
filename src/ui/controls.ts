@@ -3,7 +3,7 @@ import type { Store } from '../app/store';
 import { NUM_DEFS, DEF_BY_KEY, type NumDef, type NumKey, TOPOLOGY_LABEL, isShown } from '../app/paramDefs';
 import { MATERIALS, MASK_MATERIALS, topologyDefaults } from '../app/defaults';
 import { toUnit, fromUnit, UNIT_LABEL, fmt, fmtLen, OZ_MM, type LengthUnit } from '../app/units';
-import { isDiff, trapWidths, etchDelta, hasTopPlane, hatchedPlanes, hatchOn, buildStructure } from '../core/structure';
+import { isDiff, trapWidths, etchDelta, hasTopPlane, hatchedPlanes, hatchOn, hasCpw, buildStructure } from '../core/structure';
 import { el, segmented, toggle } from './dom';
 import { openLayerPicker } from './layerPicker';
 import { LINK_KEYS, LINK_LABEL, linkLabel, linkSource, type LinkKey } from '../suite/project';
@@ -305,6 +305,48 @@ export class ControlsPanel {
     });
     this.root.append(maskSec);
 
+    // --- coplanar ground: ground strips on the trace layer
+    const cpwToggle = toggle('', () => s.params.cpw, (v) => setP({ cpw: v }), tl('Massestreifen links und rechts auf der Leiterlage ein/aus'));
+    const cpwInfo = el('div', { class: 'info-line' });
+    const leftSeg = segmented<Params['cpwLeft']>(
+      [
+        { value: 'same', label: tl('wie rechts'), title: tl('Masse auf beiden Seiten im Abstand G') },
+        { value: 'other', label: tl('eigenes G'), title: tl('Links ein anderer Abstand zur Masse') },
+        { value: 'none', label: tl('keine'), title: tl('Masse nur auf einer Seite (z. B. Leiterbahn entlang einer Massefläche)') },
+      ],
+      () => s.params.cpwLeft,
+      (v) => setP({ cpwLeft: v }),
+      'full small',
+    );
+    const leftWrap = el('div', { class: 'subrow adv' }, [el('span', {}, [tl('Links')]), leftSeg.root]);
+    const cpwSec = this.section(tl('Koplanare Masse'), [this.row('cpwG'), leftWrap, this.row('cpwGL'), this.row('cpwW'), cpwInfo], cpwToggle.root, 'cpw-card', {
+      id: 'cpw',
+      summary: () => {
+        const p = s.params;
+        if (!hasCpw(p)) return '';
+        return this.summary(['cpwG', 'cpwGL', 'cpwW']) + (p.cpwLeft === 'none' ? tl(' · nur rechts') : '');
+      },
+    });
+    this.syncers.push(() => {
+      const p = s.params;
+      cpwToggle.sync();
+      leftSeg.sync();
+      cpwSec.style.display = p.topology === 'broadside' ? 'none' : '';
+      cpwSec.classList.toggle('collapsed', !p.cpw);
+      if (!hasCpw(p)) return cpwInfo.replaceChildren();
+      const u = s.ui.unit;
+      const L = (v: number) => `${fmtLen(v, u)} ${UNIT_LABEL[u]}`;
+      // the nearest plane: below, or above in a stripline
+      const hNear = p.topology === 'stripline' ? Math.min(p.h1, p.symmetric ? p.h1 : p.h2) : p.h1;
+      cpwInfo.innerHTML =
+        tl`<div class="note">Massestreifen auf Massepotential (mit Vias angebunden), G an der breiten Seite gemessen wie S. Ab W_G ≈ 2·H wirkt ein Streifen wie eine durchgehende Massefläche.</div>` +
+        (p.cpwG > 2 * hNear
+          ? tl`<div class="note">G ist groß gegen den Abstand zur Ebene (${L(hNear)}): die koplanare Masse ändert Z nur noch wenig.</div>`
+          : '') +
+        (p.cpwW < hNear ? tl`<div class="warn">Massestreifen schmaler als der Abstand zur Ebene: Z hängt von W_G ab – die tatsächliche Kupferbreite eintragen.</div>` : '');
+    });
+    this.root.append(cpwSec);
+
     // --- hatched reference planes
     this.root.append(this.hatchCard());
 
@@ -327,6 +369,7 @@ export class ControlsPanel {
       if (p.topology === 'microstrip' && p.mask) items.push([tl('Lötstopplack'), tl`εr ${fmt(p.maskEr, 3)}, ${L(p.c2)} auf Leiter`]);
       if ((p.topology === 'stripline' || p.topology === 'embedded') && p.traceOn === 'upper') items.push([tl('Geätzt auf'), tl('oberem Dielektrikum')]);
       if (p.topology === 'broadside' && !p.coreBetween) items.push([tl('Aufbau'), tl('Prepreg zwischen den Leitern')]);
+      if (hasCpw(p)) items.push([tl('Massestreifen'), tl`${L(p.cpwW)} breit` + (p.cpwLeft === 'other' ? tl`, links G ${L(p.cpwGL)}` : p.cpwLeft === 'none' ? tl(', nur rechts') : '')]);
       if (hatchOn(p)) {
         items.push([tl('Hinter der Hatch'), p.hatchBackH > 0 ? tl`${L(p.hatchBackH)}, εr ${fmt(p.hatchBackEr, 3)}, dann ${p.hatchBackGnd ? tl('Masse') : tl('Luft')}` : p.hatchBackGnd ? tl('Masse') : tl('Luft')]);
         if (p.hatchOffset !== 0) items.push([tl('Hatch-Versatz'), L(p.hatchOffset)]);
@@ -384,8 +427,9 @@ export class ControlsPanel {
     );
     backGnd.root.classList.add('small', 'adv');
     const info = el('div', { class: 'info-line' });
+    const cpwNote = el('div', { class: 'info-line' }, [el('div', { class: 'note' }, [tl('Mit koplanarer Masse wird die Referenzfläche massiv gerechnet.')])]);
     const body = el('div', { class: 'hatch-body' }, [angleWrap, this.row('hatchPitch'), this.row('hatchBar'), this.row('hatchOffset'), this.row('hatchBackH'), this.row('hatchBackEr'), backGnd.root, info]);
-    const sec = this.section(tl('Referenzfläche'), [one.root, two.root, body], undefined, 'hatch-card', {
+    const sec = this.section(tl('Referenzfläche'), [one.root, two.root, cpwNote, body], undefined, 'hatch-card', {
       id: 'hatch',
       summary: () => {
         const p = s.params;
@@ -403,8 +447,10 @@ export class ControlsPanel {
       two.sync();
       angle.sync();
       backGnd.sync();
-      one.root.style.display = top ? 'none' : '';
-      two.root.style.display = top ? '' : 'none';
+      const cp = hasCpw(p);
+      one.root.style.display = top || cp ? 'none' : '';
+      two.root.style.display = top && !cp ? '' : 'none';
+      cpwNote.style.display = cp ? '' : 'none';
       const on = hatchOn(p);
       body.style.display = on ? '' : 'none';
       if (!on) return info.replaceChildren();

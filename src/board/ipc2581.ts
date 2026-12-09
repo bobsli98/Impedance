@@ -837,6 +837,14 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
   // ---------------------------------------------------------------- stackup between the copper layers
   const rowsByName = new Map(best.map((r) => [r.name, r]));
   const t = order.map((n) => rowsByName.get(n)?.t ?? 0);
+  // KiCad refers to its specs as SPEC_<layer> and names them <layer>_<n>: where the name is not found, that
+  const specOf = (id: string) => {
+    const sp = specs.get(id);
+    if (sp || !/^SPEC_/i.test(id)) return sp;
+    const want = id.replace(/^SPEC_/i, '');
+    const hits = [...specs.keys()].filter((k) => k === want || k.replace(/_\d+$/, '') === want);
+    return hits.length === 1 ? specs.get(hits[0]) : undefined;
+  };
   const diel: FileStack['diel'] = [];
   for (let i = 0; i + 1 < order.length; i++) {
     const a = best.findIndex((r) => r.name === order[i]);
@@ -848,7 +856,7 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
     if (a >= 0 && b > a) {
       for (const r of best.slice(a + 1, b)) {
         if (isCopperRow(r) || !(r.t > 0)) continue;
-        const sp = specs.get(r.spec);
+        const sp = specOf(r.spec);
         // a core by its layer function, material or name
         if (layerInfo.get(r.name)?.fn === 'DIELCORE' || /core/i.test(`${r.material} ${r.type} ${r.name} ${sp?.type ?? ''} ${sp?.material ?? ''}`)) core += r.t;
         const er = r.er ?? (sp?.er != null && isFinite(sp.er) ? sp.er : null);
@@ -866,13 +874,13 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
       }
     }
     if (tand !== null && h > 0) tand = ht / h;
-    diel.push({ h, er: known > 0 ? he / known : null, tand, name: names.join(' + '), core: h > 0 && core > h / 2 });
+    diel.push({ h, er: known > 0 ? Math.round((he / known) * 1e6) / 1e6 : null, tand, name: names.join(' + '), core: h > 0 && core > h / 2 });
   }
   // solder mask: the rows of a SOLDERMASK layer above the first and below the last copper layer
   const maskRow = (rows: StackRow[]): FileMask | null => {
     const r = rows.find((x) => layerInfo.get(x.name)?.fn === 'SOLDERMASK' && x.t > 0);
     if (!r) return null;
-    const sp = specs.get(r.spec);
+    const sp = specOf(r.spec);
     const er = r.er ?? (sp?.er != null && isFinite(sp.er) ? sp.er : null);
     return { t: r.t, er: er !== null && er >= 1 ? er : null };
   };

@@ -207,7 +207,7 @@ function recompute(): void {
   view.st.selIssue = was ? ev.issues.findIndex((is) => is.kind === was.kind && is.net === was.net && is.layer === was.layer && Math.hypot(is.x - was.x, is.y - was.y) < 0.5) : -1;
   view.setEvaluation(ev, targets);
   // the cross-sections not solved yet go to the field solver
-  if (solverOn) refiner.start(stack, procOf(targets), cutsOf(data));
+  if (solverOn) refiner.start(stack, procOf(targets), cutsOf(data, ev.cpw, targets.minLen));
   renderSolver();
 }
 
@@ -609,7 +609,8 @@ function viaIssue(via: number): number {
 }
 
 /** where the number comes from */
-const source = (solved: boolean) => ' · ' + (solved ? tl('Feldlöser') : tl('Formel'));
+const source = (s: boolean | 'solver' | 'scaled' | 'formula') =>
+  ' · ' + (s === true || s === 'solver' ? tl('Feldlöser') : s === 'scaled' ? tl('Formel, am Feldlöser angeglichen') : tl('Formel'));
 
 /** what is under the pointer */
 function describe(h: Hit): HTMLElement[] {
@@ -664,10 +665,11 @@ function describe(h: Hit): HTMLElement[] {
     return out;
   }
   const i = h.run;
-  const v = ev.model.get(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i]);
+  const cp = ev.cpw[i];
+  const v = ev.model.get(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i], cp);
   const kind = { ms: 'Microstrip', ems: tl('Microstrip, überdeckt'), sl: 'Stripline', none: tl('ohne Referenz') }[v.kind];
   const zt = p >= 0 ? (isFinite(v.zd) ? `Zdiff ${ohm(v.zd)} (${tl('Spalt')} ${L(R.gap[i])})` : tl`Zdiff ≈ ${ohm(2 * v.z)} (${tl('nicht gekoppelt')})`) : `Z₀ ${ohm(v.z)}`;
-  out.push(el('div', { class: 'bd-ro-z' }, [zt, el('span', { class: 'muted' }, [` · ${kind}`, v.kind !== 'none' ? source(ev.model.solved(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i])) : ''])]));
+  out.push(el('div', { class: 'bd-ro-z' }, [zt, el('span', { class: 'muted' }, [` · ${kind}`, v.kind !== 'none' ? source(ev.model.source(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i], cp)) : ''])]));
   const side = (ref: number, rn: number, hh: number, edge: number, lab: string) =>
     el('div', { class: 'muted' }, [
       `${lab}: `,
@@ -675,6 +677,14 @@ function describe(h: Hit): HTMLElement[] {
       ref >= 0 && edge < FAR ? tl` · Kante ${L(Math.max(0, edge))}` : '',
     ]);
   out.push(side(R.refA[i], R.netA[i], v.hA, R.edgeA[i], tl('oben')), side(R.refB[i], R.netB[i], v.hB, R.edgeB[i], tl('unten')));
+  if (cp) {
+    // the copper of a plane net beside it on its own layer: in the impedance
+    // as measured (the model takes them on a grid of a few percent)
+    const [g1, n1, g2] = R.sgB[i] < R.sgA[i] ? [R.sgB[i], R.snB[i], R.sgA[i]] : [R.sgA[i], R.snA[i], R.sgB[i]];
+    const gnd = nm.net(n1);
+    const gaps = isFinite(cp.g2) ? `${L(g1)} / ${L(g2)}` : tl`${L(g1)}, einseitig`;
+    out.push(el('div', { class: 'muted' }, [tl`koplanar: ${gnd}, Abstand ${gaps}`]));
+  }
   flag(ev.issueOf[i]);
   return out;
 }
@@ -847,7 +857,7 @@ function renderSelection(): void {
   const sum = ev.nets.find((s) => s.net === net);
   const stretchOf = (i: number): Stretch => {
     const coupled = ev!.coupled[i] > 0;
-    return { layer: T.layer[R.seg[i]], w: T.w[R.seg[i]], refA: R.refA[i], refB: R.refB[i], gap: coupled ? R.gap[i] : -1, pw: coupled ? R.pw[i] : 0 };
+    return { layer: T.layer[R.seg[i]], w: T.w[R.seg[i]], refA: R.refA[i], refB: R.refB[i], gap: coupled ? R.gap[i] : -1, pw: coupled ? R.pw[i] : 0, cpw: ev!.cpw[i] };
   };
   const per = new Map<number, { len: number; w: Map<number, number>; refs: Map<string, number>; cuts: Map<string, { len: number; run: number }> }>();
   for (let i = 0; i < R.n; i++) {
@@ -863,7 +873,7 @@ function renderSelection(): void {
     // the cross-sections of the net: same width, references and coupling
     if (R.refA[i] >= 0 || R.refB[i] >= 0) {
       const st = stretchOf(i);
-      const key = `${st.w}|${st.refA}|${st.refB}|${st.gap}|${st.pw}`;
+      const key = `${st.w}|${st.refA}|${st.refB}|${st.gap}|${st.pw}|${st.cpw ? `${st.cpw.g}|${st.cpw.g2}|${st.cpw.wg}` : ''}`;
       const c = a.cuts.get(key);
       if (c) c.len += l;
       else a.cuts.set(key, { len: l, run: i });

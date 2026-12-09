@@ -76,6 +76,17 @@ npm test         # Genauigkeits- und Funktionstests
   oben geätzt.
 - **Lötstopplack** mit eigenem εr und den Dicken C₁ (über dem Substrat),
   C₂ (über dem Leiter) und C₃ (zwischen den Leitern).
+- **Koplanare Masse** (Karte „Koplanare Masse“): Massestreifen auf der Lage der
+  Leiterbahn neben ihr bzw. neben dem Paar, rechts im Abstand G, links wie
+  rechts, mit eigenem Abstand G_L oder ohne; im Expertenmodus die Breite der
+  Streifen W_G. Der Feldlöser rechnet sie als Leiter auf Masse mit (bei
+  Stripline zwischen beiden Ebenen, nicht bei Broadside); die Referenzfläche ist
+  dann massiv. Im Querschnitt lassen sich G und W_G ziehen. Zum Vergleich steht
+  die CPWG-Formel (Ghione/Wadell, Microstrip single-ended, beide Seiten gleich;
+  ohne Kupferdicke, Masse unendlich breit, gültig für G ≤ H): sie liegt für
+  breite Spalte zu hoch, wo der Feldlöser gegen die Microstrip ohne Masse
+  läuft. Die Karte sagt, wenn G groß gegen H ist (die Masse ändert Z dann kaum)
+  oder W_G schmal.
 - **Gehachte Bezugsflächen** (Karte „Referenzfläche“): die Ebene als Gitter aus
   Stegen, wie bei flexiblen Leiterplatten. Einstellbar: welche Ebene (bei
   Stripline und Broadside unten, oben oder beide), 45° oder 90°, Raster P
@@ -635,8 +646,8 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   (Start 5 ps, 0 = aus): der größte Laufzeitunterschied zwischen den beiden
   Leitungen eines Paars. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
   `…P/…N`, `…+/…-`, `…DP/…DN/…DM`, `…_H/…_L`, auch mit Index). Flächen- und
-  Versorgungsnetze (Netze mit großen Flächen, negative Lagen) werden nicht
-  bewertet. „Mit dem Feldlöser nachrechnen“ (an, Standard) rechnet nach dem
+  Versorgungsnetze (Netze mit großen Flächen, negative Lagen; große Pads wie
+  Steckerkontakte zählen nicht als Fläche) werden nicht bewertet. „Mit dem Feldlöser nachrechnen“ (an, Standard) rechnet nach dem
   Laden jeden Querschnitt im Hintergrund mit dem Feldlöser nach; der Stand
   steht darunter („… von … Querschnitten“), Liste und Farben folgen, der
   Zeiger sagt bei jeder Zahl, ob sie vom Feldlöser oder aus der Formel kommt.
@@ -722,8 +733,38 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   (εeff wächst mit der Überdeckung gegen εr), unsymmetrische Stripline zwischen
   zwei Referenzen (nie über der überdeckten Microstrip zur näheren Fläche), bei
   Paaren gekoppelte Formeln mit dem gefundenen Abstand (Zdiff = 2·Zodd), ohne
-  Kopplung 2·Z0. Masse-Kupfer auf der eigenen Lage (koplanar) und der Einfluss
-  naher Flächenkanten sind nicht in der Zahl; die Kanten kommen als Befund.
+  Kopplung 2·Z0. Masse-Kupfer auf der eigenen Lage geht als koplanare Masse in
+  die Zahl ein (unten); der Einfluss naher Flächenkanten nicht, sie kommen als
+  Befund.
+- **Koplanare Masse:** Auf der Lage der Leiterbahn wird zu beiden Seiten bis
+  1,5 mm nach Kupfer gesucht (bei Paaren außen am Partner vorbei). Es zählt
+  Kupfer eines Flächen- oder Versorgungsnetzes, das längs mindestens
+  2·max(1,5·w, 0,25 mm) mitläuft (ein Streifen oder eine Fläche, kein Pad).
+  Das Raster findet es, der Abstand wird dann auf den gezeichneten Umrissen
+  gemessen (Schnitt eines Strahls mit Polygon-, Kreis- und Bahnkanten, auf
+  5 µm), die Breite bis 1 mm. Innerhalb von 3·h (h: Abstand zur näheren
+  Fläche) gehen die beiden Seiten in die Zahl ein, bei Paaren jede Leitung mit
+  ihrer Außenseite. Jeder Streifen fügt eine Kapazität im Vakuum ΔC0 und im
+  Dielektrikum ΔC = a·ΔC0 hinzu. ΔC0 folgt der Schlitzkapazität
+  K(k)/K(k′) mit k² = w/(w + g), gedämpft mit g/h, dazu ein Anteil der
+  Kupferflanken. a ist zwischen zwei Flächen εeff; über einer Fläche fällt es
+  mit dem Spalt (der Streifen nimmt Feld, das durchs Substrat ging) und mit
+  den Flanken in Luft, Lötstopplack und Überdeckung füllen den Spalt. Die
+  Konstanten sind am Feldlöser angepasst, über 3336 Werte aus 1668
+  Querschnitten (Microstrip mit und ohne Lack, überdeckt, symmetrische und
+  unsymmetrische Stripline, Paare; h 0,1–1,53 mm, g/h 0,05–3, w/h 0,08–3,
+  T 18–70 µm, εr 3,5–4,4, Lack 10–35 µm): Z im Mittel auf 0,35 %, 38 Werte über
+  2 %, höchstens 6,8 % (Leiterbahnen von 0,12 mm auf 1,5 mm Substrat mit Spalten
+  unter 0,1·h), εeff bis 6,5 %. Auf einem unabhängigen Satz von 45
+  Querschnitten (andere Höhen, εr, Abdeckungen, ungleiche Seiten) 0,5 % im
+  Mittel, höchstens 1,8 %. Der Feldlöser rechnet den Querschnitt danach mit den
+  Massestreifen nach (auch die Übergabe ins Leiterbahn-Tool nimmt sie mit). Die
+  Detailansicht eines Stücks nennt Netz und Abstände („koplanar: GND, Abstand
+  0,15 / 0,2 mm“). Ins Modell gehen die Abstände auf einem Raster von etwa
+  4 %·(1 + g/h) ein (Z ändert sich dabei um deutlich unter 1 %), und
+  aufeinanderfolgende Stücke mit Abständen innerhalb von 3 % (Breiten 5 %)
+  bleiben eines: Eine Bahn an einer unruhigen Flächenkante wird so nicht bei
+  jedem Knick ein neuer Querschnitt.
 - **Lötstopplack:** Auf den Außenlagen hebt der Lack εeff (bei Paaren das
   εeff der Gegentaktwelle): Er nimmt einen Anteil g des Felds, das sonst in der
   Luft läge (das ist (εr − εeff)/(εr − 1) des Felds), und füllt ihn mit
@@ -741,9 +782,22 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   jedes Pad – im Hintergrund nach, in bis zu vier Workern, die längsten zuerst
   (auf den Beispielboards stecken 90 % der Leiterbahnlänge in den ersten 20
   Querschnitten). Sein Wert ersetzt den der Formel, bei Paaren Zdiff, sonst Z0.
-  Ein Board von 58 MB hat gut 700 Querschnitte und braucht dafür im Browser
-  etwa 40 s; die Ergebnisse bleiben je Lagenaufbau und Flankenätzung im
-  Speicher. Auf den Beispielboards weichen die Formeln, über die Länge
+  Mit koplanarer Masse ändert sich der Abstand entlang einer gezackten
+  Flächenkante alle paar Zehntelmillimeter (auf einem kleinen KiCad-Board
+  1500 Querschnitte, die meisten unter 0,1 mm lang). Von ihnen rechnet der
+  Feldlöser nur die, die zusammen mindestens „Ab Länge“ (1 mm) lang sind, und
+  je Leiterbahn den längsten. Die übrigen behalten die Formel, angeglichen an
+  einen gerechneten Querschnitt derselben Bahn mit fast gleicher Masse (beide
+  Abstände und die Streifenbreite zusammen innerhalb von 0,5 in
+  u = ln(x/(1 + x)), x in Höhen); ohne einen solchen bleibt die reine Formel.
+  Die Detailansicht sagt dann „Formel, am Feldlöser angeglichen“. Auf 60 nicht
+  gerechneten Stücken dieses Boards liegt die reine Formel im Mittel 1,3 %
+  (höchstens 2,5 %) neben dem Feldlöser; 26 davon werden angeglichen und liegen
+  dann 0,18 % daneben (höchstens 0,7 %, vorher 1,4 % bzw. 2,5 %). Das Board
+  braucht so 125 Querschnitte und im Browser 51 s statt 1481 und 447 s. Ein
+  Board von 58 MB hat gut 700 Querschnitte ohne und gut 940 mit koplanarer
+  Masse und braucht dafür im Browser etwa 70 s; die Ergebnisse bleiben je
+  Lagenaufbau und Flankenätzung im Speicher. Auf den Beispielboards weichen die Formeln, über die Länge
   gewichtet, 0,7–1,1 % vom Feldlöser ab, Microstrip auf Außenlagen unter 0,5 %,
   Stripline um 1 % (bis 4 %), überdeckte Microstrip bis 6 %.
 - **Trapez:** Die Formeln rechnen mit einem Ersatzrechteck der Breite w − k·Δ
@@ -814,11 +868,12 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Fehlende Fläche in der Nähe einer Bohrung, die durch diese Lage geht, gilt als
   Antipad.
 - **Grenzen:** Der Querschnitt ist idealisiert: Referenzflächen ohne Ende zu
-  beiden Seiten, Lötstopplack gleichmäßig dick, kein Masse-Kupfer auf der eigenen Lage,
-  keine Nachbarleitung außer dem Partner. Nahe Flächenkanten kommen als Befund,
-  nicht in die Zahl. Pads sind Leitungsstücke so breit wie das Pad (ohne die
-  Streufelder an ihren Enden). Wer koplanare Masse braucht, rechnet die Stelle
-  im Leiterbahn-Tool nach (der Knopf übergibt sie).
+  beiden Seiten, Lötstopplack gleichmäßig dick, Masse-Kupfer auf der eigenen
+  Lage als gerade Streifen parallel zur Leiterbahn (Vias in der Masse daneben
+  zählen nicht), keine Nachbarleitung außer dem Partner und kein Kupfer
+  anderer Signalnetze daneben. Nahe Flächenkanten kommen als Befund, nicht in
+  die Zahl. Pads sind Leitungsstücke so breit wie das Pad (ohne die
+  Streufelder an ihren Enden).
   Der Rückstrom am Via ist eine Abstandsregel, keine Feldrechnung: wie viel
   ein fehlender Weg kostet, hängt von den Flächenabständen und Resonanzen des
   Boards ab.
@@ -829,7 +884,11 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   findet der Check 4 000 Pads mit Leiterbahnen, 3 400 Vias mit Leiterbahnen auf
   mehreren Lagen (2 000 mit Stub ab 0,5 mm) und knapp 1 000 Abzweige; gelistet
   werden davon 110 Pads, 43 Stubs und 31 Abzweige der 17 Paare und offene
-  Enden.
+  Enden. Dazu acht der Beispielprojekte von KiCad 9.0, mit `kicad-cli pcb
+  export ipc2581` exportiert (2 bis 8 Lagen, bis 17 MB, je unter 2 s): Lagen,
+  Lagenaufbau mit εr und tan δ, Lötstopplack, Kontur, Paare (USB) werden
+  gelesen. KiCad nennt seine `Spec` anders, als es auf sie verweist
+  (`SPEC_F.Cu` gegen `F.Cu_1`); beides wird zugeordnet.
 
 ## Werkzeuge verbinden
 

@@ -10,7 +10,8 @@
 import type { Params } from '../core/types';
 import type { LengthUnit } from '../app/units';
 import { spanDiel, type Stackup } from '../suite/stackup';
-import { toProcess, type Process } from './zmodel';
+import { toProcess, type Cpw, type Process } from './zmodel';
+import { SIDE_WIDE } from './analyze';
 
 export interface Stretch {
   layer: number;
@@ -20,6 +21,8 @@ export interface Stretch {
   refB: number;
   gap: number;
   pw: number;
+  /** coplanar ground beside it */
+  cpw?: Cpw | null;
 }
 
 /** trace-tool parameters for the stretch (the etch and mask of the process, or the etch per side alone, mm), or null without a reference */
@@ -42,6 +45,7 @@ export function traceParams(s: Stackup, r: Stretch, process: Process | number = 
     etchDelta: Math.max(0, etch),
     mask: false,
     hatch: 'off',
+    ...coplanarParams(r.cpw, Math.min(above?.h ?? Infinity, below?.h ?? Infinity)),
   };
   // the side the trace was etched on: a core next to it (cores carry the copper)
   const coreBelow = L < n - 1 && s.diel[L].type === 'core';
@@ -68,6 +72,15 @@ export function traceParams(s: Stackup, r: Stretch, process: Process | number = 
   const onRef = below ? coreBelow : coreAbove;
   const onCover = below ? coreAbove : coreBelow;
   return { ...base, topology: 'embedded', h1: one.h, er1: one.er, h2: cover.h, er2: cover.er, traceOn: onRef || !onCover ? 'lower' : 'upper' };
+}
+
+/** the coplanar ground of a stretch in the trace tool: the nearer side on the right, the other on the left (or none) */
+function coplanarParams(cp: Cpw | null | undefined, h: number): Partial<Params> {
+  if (!cp) return { cpw: false };
+  const left: Params['cpwLeft'] = !isFinite(cp.g2) ? 'none' : Math.abs(cp.g2 - cp.g) < 1e-6 ? 'same' : 'other';
+  // a wide pour: three heights wide, enough not to matter (the solver's domain grows with it)
+  const wg = cp.wg >= SIDE_WIDE ? Math.max(SIDE_WIDE, 3 * h) : cp.wg;
+  return { cpw: true, cpwG: cp.g, cpwLeft: left, ...(left === 'other' ? { cpwGL: cp.g2 } : {}), cpwW: Math.round(wg * 1000) / 1000 };
 }
 
 /** the trace tool opened with these parameters (its shared-link format) */

@@ -7,6 +7,8 @@
 
 import { at, type Grid } from './raster';
 import type { Board } from './types';
+import type { CrossingsFn } from './edges';
+import { makeEdges } from './edges';
 
 /** stretches of trace with the same surroundings */
 export interface Runs {
@@ -29,7 +31,24 @@ export interface Runs {
   gap: Float32Array;
   /** width of the partner trace */
   pw: Float32Array;
+  /**
+   * copper on the trace's own layer beside it, per side (A: left of the
+   * direction of travel, B: right): the gap from the edge to it (mm, FAR: none
+   * within reach), its net, its width across (capped). On the partner's side of
+   * a pair the gap is counted from the partner's far edge.
+   */
+  sgA: Float32Array;
+  sgB: Float32Array;
+  snA: Int32Array;
+  snB: Int32Array;
+  swA: Float32Array;
+  swB: Float32Array;
 }
+
+/** how far beside a trace copper on its own layer is looked for (mm) */
+export const SIDE_REACH = 1.5;
+/** widths of side copper are counted up to this (mm): wider is wide */
+export const SIDE_WIDE = 1;
 
 export const FAR = 99;
 
@@ -105,6 +124,8 @@ export function makeReference(nL: number, g: Grid, rasters: Uint16Array[]): Refe
 export interface AnalyzeOptions {
   /** nets whose traces are not analysed (planes, supplies) */
   skip?: Set<number>;
+  /** measure gaps to copper beside a trace on the drawn outlines (default), not only to the raster cell */
+  exact?: boolean;
   progress?: (f: number) => void;
 }
 
@@ -154,10 +175,17 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
     o.edgeB[n] = rec.edgeB;
     o.gap[n] = rec.gap;
     o.pw[n] = rec.pw;
+    o.sgA[n] = rec.sgA;
+    o.sgB[n] = rec.sgB;
+    o.snA[n] = rec.snA;
+    o.snB[n] = rec.snB;
+    o.swA[n] = rec.swA;
+    o.swB[n] = rec.swB;
     n++;
   };
 
   const reference = makeReference(nL, g, rasters);
+  const side = makeSide(g, rasters, opts.exact === false ? undefined : makeEdges(b), b.copper.map((l) => l.negative));
 
   const q = (v: number, d: number) => Math.round(v / d) * d;
   const tick = Math.max(1, Math.floor(T.n / 50));
@@ -179,7 +207,7 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
       const x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t;
       const [refA, netA, edgeA] = reference(L, -1, x, y, ux, uy, w, net, pnet);
       const [refB, netB, edgeB] = reference(L, 1, x, y, ux, uy, w, net, pnet);
-      let gap = -1, pw = 0;
+      let gap = -1, pw = 0, pside = 0;
       if (pnet >= 0) {
         // the partner: a parallel segment of the other net alongside
         let best = Infinity;
@@ -204,11 +232,17 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
           if (gp > 0 && d < reach && gp < best) {
             best = gp;
             pw = T.w[z];
+            // which side of this trace the partner runs on (+1: left, along the normal)
+            const px = ax + vx * tp * lz, py = ay + vy * tp * lz;
+            pside = (px - x) * -uy + (py - y) * ux >= 0 ? 1 : -1;
           }
         }
         if (best < Infinity && best <= maxGap) gap = q(best, 0.005);
-        else pw = 0;
+        else (pw = 0), (pside = 0);
       }
+      // copper beside the trace on its own layer, both ways (past the partner on its side)
+      const sideA = side(L, x, y, -uy, ux, ux, uy, w, net, pnet, pside === 1 ? w / 2 + gap + pw : w / 2);
+      const sideB = side(L, x, y, uy, -ux, ux, uy, w, net, pnet, pside === -1 ? w / 2 + gap + pw : w / 2);
       const rec: Rec = {
         refA,
         refB,
@@ -218,6 +252,12 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
         edgeB: edgeB >= FAR ? FAR : q(edgeB, 0.05),
         gap,
         pw,
+        sgA: sideA[0],
+        sgB: sideB[0],
+        snA: sideA[1],
+        snB: sideB[1],
+        swA: sideA[2],
+        swB: sideB[2],
       };
       if (!cur) {
         cur = rec;
@@ -244,6 +284,75 @@ export function analyze(b: Board, g: Grid, rasters: Uint16Array[], partner: Int3
     edgeB: cut(o.edgeB),
     gap: cut(o.gap),
     pw: cut(o.pw),
+    sgA: cut(o.sgA),
+    sgB: cut(o.sgB),
+    snA: cut(o.snA),
+    snB: cut(o.snB),
+    swA: cut(o.swA),
+    swB: cut(o.swB),
+  };
+}
+
+/**
+ * The first copper of another net beside a trace on its own layer, looking
+ * along (nx, ny) from `from` (mm from the trace's centre line: its edge, or the
+ * partner's far edge): [gap from `from` to its edge, its net, its width across].
+ * Copper that is short along the trace (a pad, a via) is looked past. The edge
+ * lies between two cell centres: the gap is good to half a cell.
+ */
+/**
+ * The copper beside a trace on its own layer, looking along (nx, ny) from
+ * `from` off its centre line: [gap, net, width]. Found in the raster; where
+ * the drawn outlines are given, the gap and the width are measured on them.
+ */
+export function makeSide(g: Grid, rasters: Uint16Array[], edges?: CrossingsFn, negative: boolean[] = []) {
+  const c = g.c;
+  const K = Math.ceil(SIDE_REACH / c);
+  const none: [number, number, number] = [FAR, -1, 0];
+  const kw = Math.ceil(SIDE_WIDE / c);
+  return (L: number, x: number, y: number, nx: number, ny: number, ux: number, uy: number, w: number, own: number, pnet: number, from: number): [number, number, number] => {
+    const r = rasters[L];
+    for (let q = 1; q <= K; q++) {
+      const d = from + (q - 0.5) * c;
+      const px = x + nx * d, py = y + ny * d;
+      const v = at(g, r, px, py);
+      if (!v || v - 1 === own || v - 1 === pnet) continue;
+      // along the trace, both ways: a strip or an area, not a pad
+      const need = Math.max(1.5 * w, 0.25);
+      const kk = Math.ceil(need / c);
+      let along = 0;
+      for (const s of [1, -1]) {
+        let k = 1;
+        while (k <= kk && at(g, r, px + s * ux * k * c, py + s * uy * k * c) === v) k++;
+        along += (k - 1) * c;
+      }
+      if (along < 2 * need - 2 * c) continue;
+      // its width across, up to "wide"
+      let k = 1;
+      while (k < kw && at(g, r, px + nx * k * c, py + ny * k * c) === v) k++;
+      // the raster's guess: the edge half-way between the last free sample and the first in copper
+      let gap = (q - 1) * c;
+      let wd = k >= kw ? SIDE_WIDE : k * c;
+      let exact = false;
+      if (edges && !negative[L]) {
+        const ox = x + nx * from, oy = y + ny * from;
+        const near = (xs: number[], s: number) => xs.reduce((b, z) => (isNaN(b) || Math.abs(z - s) < Math.abs(b - s) ? z : b), NaN);
+        const s = near(edges(L, ox, oy, nx, ny, Math.max(-c, gap - 1.5 * c), gap + 1.5 * c, v - 1), gap);
+        if (!isNaN(s)) {
+          gap = s;
+          exact = true;
+          if (wd < SIDE_WIDE) {
+            const e = near(edges(L, ox, oy, nx, ny, s + wd - 1.5 * c, s + wd + 1.5 * c, v - 1), s + wd);
+            if (!isNaN(e) && e > s) wd = Math.min(SIDE_WIDE, e - s);
+          }
+        }
+      }
+      // copper that touches the trace is part of it (a teardrop, a fill), not beside it;
+      // in the raster alone a gap below one cell cannot be told from touching
+      if (exact ? gap < 0.005 : q === 1) return none;
+      return [Math.round(gap * 200) / 200, v - 1, wd >= SIDE_WIDE ? SIDE_WIDE : Math.max(0.01, Math.round(wd * 100) / 100)];
+    }
+    return none;
   };
 }
 
@@ -256,9 +365,19 @@ interface Rec {
   edgeB: number;
   gap: number;
   pw: number;
+  sgA: number;
+  sgB: number;
+  snA: number;
+  snB: number;
+  swA: number;
+  swB: number;
 }
+/** copper beside within 3 % (5 µm) of the stretch's first value counts as the same: an edge that wanders a little does not cut the trace into slivers */
+const nearGap = (a: number, b: number) => a === b || (a < FAR && b < FAR && Math.abs(a - b) <= Math.max(0.005, 0.03 * Math.min(a, b)));
+const nearWidth = (a: number, b: number) => a === b || Math.abs(a - b) <= Math.max(0.01, 0.05 * Math.min(a, b));
 const same = (a: Rec, b: Rec) =>
-  a.refA === b.refA && a.refB === b.refB && a.netA === b.netA && a.netB === b.netB && a.edgeA === b.edgeA && a.edgeB === b.edgeB && a.gap === b.gap && a.pw === b.pw;
+  a.refA === b.refA && a.refB === b.refB && a.netA === b.netA && a.netB === b.netB && a.edgeA === b.edgeA && a.edgeB === b.edgeB && a.gap === b.gap && a.pw === b.pw &&
+  a.snA === b.snA && a.snB === b.snB && nearGap(a.sgA, b.sgA) && nearGap(a.sgB, b.sgB) && nearWidth(a.swA, b.swA) && nearWidth(a.swB, b.swB);
 
 type Out = Omit<Runs, 'n'>;
 function alloc(n: number): Out {
@@ -274,6 +393,12 @@ function alloc(n: number): Out {
     edgeB: new Float32Array(n),
     gap: new Float32Array(n),
     pw: new Float32Array(n),
+    sgA: new Float32Array(n),
+    sgB: new Float32Array(n),
+    snA: new Int32Array(n),
+    snB: new Int32Array(n),
+    swA: new Float32Array(n),
+    swB: new Float32Array(n),
   };
 }
 
@@ -285,7 +410,8 @@ export function planeNets(b: Board, minArea = 4): Set<number> {
   const out = new Set<number>();
   for (const l of b.copper)
     for (const p of l.paint) {
-      if (!p.pos || p.shape.k !== 'poly' || out.has(p.net)) continue;
+      // a large pad (an edge-connector finger, a USB plug's contact) is no plane: its net is a signal
+      if (!p.pos || p.pad || p.shape.k !== 'poly' || out.has(p.net)) continue;
       const r = p.shape.rings[0];
       let a = 0;
       for (let i = 0, n = r.length / 2; i < n; i++) {

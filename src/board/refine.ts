@@ -12,7 +12,7 @@ import { traceParams, type Stretch } from './handoff';
 import type { Discontinuities } from './discont';
 import type { Runs } from './analyze';
 import type { Traces } from './types';
-import { zKey, toProcess, type Process } from './zmodel';
+import { zKey, toProcess, type Cpw, type Process } from './zmodel';
 
 export interface Cut {
   /** the impedance model's key of the cross-section */
@@ -22,24 +22,40 @@ export interface Cut {
   len: number;
 }
 
-/** the distinct cross-sections of the board, the most common first; pairs as pairs where they are coupled */
-export function cutsOf(d: { traces: Traces; runs: Runs; disc?: Discontinuities }): Cut[] {
+/**
+ * The distinct cross-sections of the board, the most common first; pairs as
+ * pairs where they are coupled. Of those with coplanar ground only the ones of
+ * at least `short` mm in all (the length from which findings are listed) and,
+ * for each trace (width, references, pair), the longest: along a ragged pour
+ * edge the gap changes every few tenths of a millimetre, and a thousand slivers
+ * would keep the solver busy for minutes. The model scales the formula of the
+ * others to a solved one of nearly the same ground (ZModel's ratioOf).
+ */
+export function cutsOf(d: { traces: Traces; runs: Runs; disc?: Discontinuities }, cpw: readonly (Cpw | null)[] = [], short = 1): Cut[] {
   const T = d.traces, R = d.runs;
   const m = new Map<string, Cut>();
-  const add = (L: number, w: number, refA: number, refB: number, gap: number, pw: number, len: number) => {
+  const add = (L: number, w: number, refA: number, refB: number, gap: number, pw: number, len: number, cp: Cpw | null = null) => {
     if (refA < 0 && refB < 0) return;
-    const key = zKey(L, w, refA, refB, gap, pw);
+    const key = zKey(L, w, refA, refB, gap, pw, cp);
     const c = m.get(key);
     if (c) c.len += len;
-    else m.set(key, { key, s: { layer: L, w, refA, refB, gap: gap >= 0 ? gap : -1, pw: gap >= 0 ? pw : 0 }, len });
+    else m.set(key, { key, s: { layer: L, w, refA, refB, gap: gap >= 0 ? gap : -1, pw: gap >= 0 ? pw : 0, cpw: cp }, len });
   };
   for (let i = 0; i < R.n; i++) {
     const s = R.seg[i];
     const len = Math.hypot(T.xy[4 * s + 2] - T.xy[4 * s], T.xy[4 * s + 3] - T.xy[4 * s + 1]) * (R.t1[i] - R.t0[i]);
-    add(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i], len);
+    add(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i], len, cpw[i] ?? null);
   }
   for (const p of d.disc?.pads ?? []) if (!p.via) add(p.layer, p.w, p.refA, p.refB, p.gap, p.pw, p.len);
-  return [...m.values()].sort((a, b) => b.len - a.len);
+  const all = [...m.values()].sort((a, b) => b.len - a.len);
+  const seen = new Set<string>();
+  return all.filter((c) => {
+    if (!c.s.cpw) return true;
+    const base = c.key.split('|').slice(0, 6).join('|');
+    const first = !seen.has(base);
+    seen.add(base);
+    return first || c.len >= short;
+  });
 }
 
 /** the solver's answer for a cross-section: Zdiff for a coupled pair, else Z0 (Ω) */

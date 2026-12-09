@@ -2,7 +2,7 @@
 // All lengths in consistent units (only ratios matter).
 
 import type { Params } from './types';
-import { trapWidths, effH2, isDiff } from './structure';
+import { trapWidths, effH2, isDiff, hasCpw } from './structure';
 import { tl } from '../i18n';
 
 const ETA0 = 376.730313668;
@@ -226,6 +226,21 @@ export function coupledStriplineOffset(w: number, s: number, t: number, h1: numb
   return { zodd: o.z, zeven: e.z, eeffOdd: o.e, eeffEven: e.e };
 }
 
+// ---------------------------------------------------------------- coplanar
+/**
+ * Conductor-backed coplanar waveguide (Ghione & Naldi, in Wadell 3.4.3):
+ * strip w, gaps g to grounds of unlimited width, plane at h below, T = 0.
+ */
+export function cpwg(w: number, g: number, h: number, er: number): { z0: number; eeff: number } {
+  const k = w / (w + 2 * g);
+  const k3 = Math.tanh((Math.PI * w) / (4 * h)) / Math.tanh((Math.PI * (w + 2 * g)) / (4 * h));
+  const r = kRatio(k, Math.sqrt(1 - k * k)); // K(k)/K(k')
+  const r3 = kRatio(k3, Math.sqrt(1 - k3 * k3));
+  const q = r3 / r;
+  const eeff = (1 + er * q) / (1 + q);
+  return { z0: (60 * Math.PI) / Math.sqrt(eeff) / (r + r3), eeff };
+}
+
 // ---------------------------------------------------------------- dispatcher
 export interface Estimate {
   method: string;
@@ -248,6 +263,18 @@ export function estimate(p: Params): Estimate[] {
   const t = p.t;
   const diff = isDiff(p);
   const h2 = effH2(p);
+
+  // coplanar ground: one closed form for the plain single-ended case only
+  if (hasCpw(p)) {
+    if (p.topology === 'microstrip' && !diff && p.cpwLeft === 'same') {
+      const c = cpwg(wEff, p.cpwG + (p.w - wEff) / 2, p.h1, p.er1);
+      // the mapping does not turn into a microstrip for wide gaps: beyond G ≈ H it runs high
+      const notes = [p.mask ? tl('ohne Lack, T = 0, Masse unbegrenzt breit') : tl('T = 0, Masse unbegrenzt breit')];
+      if (p.cpwG > p.h1) notes.push(tl('außerhalb G ≤ H'));
+      out.push({ method: 'CPWG (Ghione/Wadell)', z0: c.z0, eeff: c.eeff, note: notes.join(', ') });
+    }
+    return out;
+  }
 
   switch (p.topology) {
     case 'microstrip':

@@ -8,7 +8,7 @@ import { BottomPanel } from './ui/bottom';
 import { el, icon, segmented, toggle, toast, download } from './ui/dom';
 import { DEFAULT_PARAMS, topologyDefaults } from './app/defaults';
 import { TOPOLOGY_LABEL } from './app/paramDefs';
-import { isDiff } from './core/structure';
+import { isDiff, hasCpw } from './core/structure';
 import { fmt, type LengthUnit } from './app/units';
 import type { ComputeResult } from './core/compute';
 import { suiteNav } from './suite/nav';
@@ -471,7 +471,7 @@ function syncToolbar(): void {
   const p = store.params;
   viewTitle.innerHTML = `<b>${TOPOLOGY_LABEL[p.topology]}</b> · ${diff ? tl('differenziell') : 'single-ended'}${
     p.topology === 'stripline' ? (p.symmetric ? tl(' · symmetrisch') : tl(' · asymmetrisch')) : ''
-  }${p.topology === 'microstrip' && p.mask ? tl(' · mit Lötstopplack') : ''}`;
+  }${p.topology === 'microstrip' && p.mask ? tl(' · mit Lötstopplack') : ''}${hasCpw(p) ? tl(' · koplanare Masse') : ''}`;
 }
 
 store.subscribe(({ params, ui }) => {

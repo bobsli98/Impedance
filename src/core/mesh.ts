@@ -7,7 +7,7 @@
 // so every material/conductor boundary coincides with mesh edges exactly.
 
 import type { Structure } from './types';
-import { inMask } from './structure';
+import { inMask, maskBaseAt, pairOf } from './structure';
 import { tl } from '../i18n';
 
 export interface MeshOptions {
@@ -73,8 +73,9 @@ export function subdivide(a: number, b: number, feats: Feat[], g: number, hmax: 
   let guard = 0;
   while (x < b && guard++ < 200000) {
     const h = sizeAt(x, feats, g, hmax);
-    let dx = Math.min(h * 0.25, b - x);
-    if (dx < L * 1e-9) dx = b - x;
+    // a floor against stalling; it must not jump over the interval (a tiny
+    // corner cell next to a long air gap would leave the gap a single cell)
+    const dx = Math.min(Math.max(h * 0.25, L * 1e-9), b - x);
     const hm = sizeAt(x + dx / 2, feats, g, hmax);
     x += dx;
     acc += dx / hm;
@@ -206,7 +207,7 @@ export function buildMesh(st: Structure, opts: MeshOptions): Mesh {
   if (st.mask) {
     const m = st.mask;
     const ml = [m.y0 + m.c1];
-    if (st.traces.length === 2) ml.push(m.y0 + m.c3);
+    if (pairOf(st)) ml.push(m.y0 + m.c3);
     for (const tr of st.traces) ml.push(tr.yb + tr.t + m.c2);
     for (const y of ml) {
       levels.add(y);
@@ -246,12 +247,13 @@ export function buildMesh(st: Structure, opts: MeshOptions): Mesh {
   });
   if (st.mask) {
     const m = st.mask;
-    const sorted = [...st.traces].sort((a, b) => a.cx - b.cx);
-    sorted.forEach((tr, idx) => {
+    for (const tr of st.traces) {
       const top = tr.yb + tr.t + m.c2;
-      const leftBase = st.traces.length === 2 && idx === 1 ? m.c3 : m.c1;
-      const rightBase = st.traces.length === 2 && idx === 0 ? m.c3 : m.c1;
-      if (m.c2 <= 0) return;
+      // the base coat just outside each foot (c3 between the traces of a pair)
+      const half = Math.max(tr.wb, tr.wt) / 2, eps = 1e-9;
+      const leftBase = maskBaseAt(st, tr.cx - half - eps);
+      const rightBase = maskBaseAt(st, tr.cx + half + eps);
+      if (m.c2 <= 0) continue;
       if (m.y0 + leftBase < top)
         tracks.push({
           pts: [{ y: m.y0, x: tr.cx - tr.wb / 2 - m.c2 }, { y: top, x: tr.cx - tr.wt / 2 - m.c2 }],
@@ -266,7 +268,7 @@ export function buildMesh(st: Structure, opts: MeshOptions): Mesh {
           kind: 'mask',
           ids: [],
         });
-    });
+    }
   }
   // overlapping conductors can still mesh, but would merge into one: refuse
   const ov = overlapReason(st);
@@ -397,8 +399,13 @@ function overlapReason(st: Structure, um?: (v: number) => string): string | null
       const wa = Math.max(a.wb, a.wt) / 2, wb = Math.max(b.wb, b.wt) / 2;
       const gapX = Math.abs(a.cx - b.cx) - wa - wb;
       const gapY = Math.max(a.yb, b.yb) - Math.min(a.yb + a.t, b.yb + b.t);
-      if (gapX <= 0 && gapY <= 0) return tl('Geometrie ungültig: Die Leiter überlappen oder berühren sich – Abstand vergrößern.');
-      if (um && gapY <= 0 && gapX < 1e-3) return tl`Geometrie ungültig: Die Leiter kommen sich an der breiten Seite zu nahe (${um(Math.max(0, gapX))}) – S vergrößern.`;
+      const gnd = a.ground || b.ground;
+      if (gapX <= 0 && gapY <= 0)
+        return gnd ? tl('Geometrie ungültig: Leiter und Massestreifen berühren sich – G vergrößern.') : tl('Geometrie ungültig: Die Leiter überlappen oder berühren sich – Abstand vergrößern.');
+      if (um && gapY <= 0 && gapX < 1e-3)
+        return gnd
+          ? tl`Geometrie ungültig: Der Massestreifen kommt dem Leiter an der breiten Seite zu nahe (${um(Math.max(0, gapX))}) – G vergrößern.`
+          : tl`Geometrie ungültig: Die Leiter kommen sich an der breiten Seite zu nahe (${um(Math.max(0, gapX))}) – S vergrößern.`;
     }
   return null;
 }

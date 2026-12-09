@@ -7,7 +7,7 @@
 // of a via's barrel (stub) and branches or open ends of a trace.
 
 import { FAR, type Runs } from './analyze';
-import { ZModel, type Process } from './zmodel';
+import { ZModel, type Cpw, type Process } from './zmodel';
 import { bboxOf, type Discontinuities } from './discont';
 import type { Bridge, Hole, Traces } from './types';
 import { layerZ, spanDiel, type Stackup } from '../suite/stackup';
@@ -151,6 +151,8 @@ export interface Evaluation {
   issues: Issue[];
   nets: NetSummary[];
   model: ZModel;
+  /** per run: the coplanar ground that counts (copper of a plane net beside it on its layer), null for none */
+  cpw: (Cpw | null)[];
   /** per pad (Discontinuities.pads): effective impedance (NaN without reference), its target, its finding (−1 none) */
   padZ: Float64Array;
   padTarget: Float64Array;
@@ -198,6 +200,26 @@ function wMedian(v: number[], w: number[]): number {
   return NaN;
 }
 
+/**
+ * Per run the coplanar ground that counts: copper beside the trace on its own
+ * layer that belongs to a plane net (ground or a supply, decoupled to it), not
+ * farther than CPW_REACH heights from it. A pair has it on its outer sides.
+ */
+export function coplanarOf(d: Pick<EvalInput, 'traces' | 'runs' | 'plane' | 'nets'>, model: ZModel): (Cpw | null)[] {
+  const { traces: T, runs: R } = d;
+  const out: (Cpw | null)[] = new Array(R.n).fill(null);
+  if (!R.sgA) return out;
+  // copper without a net is floating, not ground
+  const isPlane = (net: number) => net >= 0 && !!d.nets[net] && (!d.plane || d.plane[net] === 1);
+  for (let i = 0; i < R.n; i++) {
+    const sides: { g: number; wg: number }[] = [];
+    if (R.sgA[i] < FAR && isPlane(R.snA[i])) sides.push({ g: R.sgA[i], wg: R.swA[i] });
+    if (R.sgB[i] < FAR && isPlane(R.snB[i])) sides.push({ g: R.sgB[i], wg: R.swB[i] });
+    if (sides.length) out[i] = model.coplanar(T.layer[R.seg[i]], R.refA[i], R.refB[i], sides);
+  }
+  return out;
+}
+
 /** exact: field-solver values by cross-section (refine.ts), in place of the formulas */
 export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: ReadonlyMap<string, number>): Evaluation {
   const { traces: T, runs: R } = d;
@@ -208,9 +230,10 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
   const len = new Float64Array(n);
   /** delay per run (ps) */
   const delay = new Float64Array(n);
+  const cpw = coplanarOf(d, model);
   for (let i = 0; i < n; i++) {
     const s = R.seg[i];
-    const v = model.get(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i]);
+    const v = model.get(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i], cpw[i]);
     const diff = d.partner[T.net[s]] >= 0;
     zSe[i] = v.z;
     coupled[i] = isFinite(v.zd) ? 1 : 0;
@@ -353,7 +376,7 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
       cause[i] = T.w[s] !== u.w ? 'width' : R.gap[i] !== u.gap ? 'gap' : 'layer';
       continue;
     }
-    const v = model.get(L, T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i]);
+    const v = model.get(L, T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i], cpw[i]);
     const eA = R.refA[i] >= 0 && R.edgeA[i] < FAR && R.edgeA[i] < 2 * v.hA;
     const eB = R.refB[i] >= 0 && R.edgeB[i] < FAR && R.edgeB[i] < 2 * v.hB;
     // the edge of an antipad next to the trace is no plane edge
@@ -546,7 +569,7 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
     const o = is.kind === 'skew' ? sumOf.get(is.refNet) : undefined;
     if (o) o.issues++;
   }
-  return { zEff, zSe, coupled, target, issueOf, issues, nets, model, padZ, padTarget, padIssue, stub, stubEnd, stubF };
+  return { zEff, zSe, coupled, target, issueOf, issues, nets, model, cpw, padZ, padTarget, padIssue, stub, stubEnd, stubF };
 }
 
 /** how near a stitching via should be to a signal via (mm): the way there and back a third of the edge's length; without an edge 1.27 mm (50 mil) */

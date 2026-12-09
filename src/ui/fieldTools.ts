@@ -308,6 +308,8 @@ export function fieldLines(grid: SampleGrid, st: Structure, field: FieldData, mo
   interface Seed { x: number; y: number; w: number }
   const perCond: { cond: number; sign: number; seeds: Seed[]; total: number }[] = [];
   for (const tr of st.traces) {
+    // a ground strip is part of the reference: the lines end there
+    if (tr.ground) continue;
     const v = volt(tr.cond);
     if (v === 0) continue;
     const sign = Math.sign(v);

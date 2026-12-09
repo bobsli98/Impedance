@@ -14,7 +14,7 @@ import type { ChannelParams } from '../channel/types';
 import type { StackMode } from '../via/store';
 import { sanitizeQuick, sanitizeStackup, layerZ, type QuickStack, type Stackup } from './stackup';
 import { traceFromLayer, dualFromLayers, dualPairs } from './traceLink';
-import { etchDelta, effH2, hatchLabel } from '../core/structure';
+import { etchDelta, effH2, hatchLabel, hasCpw } from '../core/structure';
 import { tl, dec, csvSep } from '../i18n';
 import { DISCLAIMER_SHORT } from './disclaimer';
 
@@ -666,7 +666,7 @@ export function profilesCSV(inp: CsvRowsInput): string {
   rows.push([
     tl('Nr'), tl('Profil'), tl('Lage'), tl('Bezugsebenen'), tl('Leitungsart'), tl('Modus'), `W [${u.label}]`, tl('W gemessen an'), tl`Ätzrückgang Δ [${u.label}]`, `S [${u.label}]`, `T [${u.label}]`,
     `H1 [${u.label}]`, 'εr1', `H2 [${u.label}]`, 'εr2', `Hs [${u.label}]`, 'εrs', tl('Lötstopplack εr'), tl`Lack auf Leiter [${u.label}]`,
-    tl('Bezugsfläche'), tl`Raster P [${u.label}]`, tl`Steg B [${u.label}]`,
+    tl('Bezugsfläche'), tl`Raster P [${u.label}]`, tl`Steg B [${u.label}]`, tl`Masse-Abstand G [${u.label}]`, tl('Masse links'), tl`Massestreifen W_G [${u.label}]`,
     tl('Ziel [Ω]'), 'Z [Ω]', tl('Abweichung [%]'), 'Z_odd [Ω]', 'Z_even [Ω]', 'Z_cm [Ω]', 'εeff', tl('Z massiv [Ω]'), tl('Lokal überschrieben'),
   ]);
   const REF: Record<string, string> = { base: tl('breite Seite'), mid: tl('Mitte'), narrow: tl('schmale Seite') };
@@ -685,7 +685,8 @@ export function profilesCSV(inp: CsvRowsInput): string {
       String(i + 1), traceName(t.profile, inp.stack), t.profile.link ? t.layer : tl('eigene Werte'), t.refs, TOPO_LABEL[p.topology], diff ? tl('differenziell') : 'single-ended',
       L(p.w), d > 0 ? REF[p.widthRef] : '', L(d), diff && !bs ? L(p.s) : '', L(p.t), L(p.h1), n(p.er1), twoSided ? L(effH2(p)) : '', twoSided ? n(p.er2) : '',
       bs ? L(p.hs) : '', bs ? n(p.ers) : '', mask ? n(p.maskEr) : '', mask ? L(p.c2) : '',
-      hl ?? tl('massiv'), hl ? L(p.hatchPitch) : '', hl ? L(p.hatchBar) : '',
+      hl ?? tl('massiv'), hl ? L(p.hatchPitch) : '', hl ? L(p.hatchBar) : '', hasCpw(p) ? L(p.cpwG) : '',
+      hasCpw(p) ? (p.cpwLeft === 'other' ? L(p.cpwGL) : p.cpwLeft === 'none' ? tl('keine') : tl('wie rechts')) : '', hasCpw(p) ? L(p.cpwW) : '',
       n(target), n(z, 5), n(deviation(z, target) ?? undefined, 3), r?.zodd !== undefined ? n(r.zodd, 5) : '', r?.zeven !== undefined ? n(r.zeven, 5) : '',
       r?.zcomm !== undefined ? n(r.zcomm, 5) : '', n(diff ? r?.eeffOdd : r?.eeff, 4), hl && r?.zSolid !== undefined ? n(r.zSolid, 5) : '',
       t.profile.overrides.map((k) => LINK_LABEL[k]).join(', '),
