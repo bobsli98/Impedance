@@ -699,6 +699,12 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
     zeigen“ blendet die übrigen aus.
 - **Netze:** jedes Signalnetz mit Median, Bereich der Impedanz und Zahl der
   Befunde; die Farbe zeigt die Abweichung vom Ziel.
+- **Export:** „CSV“ schreibt Ziel und Annahmen, alle Befunde (auch die der
+  Einzelleitungen, mit Ort, Z, Reflexion, Skew, Bezug) und alle Netze (Z,
+  Abweichung, Länge, Laufzeit, Skew) als Tabelle (Deutsch: Semikolon und
+  Dezimalkomma). „Bericht“ druckt Ziel, Lagenaufbau, eine Übersicht je Art,
+  die gelisteten Befunde und die Netze (je bis 400 Zeilen) auf A4 quer oder
+  speichert sie im Druckdialog als PDF.
 
 ### Methode (Layout)
 

@@ -5,6 +5,7 @@ import { findPairs } from '../src/board/analyze';
 import { at } from '../src/board/raster';
 import { evaluate, procOf, reflection, stubReflection, reflLimit, stitchReach, CAP_REACH, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
 import { issueText } from '../src/board/texts';
+import { boardCSV, boardReportHTML, sortedNets } from '../src/board/export';
 import { spanDiel, layerZ } from '../src/suite/stackup';
 import { stackFromFile } from '../src/board/stack';
 import { ZModel, trapK, zKey, maskEeff } from '../src/board/zmodel';
@@ -720,6 +721,50 @@ describe('the return current where a signal changes layers', () => {
     expect(two[0].len).toBeCloseTo(2, 6);
     // a slower edge allows a farther via: 1.22 mm at 50 ps, 2.4 mm at 100 ps
     expect(run(withVia(12, 10), { ...DEFAULT_TARGETS, tr: 100 }).ev.issues.some((i) => i.kind === 'retpath')).toBe(false);
+  });
+});
+
+describe('export of the findings', () => {
+  const d = loadBoard(demoBoard(), 'demo.xml');
+  const { stack } = stackFromFile(d.layers, d.stack);
+  const ev = evaluate(d, stack, DEFAULT_TARGETS);
+  const nm = { net: (n: number) => d.nets[n] ?? '–', layer: (l: number) => d.layers[l]?.name ?? '–', unit: 'mm' as const };
+  const x = { data: d, ev, stack, targets: DEFAULT_TARGETS, nm, source: 'Formeln', date: new Date('2026-12-09T10:00:00Z') };
+
+  test('CSV: every finding and every net, one row each', () => {
+    const csv = boardCSV(x);
+    expect(csv.startsWith('\ufeff')).toBe(true);
+    const lines = csv.slice(1).trim().split('\r\n');
+    const at = (head: string) => lines.findIndex((l) => l.startsWith(head));
+    const fi = at('Befunde'), ni = at('Netze');
+    expect(fi).toBeGreaterThan(0);
+    expect(ni).toBeGreaterThan(fi);
+    // header line, then the findings up to the empty line
+    const issueLines = lines.slice(fi + 2, ni - 1);
+    expect(issueLines).toHaveLength(ev.issues.length);
+    expect(issueLines.every((l) => l.split(';').length >= 16)).toBe(true);
+    // the skew of the USB pair, with its value in ps (decimal comma)
+    const sk = issueLines.find((l) => l.includes(';Skew;'))!;
+    expect(sk).toContain('USB_N');
+    expect(sk.split(';')[12]).toMatch(/^1\d,\d+$/);
+    const netLines = lines.slice(ni + 2, lines.length - 2);
+    expect(netLines).toHaveLength(ev.nets.length);
+    // the settings at the top, the disclaimer at the end
+    expect(lines.some((l) => l.startsWith('Anstiegszeit;50 ps'))).toBe(true);
+    expect(lines[lines.length - 1].length).toBeGreaterThan(20);
+  });
+
+  test('report: the findings of the pairs and the nets, escaped', () => {
+    const html = boardReportHTML(x);
+    expect(html).toContain('<!DOCTYPE html>');
+    expect(html).toContain('Layout-Check: demo.xml');
+    const listed = ev.issues.filter((i) => !i.minor);
+    // one row per listed finding: each has its description
+    for (const is of listed) expect(html).toContain(issueText(is, nm).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    // the single-ended return path at the SDA via is only counted
+    expect(html).not.toContain('kein Kondensator zwischen GND');
+    for (const s of ev.nets) expect(html).toContain(`<b>${d.nets[s.net]}</b>`);
+    expect(sortedNets(ev, DEFAULT_TARGETS)[0].issues).toBe(Math.max(...ev.nets.map((s) => s.issues)));
   });
 });
 

@@ -5,7 +5,7 @@
 
 import '../styles.css';
 import './board.css';
-import { el, icon, segmented, toggle, toast } from '../ui/dom';
+import { el, icon, segmented, toggle, toast, download } from '../ui/dom';
 import { fmt, fmtLen, fromUnit, UNIT_LABEL, type LengthUnit } from '../app/units';
 import { suiteNav } from '../suite/nav';
 import { sitePage } from '../suite/site';
@@ -23,6 +23,7 @@ import { FAR } from './analyze';
 import { demoBoard } from './demo';
 import { traceParams, traceHref, type Stretch } from './handoff';
 import { Refiner, cutsOf } from './refine';
+import { boardCSV, boardReportHTML, signedPs, type ExportInput } from './export';
 
 // ------------------------------------------------------------------ state
 const TARGET_KEY = 'board-targets';
@@ -234,6 +235,35 @@ drop.addEventListener('click', () => fileInput.click());
 const demoBtn = el('button', { type: 'button', class: 'btn small ghost' }, [tl('Beispiel-Board laden')]);
 demoBtn.addEventListener('click', () => load(new Blob([demoBoard()], { type: 'text/xml' }), tl('Beispiel-Board')));
 const fileInfo = el('div', { class: 'bd-fileinfo' });
+// what was found, for others
+const csvBtn = el('button', { type: 'button', class: 'btn small ghost', title: tl('Alle Befunde und Netze als Tabelle (Semikolon, Dezimalkomma)'), disabled: true }, ['CSV']) as HTMLButtonElement;
+const reportBtn = el('button', { type: 'button', class: 'btn small ghost', title: tl('Ziel, Lagenaufbau, Befunde der Paare und Netze als Bericht: drucken oder im Druckdialog als PDF speichern'), disabled: true }, [
+  icon('download'),
+  tl('Bericht'),
+]) as HTMLButtonElement;
+const exportInput = (): ExportInput | null =>
+  data && ev && stack ? { data, ev, stack, targets, nm: names(), source: solverStatus.textContent || tl('Formeln'), date: new Date() } : null;
+/** the file's name without its extension, safe as part of a file name */
+const baseName = () => (data?.name ?? 'board').replace(/\.(xml|cvg|zip|gz)$/i, '').replace(/\.(xml|cvg)$/i, '').replace(/[^\w.-]+/g, '_');
+csvBtn.addEventListener('click', () => {
+  const x = exportInput();
+  if (x) download(`layout-check-${baseName()}.csv`, boardCSV(x), 'text/csv;charset=utf-8');
+});
+reportBtn.addEventListener('click', () => {
+  const x = exportInput();
+  if (!x) return;
+  // printed from a frame of its own: the browser's print dialog also saves it as PDF
+  const f = el('iframe', { class: 'bd-print', title: tl('Bericht') }) as HTMLIFrameElement;
+  f.srcdoc = boardReportHTML(x);
+  f.addEventListener('load', () => {
+    const w = f.contentWindow;
+    if (!w) return;
+    w.addEventListener('afterprint', () => f.remove());
+    w.focus();
+    w.print();
+  });
+  document.body.append(f);
+});
 const fileCard = el('section', { class: 'card' }, [
   el('div', { class: 'card-head' }, [el('h3', {}, [tl('Layout')])]),
   drop,
@@ -241,6 +271,7 @@ const fileCard = el('section', { class: 'card' }, [
   progress,
   fileInfo,
   el('div', { class: 'bd-row' }, [demoBtn]),
+  el('div', { class: 'bd-row' }, [el('span', { class: 'muted small' }, [tl('Befunde exportieren')]), el('div', { class: 'tb-spacer' }), csvBtn, reportBtn]),
   el('p', { class: 'muted small' }, [tl('Die Datei wird nur in deinem Browser gelesen und nirgends hochgeladen. Altium, Allegro, PADS, Zuken, KiCad und andere schreiben IPC-2581 (Rev. A–C).')]),
 ]);
 
@@ -906,7 +937,7 @@ function renderSelection(): void {
   if (br.length === 1) disc.push(el('div', {}, [br[0].kind === 'open' ? tl`Ein offenes Ende, ${L(br[0].stub)}` : tl`Ein Abzweig, ${L(br[0].stub)}`]));
   else if (br.length) disc.push(el('div', {}, [tl`${br.length} Abzweige oder offene Enden, längster ${L(Math.max(...br.map((b) => b.stub)))}`]));
   // delay along the net, and against the partner
-  const sk = sum && isFinite(sum.skew) ? tl` · Skew ${`${sum.skew < 0 ? '−' : '+'}${fmt(Math.abs(sum.skew), 2)}`} ps` : '';
+  const sk = sum && isFinite(sum.skew) ? tl` · Skew ${signedPs(sum.skew)} ps` : '';
   const delayLine =
     sum && sum.delay > 0
       ? el('div', { class: 'bd-sel-delay small ' + (Math.abs(sum.skew) > targets.skew && targets.skew > 0 ? 'bd-hot' : 'muted'), title: tl('Laufzeit über alle Leiterbahnen und die Via-Hülsen zwischen den benutzten Lagen; Skew gegen die Partnerleitung') }, [
@@ -967,6 +998,7 @@ app.addEventListener('drop', (e) => {
 
 function renderAll(): void {
   renderFile();
+  csvBtn.disabled = reportBtn.disabled = !data;
   renderStack();
   renderLayerSel();
   renderLegend();

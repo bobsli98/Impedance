@@ -549,3 +549,13 @@
 .bd-solver {
   margin: 6px 0 0;
 }
+
+/* the report is printed from a frame nobody sees */
+.bd-print {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  border: 0;
+}
