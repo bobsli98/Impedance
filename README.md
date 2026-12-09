@@ -1070,6 +1070,24 @@ von Hand). Mit `npx wrangler pages dev dist` lässt sich das Verhalten lokal
 prüfen (saubere Adressen, 404, Header). Die Node-Version für den Build steht in
 `.node-version`.
 
+### GitHub Pages
+
+Der Workflow `.github/workflows/pages.yml` baut die Seite bei jedem Push auf
+den Standard-Branch und veröffentlicht sie (auch von Hand: Actions → GitHub
+Pages → Run workflow). Einmalig in den Einstellungen des Repositorys:
+Settings → Pages → Source „GitHub Actions“. Mit einem kostenlosen Konto geht
+das nur für öffentliche Repositorys. Die Seite liegt dann unter
+`https://<name>.github.io/<repository>/`; der Workflow übergibt diese Adresse
+(bzw. die eigene Domain) als `SITE_URL` und nennt GitHub als Hoster
+(`SITE_HOSTING`, Vorrang vor `hosting` in `src/site.config.ts`). Alle Verweise
+der Seite sind relativ, sie läuft deshalb auch im Unterordner. GitHub liest
+`_headers` nicht: Programmdateien bleiben 10 Minuten statt eines Jahrs im
+Cache (der Service Worker hält sie ohnehin), Referrer- und Permissions-Policy
+fehlen. Unter einem Unterordner lesen Suchmaschinen `robots.txt` nicht; die
+Sitemap (`…/sitemap.xml`) lässt sich in der Search Console einreichen.
+Wird das Repository wieder privat, nimmt GitHub die Seite ohne bezahlten Plan
+vom Netz.
+
 In `src/site.config.ts` stehen außerdem die Site-Adresse (`url`, oder beim
 Build `SITE_URL=https://… npm run build`), ein Feedback-Link für die Fußzeile
 und optional ein cookieloser Seitenzähler (z. B. Plausible), den die

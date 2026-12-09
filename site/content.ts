@@ -197,9 +197,12 @@ const unfilled = (l: Lang) =>
       }</div>`
     : '';
 
+/** the hosting provider: SITE.hosting, or SITE_HOSTING from the environment of the build (a host's own build names itself) */
+const HOSTING = (process.env.SITE_HOSTING || SITE.hosting).trim();
+
 /** the privacy page needs the hosting provider */
 const unfilledHost = (l: Lang) =>
-  !SITE.hosting.trim()
+  !HOSTING
     ? `<div class="todo">${
         l === 'en'
           ? 'Template: fill in <code>hosting</code> in <code>src/site.config.ts</code> before publishing.'
@@ -366,7 +369,7 @@ ${REFERENCES}
     title: { en: 'Privacy policy', de: 'Datenschutzerklärung' },
     body: (l) => {
       const a = SITE.analytics;
-      const host = SITE.hosting.trim();
+      const host = HOSTING;
       return l === 'en'
         ? `${unfilledHost(l)}<h2>Who is responsible</h2>${responsible(l)}
 <h2>In your browser</h2>

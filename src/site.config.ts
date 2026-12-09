@@ -36,6 +36,8 @@ export const SITE = {
   /**
    * Name and address of the hosting provider, for the privacy page, e.g. for
    * Cloudflare Pages 'Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA'.
+   * SITE_HOSTING in the environment of the build takes precedence (the GitHub Pages
+   * workflow sets it).
    */
   hosting: '',
   /** after how many days the hosting provider deletes its server logs (left empty: its own privacy policy is referred to) */
