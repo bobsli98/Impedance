@@ -66,12 +66,13 @@ export function demoBoard(): string {
     // a pair through its coupling capacitors: it spreads to their pads and goes on as other nets
     line('TX_P', 'W25', [[31, 27], [38.5, 27], [39.1, 26.6], [40, 26.6]]),
     line('TX_N', 'W25', [[31, 27.45], [38.5, 27.45], [39.1, 27.85], [40, 27.85]]),
-    smd('TX_P', 40, 26.6, 0.5, 0.6),
-    smd('TX_N', 40, 27.85, 0.5, 0.6),
-    smd('TXC_P', 41, 26.6, 0.5, 0.6),
-    smd('TXC_N', 41, 27.85, 0.5, 0.6),
-    line('TXC_P', 'W25', [[41, 26.6], [41.9, 26.6], [42.5, 27], [55, 27]]),
-    line('TXC_N', 'W25', [[41, 27.85], [41.9, 27.85], [42.5, 27.45], [55, 27.45]]),
+    // (0603: pads 0.9 mm long, 0.8 mm wide)
+    smd('TX_P', 40, 26.6, 0.9, 0.8),
+    smd('TX_N', 40, 27.85, 0.9, 0.8),
+    smd('TXC_P', 41.6, 26.6, 0.9, 0.8),
+    smd('TXC_N', 41.6, 27.85, 0.9, 0.8),
+    line('TXC_P', 'W25', [[41.6, 26.6], [42.3, 26.6], [42.9, 27], [55, 27]]),
+    line('TXC_N', 'W25', [[41.6, 27.85], [42.3, 27.85], [42.9, 27.45], [55, 27.45]]),
     // along the edge of the plane
     line('EN', 'W20', [[8, 37.7], [26, 37.7]]),
     // the differential pair: coupled, then the N line takes a way of its own

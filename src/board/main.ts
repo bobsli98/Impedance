@@ -57,6 +57,7 @@ function sanitizeTargets(r: Partial<Targets> | null): Targets {
     mask: num(r?.mask, 0, 0.2, DEFAULT_TARGETS.mask),
     maskTr: num(r?.maskTr, 0, 0.2, DEFAULT_TARGETS.maskTr),
     maskEr: num(r?.maskEr, 1, 10, DEFAULT_TARGETS.maskEr),
+    tr: num(r?.tr, 0, 10000, DEFAULT_TARGETS.tr),
   };
 }
 
@@ -407,6 +408,13 @@ const targetCard = el('section', { class: 'card' }, [
     numField(tl('Differenziell'), () => targets.zdiff, (v) => (targets.zdiff = v), 'Ω'),
     numField(tl('Toleranz'), () => targets.tol * 100, (v) => (targets.tol = v / 100), '± %'),
     numField(tl('Ab Länge'), () => targets.minLen, (v) => (targets.minLen = v), null, tl('Kürzere Befunde werden nicht gelistet (außer Lücken und Splits)')),
+    numField(
+      tl('Anstiegszeit'),
+      () => targets.tr,
+      (v) => (targets.tr = v),
+      'ps',
+      tl('10–90 % der schnellsten Flanke, etwa ein Drittel der Bitdauer (10 Gbit/s: 30 ps). Pads, Stubs, Abzweige und kurze Z-Sprünge werden nach ihrer Reflexion bei dieser Flanke bewertet und gelistet, wenn sie so stark reflektieren wie eine lange Leitung am Rand der Toleranz. 0 = jede Abweichung listen.'),
+    ),
   ]),
   el('p', { class: 'muted small' }, [tl('Paare erkennt das Werkzeug an den Netznamen (…_P/…_N, …+/…−, …DP/…DM). Flächen- und Versorgungsnetze werden nicht bewertet.')]),
   solverToggle.root,

@@ -70,6 +70,8 @@ export interface ZVal {
   /** distance from the trace to the reference above / below (mm), NaN if none */
   hA: number;
   hB: number;
+  /** effective permittivity of the single trace (from the formulas): its delay is √εeff / c per mm */
+  eeff: number;
 }
 
 /** equivalent width of a trapezoid: w − k·Δ; s share of the field on its narrow side, q = Δ/T */
@@ -128,11 +130,11 @@ export class ZModel {
   private calc(L: number, w: number, refA: number, refB: number, gap: number, pw: number): ZVal {
     const s = this.stack;
     const n = s.cu.length;
-    if (L < 0 || L >= n) return { z: NaN, zd: NaN, kind: 'none', hA: NaN, hB: NaN };
+    if (L < 0 || L >= n) return { z: NaN, zd: NaN, kind: 'none', hA: NaN, hB: NaN, eeff: NaN };
     const t = s.cu[L].t;
     const above = refA >= 0 && refA < L ? spanDiel(s, refA, L) : null;
     const below = refB > L && refB < n ? spanDiel(s, L, refB) : null;
-    if (!above && !below) return { z: NaN, zd: NaN, kind: 'none', hA: NaN, hB: NaN };
+    if (!above && !below) return { z: NaN, zd: NaN, kind: 'none', hA: NaN, hB: NaN, eeff: NaN };
     // the trapezoid as its equivalent rectangle
     let ww = gap >= 0 && pw > 0 ? (w + pw) / 2 : w;
     if (this.etch > 0 && t > 0) {
@@ -153,34 +155,41 @@ export class ZModel {
       // centre, gives more than the embedded microstrip over the nearer plane, that one holds
       const near = above.h <= below.h ? above : below;
       const e = this.single(w, t, pos(near.h), near.er, near === above ? below.h : above.h, gap, ww);
+      // the field lies mostly towards the nearer plane
+      let eeff = (above.er * below.h + below.er * above.h) / Math.max(above.h + below.h, 1e-9);
+      if (e.z < z) eeff = e.eeff;
       z = Math.min(z, e.z);
       if (gap >= 0) zd = Math.min(zd, e.zd);
-      return { z, zd, kind: 'sl', hA: above.h, hB: below.h };
+      return { z, zd, kind: 'sl', hA: above.h, hB: below.h, eeff };
     }
     const one = above ?? below;
-    if (!one) return { z: NaN, zd: NaN, kind: 'none', hA: NaN, hB: NaN };
+    if (!one) return { z: NaN, zd: NaN, kind: 'none', hA: NaN, hB: NaN, eeff: NaN };
     // dielectric on the far side of the trace, up to the board surface
     const cover = above ? this.z.H - this.z.cuBot[L] : this.z.cuTop[L];
-    const { z, zd } = this.single(w, t, pos(one.h), one.er, cover, gap, ww);
-    return { z, zd, kind: cover < 1e-6 ? 'ms' : 'ems', hA: above ? above.h : NaN, hB: below ? below.h : NaN };
+    const { z, zd, eeff } = this.single(w, t, pos(one.h), one.er, cover, gap, ww);
+    return { z, zd, kind: cover < 1e-6 ? 'ms' : 'ems', hA: above ? above.h : NaN, hB: below ? below.h : NaN, eeff };
   }
 
   /** a microstrip at height h over its plane, under a dielectric cover of thickness `cover` (0: open) */
-  private single(w: number, t: number, h: number, er: number, cover: number, gap: number, ww: number): { z: number; zd: number } {
+  private single(w: number, t: number, h: number, er: number, cover: number, gap: number, ww: number): { z: number; zd: number; eeff: number } {
     const outer = cover < 1e-6;
     const ms = microstripHJ(w, h, t, er);
-    let z = ms.z0, zd = NaN;
-    if (outer && this.mask) z *= Math.sqrt(ms.eeff / maskEeff(ms.eeff, er, this.mask, w, h));
+    let z = ms.z0, zd = NaN, eeff = ms.eeff;
+    if (outer && this.mask) {
+      eeff = maskEeff(ms.eeff, er, this.mask, w, h);
+      z *= Math.sqrt(ms.eeff / eeff);
+    }
     if (!outer) {
       const air = microstripHJ(w, h, t, 1).z0;
-      z = air / Math.sqrt(blend(ms.eeff, er, cover, h));
+      eeff = blend(ms.eeff, er, cover, h);
+      z = air / Math.sqrt(eeff);
     }
     if (gap >= 0) {
       const m = coupledMicrostrip(ww, gap, h, t, er);
       if (outer) zd = 2 * m.zodd * (this.mask ? Math.sqrt(m.eeffOdd / maskEeff(m.eeffOdd, er, this.mask, ww, h, gap)) : 1);
       else zd = (2 * coupledMicrostrip(ww, gap, h, t, 1).zodd) / Math.sqrt(blend(m.eeffOdd, er, cover, h));
     }
-    return { z, zd };
+    return { z, zd, eeff };
   }
 }
 

@@ -27,10 +27,39 @@ export interface Targets {
   mask: number;
   maskTr: number;
   maskEr: number;
+  /**
+   * rise time of the signals (ps, 10–90 %): short discontinuities (pads, stubs, branches, short steps)
+   * are listed when they reflect as much at this edge as a long line at the edge of the tolerance; 0: by their impedance alone
+   */
+  tr: number;
 }
 
 /** etch and mask as the trace tool starts with them */
-export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1, etch: 0.0125, mask: 0.02, maskTr: 0.015, maskEr: 3.5 };
+export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1, etch: 0.0125, mask: 0.02, maskTr: 0.015, maskEr: 3.5, tr: 50 };
+
+/** speed of light (mm/ps) */
+export const C_MM_PS = 0.299792458;
+
+/**
+ * Peak reflection of a short stretch of impedance z (delay τ, ps) in a line of zn, at an edge of tr (ps, 10–90 %):
+ * Γ while the stretch is longer than the edge; shorter, its excess inductance and capacitance,
+ * τ·(z/zn − zn/z)/2, over the edge (a Gaussian edge's steepest slope is about 1/tr).
+ */
+export function reflection(z: number, zn: number, tau: number, tr: number): number {
+  const g = (z - zn) / (z + zn);
+  if (!(tr > 0)) return g;
+  const k = (tau * (z / zn - zn / z)) / 2;
+  return Math.sign(g) * Math.min(Math.abs(k) / tr, Math.abs(g));
+}
+
+/**
+ * Peak reflection of an open stub of delay τ (ps) hanging on a line of the same impedance: at slow edges a capacitance
+ * τ/Z, Z·C/(2·tr) = τ/(2·tr); at most the third of the junction (the line seen in parallel with the stub). 0 without an edge.
+ */
+export const stubReflection = (tau: number, tr: number): number => (tr > 0 ? -Math.min(tau / (2 * tr), 1 / 3) : 0);
+
+/** the reflection of a long line at the edge of the tolerance: what a short discontinuity must reach to be listed */
+export const reflLimit = (tol: number): number => tol / (2 + tol);
 
 /** the fabrication the targets describe: etch and solder mask */
 export const procOf = (tg: Targets): Process => ({ etch: tg.etch, mask: tg.mask > 0 ? { c1: tg.mask, c2: tg.maskTr, er: tg.maskEr } : null });
@@ -76,6 +105,8 @@ export interface Issue {
   open?: boolean;
   /** a pad, via stub or tee on a single-ended net: there is one at nearly every pin, listed only for the nets asked for */
   minor?: boolean;
+  /** pads, stubs, branches, steps: estimated peak reflection at the rise time of the targets (NaN without one) */
+  refl?: number;
 }
 
 export interface NetSummary {
@@ -123,6 +154,16 @@ export interface EvalInput {
   disc?: Discontinuities;
 }
 
+/** εeff of a trace on layer L without its references: the dielectric around it inside, the microstrip value outside */
+function eeffOf(stack: Stackup, L: number, w: number): number {
+  const nL = stack.cu.length;
+  const inner = L > 0 && L < nL - 1;
+  if (inner) return (stack.diel[L - 1].er * stack.diel[L - 1].h + stack.diel[L].er * stack.diel[L].h) / (stack.diel[L - 1].h + stack.diel[L].h);
+  const dl = stack.diel[L === 0 ? 0 : nL - 2];
+  if (!dl) return 1;
+  return (dl.er + 1) / 2 + (dl.er - 1) / 2 / Math.sqrt(1 + (12 * dl.h) / Math.max(w, 1e-3));
+}
+
 const segLen = (T: Traces, s: number) => Math.hypot(T.xy[4 * s + 2] - T.xy[4 * s], T.xy[4 * s + 3] - T.xy[4 * s + 1]);
 
 /** length-weighted median */
@@ -145,6 +186,8 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
   const zEff = new Float64Array(n), zSe = new Float64Array(n), target = new Float64Array(n);
   const coupled = new Uint8Array(n);
   const len = new Float64Array(n);
+  /** delay per run (ps) */
+  const delay = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const s = R.seg[i];
     const v = model.get(T.layer[s], T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i]);
@@ -154,6 +197,7 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
     zEff[i] = diff ? (isFinite(v.zd) ? v.zd : 2 * v.z) : v.z;
     target[i] = diff ? tg.zdiff : tg.zse;
     len[i] = segLen(T, s) * (R.t1[i] - R.t0[i]);
+    delay[i] = (len[i] * Math.sqrt(isFinite(v.eeff) ? v.eeff : eeffOf(stack, T.layer[s], T.w[s]))) / C_MM_PS;
   }
 
   // ---------------------------------------------------------------- per net: usual references, impedance
@@ -366,11 +410,24 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
     }
     i = j + 1;
   }
+  // short steps against the edge: by their reflection
+  if (tg.tr > 0) {
+    const lim0 = reflLimit(tg.tol);
+    for (let k = issues.length - 1; k >= 0; k--) {
+      const is = issues[k];
+      if (is.kind !== 'zstep' || !isFinite(is.z) || !isFinite(is.zNet)) continue;
+      let tau = 0;
+      for (const q of is.runs) tau += delay[q];
+      is.refl = reflection(is.z, is.zNet, tau, tg.tr);
+      if (Math.abs(is.refl) < lim0) issues.splice(k, 1);
+    }
+  }
   // ---------------------------------------------------------------- pads, via stubs, branches
   const D = d.disc ?? { pads: [], vias: [], branches: [] };
   const padZ = new Float64Array(D.pads.length).fill(NaN), padTarget = new Float64Array(D.pads.length);
   const lz = layerZ(stack);
   const nL = stack.cu.length;
+  const lim = reflLimit(tg.tol);
   const mark = (is: Omit<Issue, 'zNet' | 'refLayer' | 'refNet' | 'fromNet' | 'cause' | 'runs'> & Partial<Issue>) =>
     issues.push({ zNet: NaN, refLayer: -1, refNet: -1, fromNet: -1, cause: '', runs: [], ...is });
   D.pads.forEach((p, i) => {
@@ -381,11 +438,14 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
     const zn = zNet.get(p.net) ?? NaN;
     // the pads of vias belong to the via; a pad without reference sits on a trace without one (reported there)
     if (p.via || !isFinite(padZ[i]) || !isFinite(zn) || Math.abs(padZ[i] - zn) <= tg.tol * zn) return;
+    // short against the edge: by its reflection
+    const refl = reflection(padZ[i], zn, (p.len * Math.sqrt(isFinite(v.eeff) ? v.eeff : eeffOf(stack, p.layer, p.w))) / C_MM_PS, tg.tr);
+    if (tg.tr > 0 && Math.abs(refl) < lim) return;
     // a reference farther than the trace's usual one: the plane is cut out below the pad
     const u = usual.get(`${p.net}|${p.layer}`);
     const far = (r: number, ur: number) => ur >= 0 && (r < 0 || Math.abs(r - p.layer) > Math.abs(ur - p.layer));
     const cut = !!u && (far(p.refA, u.a[0]) || far(p.refB, u.b[0]));
-    mark({ kind: 'pad', net: p.net, layer: p.layer, len: p.len, x: p.x, y: p.y, box: bboxOf(p.shape), z: padZ[i], zNet: zn, w: p.w, cause: cut ? 'cutout' : '', site: i, minor: !diff });
+    mark({ kind: 'pad', net: p.net, layer: p.layer, len: p.len, x: p.x, y: p.y, box: bboxOf(p.shape), z: padZ[i], zNet: zn, w: p.w, cause: cut ? 'cutout' : '', site: i, minor: !diff, refl: tg.tr > 0 ? refl : NaN });
   });
   const stub = new Float64Array(D.vias.length), stubEnd = new Int16Array(D.vias.length).fill(-1), stubF = new Float64Array(D.vias.length).fill(NaN);
   D.vias.forEach((v, i) => {
@@ -396,26 +456,23 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
     stub[i] = len;
     if (!(len > 0)) return;
     stubEnd[i] = end;
-    stubF[i] = C0 / (4 * len * Math.sqrt(spanDiel(stack, Math.min(end, at), Math.max(end, at)).er));
-    if (len < STUB_MIN) return;
+    const er = spanDiel(stack, Math.min(end, at), Math.max(end, at)).er;
+    stubF[i] = C0 / (4 * len * Math.sqrt(er));
+    const refl = stubReflection((len * Math.sqrt(er)) / C_MM_PS, tg.tr);
+    if (tg.tr > 0 ? -refl < lim : len < STUB_MIN) return;
     const r = 0.3;
-    mark({ kind: 'stub', net: v.net, layer: at, len, x: v.x, y: v.y, box: [v.x - r, v.y - r, v.x + r, v.y + r], z: NaN, w: 0, site: i, end, f: stubF[i], minor: d.partner[v.net] < 0 });
+    mark({ kind: 'stub', net: v.net, layer: at, len, x: v.x, y: v.y, box: [v.x - r, v.y - r, v.x + r, v.y + r], z: NaN, w: 0, site: i, end, f: stubF[i], minor: d.partner[v.net] < 0, refl: tg.tr > 0 ? refl : NaN });
   });
-  /** εeff of a trace on layer L: the dielectric around it inside, the microstrip value outside */
-  const eeff = (L: number, w: number) => {
-    const inner = L > 0 && L < nL - 1;
-    if (inner) return (stack.diel[L - 1].er * stack.diel[L - 1].h + stack.diel[L].er * stack.diel[L].h) / (stack.diel[L - 1].h + stack.diel[L].h);
-    const dl = stack.diel[L === 0 ? 0 : nL - 2];
-    if (!dl) return 1;
-    return (dl.er + 1) / 2 + (dl.er - 1) / 2 / Math.sqrt(1 + (12 * dl.h) / Math.max(w, 1e-3));
-  };
   D.branches.forEach((b, i) => {
     if (b.stub < Math.max(BRANCH_MIN, 2 * b.w)) return;
-    mark({ kind: 'branch', net: b.net, layer: b.layer, len: b.stub, x: b.x, y: b.y, box: b.box, z: NaN, zNet: zNet.get(b.net) ?? NaN, w: b.w, site: i, open: b.kind === 'open', f: C0 / (4 * b.stub * Math.sqrt(eeff(b.layer, b.w))), minor: b.kind === 'tee' && d.partner[b.net] < 0 });
+    const e = eeffOf(stack, b.layer, b.w);
+    const refl = stubReflection((b.stub * Math.sqrt(e)) / C_MM_PS, tg.tr);
+    if (tg.tr > 0 && -refl < lim) return;
+    mark({ kind: 'branch', net: b.net, layer: b.layer, len: b.stub, x: b.x, y: b.y, box: b.box, z: NaN, zNet: zNet.get(b.net) ?? NaN, w: b.w, site: i, open: b.kind === 'open', f: C0 / (4 * b.stub * Math.sqrt(e)), minor: b.kind === 'tee' && d.partner[b.net] < 0, refl: tg.tr > 0 ? refl : NaN });
   });
 
   // most important first: the pairs' before the minor ones; among pads the largest jump over the longest pad
-  const weight = (is: Issue) => (is.minor ? 0 : 1e6) + (is.kind === 'pad' ? (is.len * Math.abs(is.z - is.zNet)) / is.zNet : is.len);
+  const weight = (is: Issue) => (is.minor ? 0 : 1e6) + (is.refl !== undefined && isFinite(is.refl) ? 1e3 * Math.abs(is.refl) : is.kind === 'pad' ? (is.len * Math.abs(is.z - is.zNet)) / is.zNet : is.len);
   issues.sort((a, b) => SEVERITY[a.kind] - SEVERITY[b.kind] || ISSUE_ORDER.indexOf(a.kind) - ISSUE_ORDER.indexOf(b.kind) || weight(b) - weight(a));
   // the runs and sites point at the sorted issues
   issueOf.fill(-1);

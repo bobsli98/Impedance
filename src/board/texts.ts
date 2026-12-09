@@ -25,12 +25,12 @@ export const KIND_HELP: Record<IssueKind, string> = {
   slot: tl('Die Referenzfläche hat unter der Leiterbahn eine Lücke oder einen Schlitz. Der Rückstrom muss um die Lücke herum.'),
   netchg: tl('Die Leiterbahn wechselt auf derselben Lage auf eine Fläche eines anderen Netzes. Für den Rückstrom braucht es dort einen Kondensator zwischen den Netzen.'),
   void: tl('Die gewohnte Referenzfläche fehlt; der Rückstrom läuft über eine weiter entfernte Lage, die Impedanz steigt.'),
-  zstep: tl('Die Impedanz weicht hier mehr als die Toleranz vom üblichen Wert des Netzes ab: andere Breite, Lage oder Referenz.'),
+  zstep: tl('Die Impedanz weicht hier mehr als die Toleranz vom üblichen Wert des Netzes ab: andere Breite, Lage oder Referenz. Kurze Sprünge zählen nach ihrer Reflexion bei der Anstiegszeit.'),
   unpaired: tl('Die beiden Leitungen des Paars laufen hier nicht nebeneinander. Die differenzielle Impedanz steigt auf das Doppelte der Einzelleitung.'),
-  pad: tl('Ein Pad ist ein kurzes, breites Stück Leitung: die Impedanz fällt dort, oft auf die Hälfte. Für schnelle Signale spart man die Fläche unter dem Pad aus, dann sieht es eine tiefere Lage als Referenz. Gelistet, wenn das Pad mehr als die Toleranz vom üblichen Wert des Netzes abweicht; bei Einzelleitungen erst, wenn du nach dem Netz filterst.'),
-  branch: tl('Die Leiterbahn verzweigt sich oder endet auf keinem Pad und keinem Via. Der Ast ist eine Stichleitung: Reflexionen, und bei einer Viertelwellenlänge schließt er das Signal kurz (Resonanz).'),
+  pad: tl('Ein Pad ist ein kurzes, breites Stück Leitung: die Impedanz fällt dort, oft auf die Hälfte. Für schnelle Signale spart man die Fläche unter dem Pad aus, dann sieht es eine tiefere Lage als Referenz. Gelistet, wenn es bei der Anstiegszeit so stark reflektiert wie eine lange Leitung am Rand der Toleranz; bei Einzelleitungen erst, wenn du nach dem Netz filterst.'),
+  branch: tl('Die Leiterbahn verzweigt sich oder endet auf keinem Pad und keinem Via. Der Ast ist eine Stichleitung: Reflexionen, und bei einer Viertelwellenlänge schließt er das Signal kurz (Resonanz). Gelistet, wenn er bei der Anstiegszeit so stark reflektiert wie eine lange Leitung am Rand der Toleranz.'),
   edge: tl('Die Leiterbahn läuft näher als zwei Dielektrikumsdicken an der Kante ihrer Referenzfläche. Die Impedanz steigt etwas, das Feld streut.'),
-  stub: tl('Der Teil der Via-Hülse über oder unter den Lagen, die das Signal benutzt, hängt offen an der Leitung. Bei einer Viertelwellenlänge resoniert er und schluckt das Signal. Abhilfe: Backdrill, Blind- oder Buried-Vias, die Leitung auf eine Lage am anderen Ende des Vias legen. Gelistet ab 0,5 mm.'),
+  stub: tl('Der Teil der Via-Hülse über oder unter den Lagen, die das Signal benutzt, hängt offen an der Leitung. Bei einer Viertelwellenlänge resoniert er und schluckt das Signal. Abhilfe: Backdrill, Blind- oder Buried-Vias, die Leitung auf eine Lage am anderen Ende des Vias legen. Gelistet, wenn er bei der Anstiegszeit so stark reflektiert wie eine lange Leitung am Rand der Toleranz (ohne Anstiegszeit ab 0,5 mm).'),
   antipad: tl('Die Leiterbahn läuft über Freistellungen von Vias, in denen die Fläche fehlt (üblich beim Ausfächern). Kurz und meist harmlos.'),
 };
 
@@ -41,6 +41,8 @@ export interface Names {
 }
 
 const ohm = (z: number) => (isFinite(z) ? `${fmt(z, 3)} Ω` : '–');
+/** the estimated reflection, signed (capacitive: negative) */
+const refl = (is: Issue) => (is.refl !== undefined && isFinite(is.refl) ? tl` · Reflexion ${`${is.refl < 0 ? '−' : '+'}${fmt(Math.abs(is.refl) * 100, 2)} %`}` : '');
 const ghz = (f: number | undefined) => (f !== undefined && isFinite(f) ? `${fmt(f, f < 10 ? 2 : 3)} GHz` : '–');
 
 /** one line on what was found */
@@ -63,18 +65,18 @@ export function issueText(is: Issue, nm: Names): string {
       return tl`${ref} fehlt auf ${len}: ${ohm(is.z)} statt ${ohm(is.zNet)}`;
     case 'zstep': {
       const why = is.cause === 'width' ? tl`Breite ${fmtLen(is.w, nm.unit, 3)} ${UNIT_LABEL[nm.unit]}` : is.cause === 'gap' ? tl('anderer Paarabstand') : tl('andere Lage oder Referenz');
-      return tl`${ohm(is.z)} statt ${ohm(is.zNet)} auf ${len} (${why})`;
+      return tl`${ohm(is.z)} statt ${ohm(is.zNet)} auf ${len} (${why})` + refl(is);
     }
     case 'unpaired':
       return tl`Getrennt auf ${len}: ${ohm(is.z)} statt ${ohm(is.zNet)}`;
     case 'pad': {
       const size = `${fmtLen(is.w, nm.unit, 3)} × ${fmtLen(is.len, nm.unit, 3)} ${UNIT_LABEL[nm.unit]}`;
-      return is.cause === 'cutout' ? tl`Pad ${size}, ausgespart: ${ohm(is.z)} statt ${ohm(is.zNet)}` : tl`Pad ${size}: ${ohm(is.z)} statt ${ohm(is.zNet)}`;
+      return (is.cause === 'cutout' ? tl`Pad ${size}, ausgespart: ${ohm(is.z)} statt ${ohm(is.zNet)}` : tl`Pad ${size}: ${ohm(is.z)} statt ${ohm(is.zNet)}`) + refl(is);
     }
     case 'branch':
-      return is.open ? tl`Offenes Ende, ${len} lang: λ/4 bei ${ghz(is.f)}` : tl`Abzweig, ${len} lang: λ/4 bei ${ghz(is.f)}`;
+      return (is.open ? tl`Offenes Ende, ${len} lang: λ/4 bei ${ghz(is.f)}` : tl`Abzweig, ${len} lang: λ/4 bei ${ghz(is.f)}`) + refl(is);
     case 'stub':
-      return tl`${len} bis ${nm.layer(is.end ?? -1)}: λ/4 bei ${ghz(is.f)}`;
+      return tl`${len} bis ${nm.layer(is.end ?? -1)}: λ/4 bei ${ghz(is.f)}` + refl(is);
     case 'edge':
       return tl`Nah an der Kante von ${ref}, ${len}`;
     case 'antipad':

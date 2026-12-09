@@ -629,7 +629,9 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Datei eine `SOLDERMASK`-Lage, gilt ihre Dicke auf dem Substrat und ¾ davon
   auf der Leiterbahn, mit ihrem εr, falls angegeben.
 - **Ziel:** Single-ended- und differenzielle Zielimpedanz, Toleranz, Mindestlänge
-  eines Befunds. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
+  eines Befunds, Anstiegszeit (Start 50 ps, 0 = aus): Kurze Diskontinuitäten
+  (Pads, Stubs, Abzweige, kurze Z-Sprünge) zählen erst, wenn sie bei dieser
+  Flanke mehr reflektieren als ein langer Sprung um die Toleranz. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
   `…P/…N`, `…+/…-`, `…DP/…DN/…DM`, `…_H/…_L`, auch mit Index). Flächen- und
   Versorgungsnetze (Netze mit großen Flächen, negative Lagen) werden nicht
   bewertet. „Mit dem Feldlöser nachrechnen“ (an, Standard) rechnet nach dem
@@ -673,6 +675,9 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   - *Via-Stub:* der Teil der Via-Hülse über oder unter den Lagen, auf denen
     Leiterbahnen anschließen, mit Länge bis zur Endlage und λ/4-Frequenz; ab
     0,5 mm.
+  - Pads, Z-Sprünge, Abzweige und Stubs nennen die Reflexion, die sie bei der
+    eingestellten Anstiegszeit machen (negativ: Impedanz bricht ein), und
+    werden danach sortiert.
   - Pads, Stubs und Abzweige gibt es an fast jedem Pin. Gelistet werden sie für
     Paare (und offene Enden für alle Netze); die von Einzelleitungen erscheinen,
     sobald nach dem Netz gefiltert wird – die Liste nennt ihre Zahl. Gefärbt
@@ -744,6 +749,17 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   zum Via. Die Zahl sagt, wie weit und wohin die Impedanz am Pad springt; wie
   stark das reflektiert, hängt von der Flankensteilheit ab (ein Pad von 1 mm
   ist rund 6 ps lang).
+- **Anstiegszeit:** Ein Stück der Länge ℓ mit Z statt Z_n ist τ = ℓ·√εeff / c
+  lang. Ist es kurz gegen die Anstiegszeit t_r, sieht die Flanke nur seine
+  überschüssige Kapazität bzw. Induktivität, die Spitze im TDR ist etwa
+  Γ ≈ τ/(2·t_r)·(Z/Z_n − Z_n/Z) (Kapazität C = τ/Z gegen τ/Z_n, Spitze
+  Z_n·ΔC/(2·t_r); Induktivität ebenso), höchstens das volle
+  Γ = (Z − Z_n)/(Z + Z_n). Ein offener Stub ist eine Kapazität τ/Z_n am Ende
+  einer Leitung: Spitze −τ/(2·t_r), höchstens −⅓ (Abzweig auf zwei gleiche
+  Leitungen). Bewertet wird gegen die Reflexion eines langen Sprungs um die
+  Toleranz, Γ = tol/(2 + tol) (4,8 % bei ±10 %). Das ist eine Abschätzung für
+  eine lineare Flanke (10–90 %), keine Simulation; Pads und Vias im Kanal-Tool
+  rechnen genauer.
 - **Vias:** ein Via mit Leiterbahnen auf mindestens zwei Lagen; der Stub reicht
   von der äußersten angeschlossenen Lage bis zum Ende der Bohrung (die längere
   Seite), Länge aus dem Lagenaufbau, λ/4 = c / (4·L·√εr) mit dem εr der

@@ -3,7 +3,7 @@ import { readIpc2581, fileText } from '../src/board/ipc2581';
 import { loadBoard } from '../src/board/load';
 import { findPairs } from '../src/board/analyze';
 import { at } from '../src/board/raster';
-import { evaluate, procOf, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
+import { evaluate, procOf, reflection, stubReflection, reflLimit, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
 import { spanDiel } from '../src/suite/stackup';
 import { stackFromFile } from '../src/board/stack';
 import { ZModel, trapK, zKey, maskEeff } from '../src/board/zmodel';
@@ -434,15 +434,46 @@ describe('the check on the example board', () => {
       expect(p.minor).toBeFalsy();
       expect(p.z).toBeLessThan(0.8 * p.zNet);
       expect(p.z).toBeGreaterThan(0.5 * p.zNet);
-      expect(p.w).toBeCloseTo(0.6, 2);
-      expect(p.len).toBeCloseTo(0.5, 2);
-      // the pads of P and N side by side, coupled: 1.25 mm apart, 0.6 mm wide
+      expect(p.w).toBeCloseTo(0.8, 2);
+      expect(p.len).toBeCloseTo(0.9, 2);
+      // the pads of P and N side by side, coupled: 1.25 mm apart, 0.8 mm wide
       const site = d.disc.pads[p.site!];
-      expect(site.gap).toBeCloseTo(0.65, 2);
+      expect(site.gap).toBeCloseTo(0.45, 2);
+      // 0.9 mm long: about 6 % at 50 ps, more than a line at the edge of ±10 % (4.8 %)
+      expect(p.refl).toBeLessThan(-0.05);
+      expect(p.refl).toBeGreaterThan(-0.08);
       expect(ev.padIssue[p.site!]).toBe(ev.issues.indexOf(p));
     }
     // the narrow pins at the ends of the lines are none
     for (const n of ['CLK', 'DATA0', 'EN', 'USB_P', 'USB_N']) expect(find('pad', n)).toEqual([]);
+  });
+
+  test('the rise time decides which short discontinuities count', () => {
+    const at = (tr: number) => evaluate(d, stack, { ...DEFAULT_TARGETS, tr }).issues;
+    const kinds = (is: Issue[], k: Issue['kind']) => is.filter((i) => i.kind === k).length;
+    // slower edges: the pads of the capacitors drop out, the long branches stay
+    expect(kinds(at(100), 'pad')).toBe(0);
+    expect(kinds(at(100), 'branch')).toBe(2);
+    // without a rise time: by the impedance alone, as before
+    const all = at(0);
+    expect(kinds(all, 'pad')).toBe(5);
+    expect(all.every((i) => i.refl === undefined || Number.isNaN(i.refl))).toBe(true);
+    // faster edges reflect more
+    const p30 = at(30).find((i) => i.kind === 'pad')!, p50 = at(50).find((i) => i.kind === 'pad')!;
+    expect(Math.abs(p30.refl!)).toBeGreaterThan(Math.abs(p50.refl!));
+  });
+
+  test('the reflection of a short stretch: Γ when long against the edge, its excess L and C when short', () => {
+    // as long as the edge or longer: Γ
+    expect(reflection(25, 50, 1000, 50)).toBeCloseTo(-1 / 3, 9);
+    expect(reflection(75, 50, 0, 0)).toBeCloseTo(0.2, 9);
+    // short and a small step: 2τ/tr of Γ
+    const g = (52 - 50) / 102;
+    expect(reflection(52, 50, 2, 100) / ((2 * 2 * g) / 100)).toBeCloseTo(1, 1);
+    // a stub: τ/(2·tr), at most a third
+    expect(stubReflection(5, 50)).toBeCloseTo(-0.05, 9);
+    expect(stubReflection(500, 50)).toBeCloseTo(-1 / 3, 9);
+    expect(reflLimit(0.1)).toBeCloseTo(0.1 / 2.1, 9);
   });
 
   test('the test point of RST hangs on a branch; a piece of SDA is left over and ends open', () => {
