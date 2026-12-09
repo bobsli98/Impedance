@@ -3,8 +3,8 @@
 // pad) is solved in the background with the field solver of the trace tool,
 // by a pool of workers, the longest first. The results replace the formula in
 // the impedance model as they come in (ZModel's `exact`), the findings follow.
-// They are kept per stackup and etch: the same cross-section on another board
-// with the same build-up is not solved twice.
+// They are kept per stackup and process (etch, mask): the same cross-section on
+// another board with the same build-up is not solved twice.
 
 import type { Stackup } from '../suite/stackup';
 import { workerName } from '../i18n';
@@ -12,7 +12,7 @@ import { traceParams, type Stretch } from './handoff';
 import type { Discontinuities } from './discont';
 import type { Runs } from './analyze';
 import type { Traces } from './types';
-import { zKey } from './zmodel';
+import { zKey, toProcess, type Process } from './zmodel';
 
 export interface Cut {
   /** the impedance model's key of the cross-section */
@@ -55,7 +55,7 @@ export class Refiner {
   private cache = new Map<string, Solved>();
   private sk = '';
   private stack: Stackup | null = null;
-  private etch = 0;
+  private proc: Process = { etch: 0, mask: null };
   private queue: Cut[] = [];
   private keys = new Set<string>();
   /** called when results came in (at most every `every` ms) and when all are done */
@@ -63,9 +63,9 @@ export class Refiner {
   every = 1500;
   private timer = 0;
 
-  /** the results so far for this stackup and etch */
-  solved(stack: Stackup, etch: number): Solved {
-    return this.cache.get(stackKey(stack, etch)) ?? new Map();
+  /** the results so far for this stackup and process (etch, mask) */
+  solved(stack: Stackup, proc: Process | number): Solved {
+    return this.cache.get(stackKey(stack, toProcess(proc))) ?? new Map();
   }
 
   /** cross-sections solved and to solve of the current set */
@@ -80,11 +80,11 @@ export class Refiner {
     return this.queue.length > 0 || this.workers.some((x) => x.job);
   }
 
-  /** solve the cross-sections not solved yet for this stackup and etch (the queue of an earlier call is replaced) */
-  start(stack: Stackup, etch: number, cuts: Cut[]): void {
-    this.sk = stackKey(stack, etch);
+  /** solve the cross-sections not solved yet for this stackup and process (the queue of an earlier call is replaced) */
+  start(stack: Stackup, proc: Process | number, cuts: Cut[]): void {
+    this.proc = toProcess(proc);
+    this.sk = stackKey(stack, this.proc);
     this.stack = stack;
-    this.etch = etch;
     let m = this.cache.get(this.sk);
     if (!m) {
       this.cache.set(this.sk, (m = new Map()));
@@ -118,7 +118,7 @@ export class Refiner {
       if (slot.job) continue;
       const c = this.queue.shift();
       if (!c) break;
-      const p = this.stack ? traceParams(this.stack, c.s, this.etch) : null;
+      const p = this.stack ? traceParams(this.stack, c.s, this.proc) : null;
       if (!p) {
         this.cache.get(this.sk)!.set(c.key, NaN);
         continue;
@@ -149,4 +149,4 @@ export class Refiner {
   }
 }
 
-const stackKey = (s: Stackup, etch: number) => JSON.stringify([s.cu.map((c) => c.t), s.diel.map((d) => [d.h, d.er, d.type]), etch]);
+const stackKey = (s: Stackup, p: Process) => JSON.stringify([s.cu.map((c) => c.t), s.diel.map((d) => [d.h, d.er, d.type]), p.etch, p.mask]);

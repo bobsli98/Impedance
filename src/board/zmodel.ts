@@ -16,8 +16,17 @@
 // embedded, stripline, pairs; T 18–70 µm, Δ 12.5 and 25 µm) the change the
 // trapezoid makes is met within 0.3 % of Z on average, 1.7 % at most; the
 // plain mean width (k = 1) is off by up to 9 %, a rectangle by up to 13 %.
-// Solder mask, coplanar copper on the trace's own layer and plane edges are
-// not in the number (edges are reported as findings).
+// Solder mask on the outer layers raises εeff (odd-mode εeff for pairs): it
+// takes a share g of the field in the air (the air holds (εr − εeff)/(εr − 1)
+// of it) and fills it with εr,mask. g = 1 − e^(−x) is fitted to the field
+// solver of the trace tool, x = 3.42·(c/(w + 2.16·h))^0.743 with c the mean of
+// the coats on substrate and trace; a pair adds 13.9·(c1/(s + 0.18·w))^2.37 for
+// the mask in its gap. Over 1152 cross-sections (εr 3.5/4.3, h 75–300 µm, w/h
+// 0.5–3, T 18–50 µm, coats 10–35 µm, εr,mask 3.3/4) that meets the change the
+// mask makes (up to 11 % of Z alone, 19 % of Zdiff for a pair) within 0.24 %
+// and 0.39 % on average, 1.6 % and 2 % at most, for widths and gaps from
+// 75 µm. Coplanar copper on the trace's own layer and plane edges are not in
+// the number (edges are reported as findings).
 // Where the field solver has solved a cross-section (refine.ts), its value
 // replaces the formula: Zdiff for a coupled pair, else Z0.
 
@@ -25,6 +34,32 @@ import { coupledMicrostrip, coupledStriplineOffset, microstripHJ, striplineOffse
 import { layerZ, spanDiel, type Stackup } from '../suite/stackup';
 
 export type ZKind = 'ms' | 'ems' | 'sl' | 'none';
+
+/** solder mask on the outer layers (mm): c1 on the substrate (and between the traces of a pair), c2 on the trace; its εr */
+export interface Mask {
+  c1: number;
+  c2: number;
+  er: number;
+}
+
+/** what fabrication does to the cross-section: the sidewall etch per side (mm), the solder mask on the outer layers */
+export interface Process {
+  etch: number;
+  mask: Mask | null;
+}
+
+/** εeff under solder mask (see the header): w the trace width, h the substrate, gap ≥ 0 for the odd mode of a pair */
+export function maskEeff(eeff: number, er: number, m: Mask, w: number, h: number, gap = -1): number {
+  if (!(er > 1) || !(w > 0) || !(h > 0)) return eeff;
+  const air = Math.min(1, Math.max(0, (er - eeff) / (er - 1)));
+  const c = (m.c1 + m.c2) / 2;
+  let x = 3.421 * Math.pow(c / (w + 2.163 * h), 0.743);
+  if (gap >= 0) x = 13.877 * Math.pow(m.c1 / (gap + 0.177 * w), 2.372) + 3.991 * Math.pow(c / (w + 2.163 * h), 0.743);
+  return eeff + air * (m.er - 1) * (1 - Math.exp(-x));
+}
+
+/** a bare etch is a process without mask */
+export const toProcess = (p: Process | number | undefined): Process => (typeof p === 'number' ? { etch: p, mask: null } : (p ?? { etch: 0, mask: null }));
 
 export interface ZVal {
   /** single-ended impedance (Ω), NaN without a reference */
@@ -46,16 +81,22 @@ export const zKey = (L: number, w: number, refA: number, refB: number, gap: numb
 export class ZModel {
   private cache = new Map<string, ZVal>();
   private z;
+  /** the sidewall etch Δ per side (mm), 0 for rectangular traces */
+  readonly etch: number;
+  readonly mask: Mask | null;
   /**
-   * @param etch the sidewall etch Δ per side (mm), 0 for rectangular traces
+   * @param proc the sidewall etch Δ per side (mm, 0 for rectangular traces) and the solder mask, or the etch alone
    * @param exact field-solver values by cross-section (zKey): Zdiff for a pair (gap ≥ 0, partner width > 0), else Z0
    */
   constructor(
     readonly stack: Stackup,
-    readonly etch = 0,
+    proc: Process | number = 0,
     readonly exact: ReadonlyMap<string, number> = new Map(),
   ) {
     this.z = layerZ(stack);
+    const p = toProcess(proc);
+    this.etch = p.etch;
+    this.mask = p.mask && p.mask.c1 + p.mask.c2 > 0 && p.mask.er >= 1 ? p.mask : null;
   }
 
   /** the value of this cross-section comes from the field solver */
@@ -129,13 +170,14 @@ export class ZModel {
     const outer = cover < 1e-6;
     const ms = microstripHJ(w, h, t, er);
     let z = ms.z0, zd = NaN;
+    if (outer && this.mask) z *= Math.sqrt(ms.eeff / maskEeff(ms.eeff, er, this.mask, w, h));
     if (!outer) {
       const air = microstripHJ(w, h, t, 1).z0;
       z = air / Math.sqrt(blend(ms.eeff, er, cover, h));
     }
     if (gap >= 0) {
       const m = coupledMicrostrip(ww, gap, h, t, er);
-      if (outer) zd = 2 * m.zodd;
+      if (outer) zd = 2 * m.zodd * (this.mask ? Math.sqrt(m.eeffOdd / maskEeff(m.eeffOdd, er, this.mask, ww, h, gap)) : 1);
       else zd = (2 * coupledMicrostrip(ww, gap, h, t, 1).zodd) / Math.sqrt(blend(m.eeffOdd, er, cover, h));
     }
     return { z, zd };

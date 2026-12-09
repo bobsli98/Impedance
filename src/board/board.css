@@ -197,6 +197,12 @@
   margin: 0 0 7px;
   font-size: 11px;
 }
+.bd-mask-note {
+  margin: 12px 0 6px;
+}
+.bd-mask {
+  grid-template-columns: 1fr 1fr 0.8fr;
+}
 .bd-fields + .muted.small,
 .card > .muted.small {
   margin: 8px 0 0;

@@ -5,7 +5,7 @@
 // Cutouts), pads (standard and user primitives), drill holes and the outline.
 
 import { tl } from '../i18n';
-import type { Board, CopperLayer, FileStack, Hole, Paint, Shape } from './types';
+import type { Board, CopperLayer, FileMask, FileStack, Hole, Paint, Shape } from './types';
 
 // ------------------------------------------------------------------ XML scan
 type Attrs = Record<string, string>;
@@ -855,7 +855,17 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
     if (tand !== null && h > 0) tand = ht / h;
     diel.push({ h, er: known > 0 ? he / known : null, tand, name: names.join(' + '), core: h > 0 && core > h / 2 });
   }
-  const stack: FileStack = { t, diel, complete: t.every((x) => x > 0) && diel.every((d) => d.h > 0) };
+  // solder mask: the rows of a SOLDERMASK layer above the first and below the last copper layer
+  const maskRow = (rows: StackRow[]): FileMask | null => {
+    const r = rows.find((x) => layerInfo.get(x.name)?.fn === 'SOLDERMASK' && x.t > 0);
+    if (!r) return null;
+    const sp = specs.get(r.spec);
+    const er = r.er ?? (sp?.er != null && isFinite(sp.er) ? sp.er : null);
+    return { t: r.t, er: er !== null && er >= 1 ? er : null };
+  };
+  const iTop = best.findIndex((r) => r.name === order[0]), iBot = best.findIndex((r) => r.name === order[order.length - 1]);
+  const mask = { top: iTop > 0 ? maskRow(best.slice(0, iTop)) : null, bottom: iBot >= 0 ? maskRow(best.slice(iBot + 1)) : null };
+  const stack: FileStack = { t, diel, complete: t.every((x) => x > 0) && diel.every((d) => d.h > 0), mask };
 
   // ---------------------------------------------------------------- holes
   const holes: Hole[] = [];

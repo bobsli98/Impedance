@@ -3,14 +3,14 @@
 // (thickness-weighted εr, as the stackup link of the trace tool does it). The
 // link opens the trace tool with '#p=…', the format of its shared links.
 //
-// The cross-section gets the same sidewall etch as the layout check (the width
-// from the file at the base) and no solder mask, as the layout check counts
-// it, so that both numbers belong to the same geometry. Mask and the rest can
-// be added in the trace tool.
+// The cross-section gets the same sidewall etch (the width from the file at
+// the base) and, on an outer layer, the same solder mask as the layout check
+// counts them, so that both numbers belong to the same geometry.
 
 import type { Params } from '../core/types';
 import type { LengthUnit } from '../app/units';
 import { spanDiel, type Stackup } from '../suite/stackup';
+import { toProcess, type Process } from './zmodel';
 
 export interface Stretch {
   layer: number;
@@ -22,8 +22,9 @@ export interface Stretch {
   pw: number;
 }
 
-/** trace-tool parameters for the stretch (etch: sidewall etch per side, mm), or null without a reference */
-export function traceParams(s: Stackup, r: Stretch, etch = 0): Partial<Params> | null {
+/** trace-tool parameters for the stretch (the etch and mask of the process, or the etch per side alone, mm), or null without a reference */
+export function traceParams(s: Stackup, r: Stretch, process: Process | number = 0): Partial<Params> | null {
+  const { etch, mask } = toProcess(process);
   const n = s.cu.length, L = r.layer;
   if (L < 0 || L >= n || n !== s.diel.length + 1) return null;
   const t = s.cu[L].t;
@@ -59,7 +60,10 @@ export function traceParams(s: Stackup, r: Stretch, etch = 0): Partial<Params> |
   // one reference: the trace tool draws it below (mirrored when it lies above)
   const one = (below ?? above)!;
   const surface = below ? L === 0 : L === n - 1;
-  if (surface) return { ...base, topology: 'microstrip', h1: one.h, er1: one.er };
+  if (surface) {
+    const m = mask && mask.c1 + mask.c2 > 0 ? { mask: true, maskEr: mask.er, c1: mask.c1, c2: mask.c2, c3: mask.c1 } : {};
+    return { ...base, topology: 'microstrip', h1: one.h, er1: one.er, ...m };
+  }
   const cover = below ? spanDiel(s, 0, L) : spanDiel(s, L, n - 1);
   const onRef = below ? coreBelow : coreAbove;
   const onCover = below ? coreAbove : coreBelow;

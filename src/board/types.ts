@@ -62,6 +62,13 @@ export interface FileStack {
   diel: { h: number; er: number | null; tand: number | null; name: string; core: boolean }[];
   /** every thickness is known (> 0) */
   complete: boolean;
+  /** solder mask on the top and bottom side as the stackup gives it (thickness in mm, εr if known), null where it has none */
+  mask?: { top: FileMask | null; bottom: FileMask | null };
+}
+
+export interface FileMask {
+  t: number;
+  er: number | null;
 }
 
 export interface Board {

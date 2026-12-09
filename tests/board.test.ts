@@ -3,10 +3,10 @@ import { readIpc2581, fileText } from '../src/board/ipc2581';
 import { loadBoard } from '../src/board/load';
 import { findPairs } from '../src/board/analyze';
 import { at } from '../src/board/raster';
-import { evaluate, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
+import { evaluate, procOf, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
 import { spanDiel } from '../src/suite/stackup';
 import { stackFromFile } from '../src/board/stack';
-import { ZModel, trapK, zKey } from '../src/board/zmodel';
+import { ZModel, trapK, zKey, maskEeff } from '../src/board/zmodel';
 import { cutsOf } from '../src/board/refine';
 import { demoBoard } from '../src/board/demo';
 import { microstripHJ, striplineOffset } from '../src/core/analytic';
@@ -38,6 +38,8 @@ describe('IPC-2581 reader', () => {
     expect(b.stack.diel.map((d) => d.h)).toEqual([0.2, 1.0, 0.2]);
     expect(b.stack.diel.map((d) => d.er)).toEqual([4.2, 4.5, 4.2]);
     expect(b.stack.diel.map((d) => d.core)).toEqual([false, true, false]);
+    // the solder mask of both sides, with its εr from the spec
+    expect(b.stack.mask).toEqual({ top: { t: 0.02, er: 3.5 }, bottom: { t: 0.02, er: 3.5 } });
     expect(b.holes).toHaveLength(9);
     for (const h of b.holes) expect([h.from, h.to, h.d]).toEqual([0, 3, 0.3]);
     // RST: three pieces, the middle one narrower, and the branch to its test point
@@ -295,6 +297,50 @@ describe('trapezoidal traces', () => {
   });
 });
 
+describe('solder mask', () => {
+  const b = readIpc2581(demoBoard());
+  const { stack } = stackFromFile(b.copper, b.stack);
+  const fem = (p: Partial<Params>) => {
+    const q = { ...DEFAULT_PARAMS, ...p } as Params;
+    sanitize(q);
+    return headline(compute(q, [2, 3]).best);
+  };
+  const z = (m: ZModel, c: Stretch) => {
+    const v = m.get(c.layer, c.w, c.refA, c.refB, c.gap, c.pw);
+    return c.gap >= 0 ? v.zd : v.z;
+  };
+  const mask = { c1: 0.02, c2: 0.015, er: 3.5 };
+
+  test('the change the mask makes is that of the field solver', () => {
+    const cases: Stretch[] = [
+      { layer: 0, w: 0.36, refA: -1, refB: 1, gap: -1, pw: 0 },
+      { layer: 0, w: 0.15, refA: -1, refB: 1, gap: -1, pw: 0 },
+      { layer: 0, w: 0.2, refA: -1, refB: 1, gap: 0.15, pw: 0.2 },
+      { layer: 3, w: 0.25, refA: 2, refB: -1, gap: 0.25, pw: 0.25 },
+    ];
+    for (const c of cases) {
+      const on = { etch: 0.0125, mask }, off = { etch: 0.0125, mask: null };
+      const layout = z(new ZModel(stack, on), c) / z(new ZModel(stack, off), c);
+      const solver = fem(traceParams(stack, c, on)!) / fem(traceParams(stack, c, off)!);
+      // the mask lowers the impedance by a few per cent, the formula follows the solver
+      expect(solver).toBeLessThan(0.98);
+      expect(Math.abs(layout - solver)).toBeLessThan(0.005);
+    }
+  });
+
+  test('only on the outer layers, and the hand-over carries it', () => {
+    const on = new ZModel(stack, { etch: 0, mask }), off = new ZModel(stack, 0);
+    // inner layers are pressed in prepreg: no mask
+    expect(on.get(1, 0.15, 0, 2, -1, 0)).toEqual(off.get(1, 0.15, 0, 2, -1, 0));
+    expect(on.get(0, 0.36, -1, 1, -1, 0).z).toBeLessThan(off.get(0, 0.36, -1, 1, -1, 0).z);
+    expect(traceParams(stack, { layer: 0, w: 0.36, refA: -1, refB: 1, gap: -1, pw: 0 }, { etch: 0, mask })).toMatchObject({ mask: true, c1: 0.02, c2: 0.015, c3: 0.02, maskEr: 3.5 });
+    expect(traceParams(stack, { layer: 1, w: 0.15, refA: 0, refB: 2, gap: -1, pw: 0 }, { etch: 0, mask })).toMatchObject({ mask: false });
+    // no mask where it has no thickness; εeff unchanged without air above
+    expect(new ZModel(stack, { etch: 0, mask: { c1: 0, c2: 0, er: 3.5 } }).mask).toBeNull();
+    expect(maskEeff(4.2, 4.2, mask, 0.3, 0.2)).toBe(4.2);
+  });
+});
+
 describe('the check on the example board', () => {
   const d = loadBoard(demoBoard(), 'demo');
   const { stack } = stackFromFile(d.layers, d.stack);
@@ -458,10 +504,11 @@ const cutout = (x0: number, y0: number, x1: number, y1: number) => rect(x0, y0, 
 const smdPad = (net: string, x: number, y: number, w: number, h: number) => `<Set net="${net}"><Pad><Location x="${x}" y="${y}"/><RectCenter width="${w}" height="${h}"/></Pad></Set>`;
 
 describe('pads and vias', () => {
+  // without solder mask: the numbers below compare with the bare microstrip formula
   const evalOf = (t: string) => {
     const d = loadBoard(t, 't');
     const { stack } = stackFromFile(d.layers, d.stack);
-    return { d, stack, ev: evaluate(d, stack, DEFAULT_TARGETS) };
+    return { d, stack, ev: evaluate(d, stack, { ...DEFAULT_TARGETS, mask: 0 }) };
   };
 
   test('a pad drops the impedance; cut out below, it sees the plane further down', () => {
@@ -541,10 +588,10 @@ describe('the field solver behind the formulas', () => {
   const d = loadBoard(demoBoard(), 'demo');
   const { stack } = stackFromFile(d.layers, d.stack);
   const cuts = cutsOf(d);
-  const etch = DEFAULT_TARGETS.etch;
+  const proc = procOf(DEFAULT_TARGETS);
   // what the workers of refine.ts do with each
   const solve = (s: Stretch) => {
-    const q = { ...DEFAULT_PARAMS, ...traceParams(stack, s, etch)! } as Params;
+    const q = { ...DEFAULT_PARAMS, ...traceParams(stack, s, proc)! } as Params;
     sanitize(q);
     return headline(compute(q, [2, 3]).best);
   };
@@ -569,7 +616,7 @@ describe('the field solver behind the formulas', () => {
   });
 
   test('the formulas and the field solver agree on the example board', () => {
-    const m = new ZModel(stack, etch);
+    const m = new ZModel(stack, proc);
     for (const c of cuts) {
       const v = m.get(c.s.layer, c.s.w, c.s.refA, c.s.refB, c.s.gap, c.s.pw);
       const zf = c.s.gap >= 0 ? v.zd : v.z;
@@ -584,7 +631,7 @@ describe('the field solver behind the formulas', () => {
       [zKey(0, 0.2, -1, -1, -1, 0), 60],
       [zKey(0, 0.3, -1, 1, -1, 0), NaN],
     ]);
-    const f = new ZModel(stack, etch), m = new ZModel(stack, etch, ex);
+    const f = new ZModel(stack, proc), m = new ZModel(stack, proc, ex);
     expect(m.get(0, 0.36, -1, 1, -1, 0).z).toBe(57);
     expect(m.solved(0, 0.36, -1, 1, -1, 0)).toBe(true);
     const pair = m.get(0, 0.2, -1, 1, 0.15, 0.2);

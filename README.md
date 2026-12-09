@@ -623,6 +623,11 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   je Seite (Start 12,5 µm wie im Leiterbahn-Tool, 0 = rechteckig): Die
   Leiterbahnen sind dann Trapeze, auf der Seite, auf der sie geätzt wurden
   (Kern bzw. Substrat), so breit wie in der Datei, gegenüber um 2·Δ schmaler.
+  Und der Lötstopplack der Außenlagen: Dicke auf dem Substrat (auch zwischen
+  den Leiterbahnen eines Paars) und auf der Leiterbahn, εr (Start 20 µm,
+  15 µm, 3,5 wie im Leiterbahn-Tool; 0 = ohne). Nennt der Lagenaufbau der
+  Datei eine `SOLDERMASK`-Lage, gilt ihre Dicke auf dem Substrat und ¾ davon
+  auf der Leiterbahn, mit ihrem εr, falls angegeben.
 - **Ziel:** Single-ended- und differenzielle Zielimpedanz, Toleranz, Mindestlänge
   eines Befunds. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
   `…P/…N`, `…+/…-`, `…DP/…DN/…DM`, `…_H/…_L`, auch mit Index). Flächen- und
@@ -644,8 +649,8 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Abzweige). Von dort öffnet ein Knopf den Querschnitt des gewählten Befunds
   (eines Pads: so breit wie das Pad; sonst des längsten Abschnitts auf der
   Lage) als neues Profil im Leiterbahn-Tool, mit Breite, Paarabstand,
-  Abständen und εr aus dem Lagenaufbau, mit derselben Flankenätzung und ohne
-  Lötstopplack wie im Layout-Check.
+  Abständen und εr aus dem Lagenaufbau, mit derselben Flankenätzung und auf
+  Außenlagen demselben Lötstopplack wie im Layout-Check.
 - **Befunde** (nach Schwere sortiert, je Art ein- und ausblendbar, ein Klick
   zoomt hin):
   - *Keine Referenz:* weder darüber noch darunter Kupfer, das den Rückstrom
@@ -697,9 +702,19 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   (εeff wächst mit der Überdeckung gegen εr), unsymmetrische Stripline zwischen
   zwei Referenzen (nie über der überdeckten Microstrip zur näheren Fläche), bei
   Paaren gekoppelte Formeln mit dem gefundenen Abstand (Zdiff = 2·Zodd), ohne
-  Kopplung 2·Z0. Lötstopplack, Masse-Kupfer auf der eigenen Lage (koplanar) und
-  der Einfluss naher Flächenkanten sind nicht in der Zahl; die Kanten kommen
-  als Befund.
+  Kopplung 2·Z0. Masse-Kupfer auf der eigenen Lage (koplanar) und der Einfluss
+  naher Flächenkanten sind nicht in der Zahl; die Kanten kommen als Befund.
+- **Lötstopplack:** Auf den Außenlagen hebt der Lack εeff (bei Paaren das
+  εeff der Gegentaktwelle): Er nimmt einen Anteil g des Felds, das sonst in der
+  Luft läge (das ist (εr − εeff)/(εr − 1) des Felds), und füllt ihn mit
+  εr,Lack. g = 1 − e^(−x) ist am Feldlöser angepasst,
+  x = 3,42·(c/(w + 2,16·h))^0,743 mit c dem Mittel der Dicken auf Substrat und
+  Leiterbahn; ein Paar bekommt 13,9·(c1/(s + 0,18·w))^2,37 für den Lack im
+  Spalt dazu. Über 1152 Querschnitte (εr 3,5/4,3, h 75–300 µm, w/h 0,5–3,
+  T 18–50 µm, Lack 10–35 µm, εr,Lack 3,3/4) trifft das die Änderung, die der
+  Lack macht (bis 11 % von Z, bei Paaren bis 19 % von Zdiff), im Mittel auf
+  0,24 % bzw. 0,39 %, höchstens auf 1,6 % bzw. 2 % (Breiten und Abstände ab
+  75 µm).
 - **Feldlöser:** Danach rechnet der 2D-Feldlöser des Leiterbahn-Tools (FEM mit
   Richardson-Extrapolation, wie dort) jeden verschiedenen Querschnitt des Boards
   – Lage, Breite, Referenzen, bei Paaren Abstand und Partnerbreite, ebenso
@@ -746,11 +761,11 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Fehlende Fläche in der Nähe einer Bohrung, die durch diese Lage geht, gilt als
   Antipad.
 - **Grenzen:** Der Querschnitt ist idealisiert: Referenzflächen ohne Ende zu
-  beiden Seiten, kein Lötstopplack, kein Masse-Kupfer auf der eigenen Lage,
+  beiden Seiten, Lötstopplack gleichmäßig dick, kein Masse-Kupfer auf der eigenen Lage,
   keine Nachbarleitung außer dem Partner. Nahe Flächenkanten kommen als Befund,
   nicht in die Zahl. Pads sind Leitungsstücke so breit wie das Pad (ohne die
-  Streufelder an ihren Enden). Wer Lötstopplack oder koplanare Masse braucht,
-  rechnet die Stelle im Leiterbahn-Tool nach (der Knopf übergibt sie).
+  Streufelder an ihren Enden). Wer koplanare Masse braucht, rechnet die Stelle
+  im Leiterbahn-Tool nach (der Knopf übergibt sie).
   Rückstromwege über Kondensatoren und Stitching-Vias beim Lagenwechsel werden
   noch nicht verfolgt.
 - **Erprobt** mit den öffentlichen Beispieldateien des IPC-2581-Konsortiums

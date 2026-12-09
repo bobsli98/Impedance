@@ -138,12 +138,12 @@ export function demoBoard(): string {
 </Content>
 <HistoryRecord number="1" origination="2026-01-01T00:00:00" software="Impedance Studio" lastChange="2026-01-01T00:00:00"><FileRevision fileRevisionId="1" comment="example"><SoftwarePackage name="Impedance Studio" vendor="" revision="1"/></FileRevision></HistoryRecord>
 <Ecad name="demo">
-<CadHeader units="MILLIMETER">${spec('PREPREG', 4.2)}${spec('CORE', 4.5)}</CadHeader>
+<CadHeader units="MILLIMETER">${spec('PREPREG', 4.2)}${spec('CORE', 4.5)}${spec('MASK', 3.5)}</CadHeader>
 <CadData>
-${layer('TOP', 'CONDUCTOR', 'TOP')}${layer('PP1', 'DIELPREG', 'INTERNAL')}${layer('GND', 'PLANE', 'INTERNAL')}${layer('CORE1', 'DIELCORE', 'INTERNAL')}${layer('PWR', 'PLANE', 'INTERNAL')}${layer('PP2', 'DIELPREG', 'INTERNAL')}${layer('BOTTOM', 'CONDUCTOR', 'BOTTOM')}
+${layer('SM_TOP', 'SOLDERMASK', 'TOP')}${layer('TOP', 'CONDUCTOR', 'TOP')}${layer('PP1', 'DIELPREG', 'INTERNAL')}${layer('GND', 'PLANE', 'INTERNAL')}${layer('CORE1', 'DIELCORE', 'INTERNAL')}${layer('PWR', 'PLANE', 'INTERNAL')}${layer('PP2', 'DIELPREG', 'INTERNAL')}${layer('BOTTOM', 'CONDUCTOR', 'BOTTOM')}${layer('SM_BOT', 'SOLDERMASK', 'BOTTOM')}
 <Layer name="DRILL_1-4" layerFunction="DRILL" side="ALL" polarity="POSITIVE"><Span fromLayer="TOP" toLayer="BOTTOM"/></Layer>
-<Stackup name="PRIMARY" overallThickness="1.54" whereMeasured="METAL"><StackupGroup name="ALL" thickness="1.54">
-${sl('TOP', 0.035, 1)}${sl('PP1', 0.2, 2, 'PREPREG')}${sl('GND', 0.035, 3)}${sl('CORE1', 1.0, 4, 'CORE')}${sl('PWR', 0.035, 5)}${sl('PP2', 0.2, 6, 'PREPREG')}${sl('BOTTOM', 0.035, 7)}
+<Stackup name="PRIMARY" overallThickness="1.58" whereMeasured="METAL"><StackupGroup name="ALL" thickness="1.58">
+${sl('SM_TOP', 0.02, 0, 'MASK')}${sl('TOP', 0.035, 1)}${sl('PP1', 0.2, 2, 'PREPREG')}${sl('GND', 0.035, 3)}${sl('CORE1', 1.0, 4, 'CORE')}${sl('PWR', 0.035, 5)}${sl('PP2', 0.2, 6, 'PREPREG')}${sl('BOTTOM', 0.035, 7)}${sl('SM_BOT', 0.02, 8, 'MASK')}
 </StackupGroup></Stackup>
 <Step name="demo">
 <Profile>${rect('Polygon', 0, 0, 60, 40)}</Profile>

@@ -7,7 +7,7 @@
 // of a via's barrel (stub) and branches or open ends of a trace.
 
 import { FAR, type Runs } from './analyze';
-import { ZModel } from './zmodel';
+import { ZModel, type Process } from './zmodel';
 import { bboxOf, type Discontinuities } from './discont';
 import type { Hole, Traces } from './types';
 import { layerZ, spanDiel, type Stackup } from '../suite/stackup';
@@ -23,10 +23,17 @@ export interface Targets {
   minLen: number;
   /** sidewall etch per side (mm): the traces are trapezoids, as drawn at their base; 0: rectangular */
   etch: number;
+  /** solder mask on the outer layers (mm): on the substrate (0: none) and on the trace; its εr */
+  mask: number;
+  maskTr: number;
+  maskEr: number;
 }
 
-/** the etch as the trace tool starts with it */
-export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1, etch: 0.0125 };
+/** etch and mask as the trace tool starts with them */
+export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1, etch: 0.0125, mask: 0.02, maskTr: 0.015, maskEr: 3.5 };
+
+/** the fabrication the targets describe: etch and solder mask */
+export const procOf = (tg: Targets): Process => ({ etch: tg.etch, mask: tg.mask > 0 ? { c1: tg.mask, c2: tg.maskTr, er: tg.maskEr } : null });
 
 export type IssueKind = 'noref' | 'split' | 'slot' | 'void' | 'netchg' | 'zstep' | 'unpaired' | 'pad' | 'branch' | 'stub' | 'antipad' | 'edge';
 export const ISSUE_ORDER: IssueKind[] = ['noref', 'split', 'slot', 'netchg', 'void', 'zstep', 'unpaired', 'pad', 'branch', 'edge', 'stub', 'antipad'];
@@ -133,7 +140,7 @@ function wMedian(v: number[], w: number[]): number {
 /** exact: field-solver values by cross-section (refine.ts), in place of the formulas */
 export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: ReadonlyMap<string, number>): Evaluation {
   const { traces: T, runs: R } = d;
-  const model = new ZModel(stack, tg.etch, exact);
+  const model = new ZModel(stack, procOf(tg), exact);
   const n = R.n;
   const zEff = new Float64Array(n), zSe = new Float64Array(n), target = new Float64Array(n);
   const coupled = new Uint8Array(n);

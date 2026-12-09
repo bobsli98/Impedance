@@ -15,7 +15,7 @@ import { tl, workerName } from '../i18n';
 import { parseNum } from '../ui/numText';
 import type { BoardResponse } from './board.worker';
 import type { BoardData } from './load';
-import { evaluate, DEFAULT_TARGETS, ISSUE_ORDER, SEVERITY, type Evaluation, type Issue, type IssueKind, type Targets } from './evaluate';
+import { evaluate, procOf, DEFAULT_TARGETS, ISSUE_ORDER, SEVERITY, type Evaluation, type Issue, type IssueKind, type Targets } from './evaluate';
 import { stackFromFile, fits } from './stack';
 import { BoardView, BINS, NOREF_COLOR, PLANE_TRACE_COLOR, binOf, type Hit } from './view';
 import { KIND_LABEL, KIND_HELP, issueText, type Names } from './texts';
@@ -54,6 +54,9 @@ function sanitizeTargets(r: Partial<Targets> | null): Targets {
     tol: num(r?.tol, 0.01, 0.5, DEFAULT_TARGETS.tol),
     minLen: num(r?.minLen, 0, 50, DEFAULT_TARGETS.minLen),
     etch: num(r?.etch, 0, 0.2, DEFAULT_TARGETS.etch),
+    mask: num(r?.mask, 0, 0.2, DEFAULT_TARGETS.mask),
+    maskTr: num(r?.maskTr, 0, 0.2, DEFAULT_TARGETS.maskTr),
+    maskEr: num(r?.maskEr, 1, 10, DEFAULT_TARGETS.maskEr),
   };
 }
 
@@ -154,6 +157,13 @@ function opened(d: BoardData, ms: number): void {
     stack = fromFile.stack;
     stackNote = { guessed: fromFile.guessed, erMissing: fromFile.erMissing, edited: false };
   }
+  // the solder mask of the file's stackup (on the trace: three quarters of it)
+  const fm = d.stack.mask?.top ?? d.stack.mask?.bottom ?? null;
+  maskFromFile = !!fm;
+  if (fm) {
+    targets = sanitizeTargets({ ...targets, mask: fm.t, maskTr: Math.round(7500 * fm.t) / 1e4, maskEr: fm.er ?? targets.maskEr });
+    saveJSON(TARGET_KEY, targets);
+  }
   view.setData(d);
   recompute();
   renderAll();
@@ -188,13 +198,13 @@ function recompute(): void {
   // the selected finding is an index into the list: find it again in the new one
   const was = ev && view.st.selIssue >= 0 ? ev.issues[view.st.selIssue] : null;
   const t0 = performance.now();
-  ev = evaluate(data, stack, targets, solverOn ? refiner.solved(stack, targets.etch) : undefined);
+  ev = evaluate(data, stack, targets, solverOn ? refiner.solved(stack, procOf(targets)) : undefined);
   // a big board takes a while to evaluate: the solver's results come in less often then
   refiner.every = Math.max(1500, 8 * (performance.now() - t0));
   view.st.selIssue = was ? ev.issues.findIndex((is) => is.kind === was.kind && is.net === was.net && is.layer === was.layer && Math.hypot(is.x - was.x, is.y - was.y) < 0.5) : -1;
   view.setEvaluation(ev, targets);
   // the cross-sections not solved yet go to the field solver
-  if (solverOn) refiner.start(stack, targets.etch, cutsOf(data));
+  if (solverOn) refiner.start(stack, procOf(targets), cutsOf(data));
   renderSolver();
 }
 
@@ -292,6 +302,12 @@ fromFileBtn.addEventListener('click', () => {
   recompute();
   renderAll();
 });
+/** where the solder mask comes from */
+const maskNote = el('p', { class: 'muted small bd-mask-note' });
+let maskFromFile = false;
+function renderMaskNote(): void {
+  maskNote.textContent = targets.mask > 0 ? (maskFromFile ? tl('Lötstopplack auf den Außenlagen, Dicke aus der Datei') : tl('Lötstopplack auf den Außenlagen')) : tl('Lötstopplack: ohne (0)');
+}
 const stackCard = el('section', { class: 'card' }, [
   el('div', { class: 'card-head' }, [el('h3', {}, [tl('Lagenaufbau')])]),
   stackBody,
@@ -306,9 +322,16 @@ const stackCard = el('section', { class: 'card' }, [
     ),
     el('p', { class: 'muted small' }, [tl('je Seite, Trapez · 0 = rechteckig')]),
   ]),
+  maskNote,
+  el('div', { class: 'bd-fields bd-mask' }, [
+    numField(tl('auf Substrat'), () => targets.mask, (v) => ((targets.mask = v), (maskFromFile = false)), null, tl('Dicke des Lötstopplacks auf dem Substrat und zwischen den Leiterbahnen eines Paars. 0 = ohne Lack.')),
+    numField(tl('auf Leiterbahn'), () => targets.maskTr, (v) => ((targets.maskTr = v), (maskFromFile = false)), null, tl('Dicke des Lötstopplacks auf der Leiterbahn (meist dünner als auf dem Substrat).')),
+    numField('εr', () => targets.maskEr, (v) => ((targets.maskEr = v), (maskFromFile = false)), '', tl('Dielektrizitätszahl des Lötstopplacks (LPI typisch 3,3–4).')),
+  ]),
 ]);
 
 function renderStack(): void {
+  renderMaskNote();
   const on = !!(data && stack);
   for (const b of [editBtn, toSuiteBtn, fromFileBtn]) (b as HTMLButtonElement).disabled = !on;
   fromFileBtn.classList.toggle('hidden', !stackNote.edited);
@@ -490,7 +513,7 @@ const empty = el('div', { class: 'bd-empty' }, [
   el('p', {}, [
     tl('Öffne eine IPC-2581-Datei deines Boards. Für jede Leiterbahn sucht das Werkzeug die Kupferflächen darüber und darunter, rechnet daraus die Impedanz und zeigt, wo sie springt: fehlende oder falsche Referenzen, überquerte Splits und Lücken, Einschnürungen, getrennte Paare, Pads, Via-Stubs und Abzweige.'),
   ]),
-  el('p', { class: 'muted' }, [tl('Zuerst mit Formeln gerechnet, dann im Hintergrund jeder Querschnitt mit dem Feldlöser des Leiterbahn-Tools. Lötstopplack und Masse auf der eigenen Lage sind nicht darin; eine Stelle ganz genau rechnest du im Leiterbahn-Tool.')]),
+  el('p', { class: 'muted' }, [tl('Zuerst mit Formeln gerechnet, dann im Hintergrund jeder Querschnitt mit dem Feldlöser des Leiterbahn-Tools, mit Flankenätzung und Lötstopplack. Masse auf der eigenen Lage ist nicht darin; eine Stelle ganz genau rechnest du im Leiterbahn-Tool.')]),
 ]);
 view.root.append(readout, legend, empty);
 const center = el('main', { class: 'center' }, [el('div', { class: 'view-card bd-view-card' }, [toolbar, view.root])]);
@@ -813,7 +836,7 @@ function renderSelection(): void {
       cutText = tl`Längsten Abschnitt auf ${nm.layer(l)} im Leiterbahn-Tool rechnen`;
     }
   }
-  const cutParams = cut && stack ? traceParams(stack, cut, targets.etch) : null;
+  const cutParams = cut && stack ? traceParams(stack, cut, procOf(targets)) : null;
   const top = (m: Map<string | number, number>) => [...m].sort((x, y) => y[1] - x[1]);
   const close = el('button', { type: 'button', class: 'btn icon-only small ghost', title: tl('Auswahl aufheben') }, ['×']);
   close.addEventListener('click', () => {
