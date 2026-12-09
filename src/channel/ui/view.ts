@@ -120,7 +120,9 @@ export class ChannelView {
     if (!ev || !s) return;
     const items = ev.items;
     if (!items.length) {
-      this.svg.innerHTML = tl`<text x="${w / 2}" y="${h / 2 - 6}" class="empty">Noch keine Elemente</text><text x="${w / 2}" y="${h / 2 + 14}" class="empty sub">Links mit „+ Leiterbahn“, „+ Via“, „+ Leitung“ oder „+ Bauteil“ anfügen</text>`;
+      // narrow (a phone): the buttons are below the picture, not on the left, and the long hint would not fit
+      const hint = w < 480 ? tl('Elemente mit den Knöpfen „+ …“ anfügen') : tl('Links mit „+ Leiterbahn“, „+ Via“, „+ Leitung“ oder „+ Bauteil“ anfügen');
+      this.svg.innerHTML = `<text x="${w / 2}" y="${h / 2 - 6}" class="empty">${tl('Noch keine Elemente')}</text><text x="${w / 2}" y="${h / 2 + 14}" class="empty sub">${hint}</text>`;
       this.placed = [];
       return;
     }

@@ -360,7 +360,7 @@ export class SideView {
     // grid
     ctx.font = '10px var(--font-ui, system-ui)';
     const step = niceStep(zMax, 3);
-    for (let v = 0; v <= zMax; v += step) {
+    for (let v = 0; isFinite(zMax) && v <= zMax; v += step) {
       ctx.strokeStyle = 'rgba(255,255,255,0.06)';
       ctx.beginPath();
       ctx.moveTo(X(v) + 0.5, yA);

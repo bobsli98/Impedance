@@ -267,8 +267,11 @@ massiven Fläche. Das Crosstalk-Tool rechnet mit massiven Flächen. Die Tests in
 Wirkung, die Grenzfälle, die Stetigkeit und die Zielsuche.
 
 Die Ansicht folgt der Geometrie mit einem animierten Auto-Zoom. Wer selbst zoomt
-oder verschiebt, schaltet ihn ab; `F` oder ein Doppelklick schaltet ihn wieder
-ein. Bei Änderungen an Dicke, Ätzung oder Trapezform blendet sich eine
+(Mausrad, auf Touch-Geräten zwei Finger) oder verschiebt, schaltet ihn ab; `F`
+oder ein Doppelklick schaltet ihn wieder ein. Feldlinien beginnen nur an Leitern,
+die gerade im Bild liegen. Auf Handy und Tablet hängt beim Scrollen durch die
+Eingaben unten ein kleiner Chip mit dem aktuellen Ergebnis; ein Tipp darauf
+springt zurück nach oben. Bei Änderungen an Dicke, Ätzung oder Trapezform blendet sich eine
 Detail-Lupe auf die Leiterflanke ein, mit T, Δ, Flankenwinkel und Lackdicke.
 
 ## Via-Tool

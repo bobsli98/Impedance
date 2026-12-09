@@ -1443,25 +1443,53 @@ export class CrossSectionView {
   // ------------------------------------------------------------ interaction
   private bindEvents(): void {
     const c = this.overlay;
-    c.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const r = c.getBoundingClientRect();
-      const mx = e.clientX - r.left, my = e.clientY - r.top;
-      const wx = this.sx(mx), wy = this.sy(my);
-      const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
-      this.cam.scale = Math.min(1e6, Math.max(2, this.cam.scale * f));
+    /** the world point (wx, wy) at the screen point (mx, my), at this scale */
+    const zoomTo = (mx: number, my: number, scale: number, wx: number, wy: number) => {
+      this.cam.scale = Math.min(1e6, Math.max(2, scale));
       this.cam.cx = wx - (mx - this.cam.w / 2) / this.cam.scale;
       this.cam.cy = wy + (my - this.cam.h / 2) / this.cam.scale;
       this.setAutoFit(false);
       this.gridDirty = true;
       this.render();
+    };
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = c.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      zoomTo(mx, my, this.cam.scale * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), this.sx(mx), this.sy(my));
     }, { passive: false });
+
+    // two fingers: pinch to zoom about the point between them, which follows the fingers
+    const touch = new Map<number, { x: number; y: number }>();
+    let pinch: { d: number; scale: number; wx: number; wy: number } | null = null;
+    const twoFingers = () => {
+      const [a, b] = [...touch.values()];
+      return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    };
 
     c.addEventListener('pointerdown', (e) => {
       const r = c.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
+      try {
+        c.setPointerCapture(e.pointerId);
+      } catch {
+        /* a pointer that is already gone */
+      }
+      if (e.pointerType === 'touch') touch.set(e.pointerId, { x, y });
+      if (touch.size === 2) {
+        // the second finger: a drag the first one started is over, the pinch begins
+        if (this.drag?.kind === 'handle') {
+          this.store.interacting = false;
+          this.settle();
+          this.onDragEnd();
+        }
+        this.drag = null;
+        const f = twoFingers();
+        pinch = { d: f.d, scale: this.cam.scale, wx: this.sx(f.mx), wy: this.sy(f.my) };
+        return;
+      }
+      if (pinch) return;
       const h = this.handles.find((hh) => hh.hit(x, y));
-      c.setPointerCapture(e.pointerId);
       if (h && e.button === 0) {
         this.drag = { kind: 'handle', id: h.id, sx: x, sy: y, cam: { ...this.cam }, p0: { ...this.store.params } };
         this.store.interacting = true;
@@ -1473,6 +1501,14 @@ export class CrossSectionView {
     c.addEventListener('pointermove', (e) => {
       const r = c.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
+      if (touch.has(e.pointerId)) touch.set(e.pointerId, { x, y });
+      if (pinch) {
+        if (touch.size >= 2) {
+          const f = twoFingers();
+          zoomTo(f.mx, f.my, (pinch.scale * f.d) / pinch.d, pinch.wx, pinch.wy);
+        }
+        return;
+      }
       if (this.drag) {
         const d = this.drag;
         if (d.kind === 'pan') {
@@ -1490,7 +1526,13 @@ export class CrossSectionView {
       c.title = h ? h.title : '';
       this.drawOverlay();
     });
-    const end = () => {
+    const end = (e: PointerEvent) => {
+      touch.delete(e.pointerId);
+      if (pinch) {
+        // the pinch ends with the last finger (one lifted first does not start a pan)
+        if (touch.size === 0) pinch = null;
+        return;
+      }
       if (!this.drag) return;
       const wasHandle = this.drag.kind === 'handle';
       this.drag = null;

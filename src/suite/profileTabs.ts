@@ -32,6 +32,9 @@ export class ProfileTabs {
   private menu: HTMLElement;
   private menuFor = '';
   private editing = '';
+  /** on a phone or tablet, the result of the profile while its strip is scrolled away */
+  private float: HTMLElement;
+  private away = false;
 
   constructor(private a: TabActions, what: string) {
     this.strip = el('div', { class: 'ptabs-strip', role: 'tablist', 'aria-label': what });
@@ -53,6 +56,12 @@ export class ProfileTabs {
       if (!this.menu.contains(e.target as Node)) this.hideMenu();
     });
     this.root = el('div', { class: 'ptabs' }, [el('span', { class: 'ptabs-label' }, [tl('Profile')]), this.strip, add, el('div', { class: 'tb-spacer' }), proj, this.menu]);
+    this.float = el('button', { type: 'button', class: 'ptabs-float hidden', title: tl('Nach oben zum Ergebnis'), onclick: () => this.root.scrollIntoView({ behavior: 'smooth', block: 'start' }) });
+    document.body.append(this.float);
+    new IntersectionObserver(([e]) => {
+      this.away = !e.isIntersecting && e.boundingClientRect.top < 0;
+      this.float.classList.toggle('hidden', !this.away);
+    }).observe(this.root);
   }
 
   render(): void {
@@ -94,6 +103,10 @@ export class ProfileTabs {
         tab.dataset.id = t.id;
         return tab;
       }),
+    );
+    const cur = items.find((t) => t.id === active);
+    this.float.replaceChildren(
+      ...(cur ? [el('span', { class: 'ptab-dot ' + cur.status }), el('span', { class: 'ptabs-float-name' }, [shown[items.indexOf(cur)]]), el('span', { class: 'ptabs-float-sub' }, [cur.sub])] : []),
     );
     // bring the active tab into view within the strip only: scrollIntoView would also scroll the page
     const on = this.strip.querySelector<HTMLElement>('.ptab.on');

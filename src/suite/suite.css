@@ -29,13 +29,13 @@ a.suite-link:hover {
 .brand-name {
   white-space: nowrap;
 }
-@media (max-width: 1500px) {
+@media (max-width: 1720px) {
   .app-header .brand-sub,
   .app-header .hlabel {
     display: none;
   }
 }
-@media (max-width: 1340px) {
+@media (max-width: 1560px) {
   .app-header .btn-label {
     display: none;
   }
@@ -45,6 +45,12 @@ a.suite-link:hover {
   }
   .header-tools {
     gap: 6px;
+  }
+}
+/* the expert mode has more tools (precision): the name goes first */
+@media (max-width: 1420px) {
+  body:not(.simple) .app-header .brand-name {
+    display: none;
   }
 }
 @media (max-width: 1160px) {
@@ -601,6 +607,33 @@ a.suite-link:hover {
   .ptab-proj .btn-label {
     display: none;
   }
+  /* the header in as few rows as it can: no logo and name, the tool tabs, then all tools in a row */
+  .app-header {
+    padding: 6px 8px;
+    gap: 6px;
+    justify-content: flex-start;
+  }
+  .app-header .brand,
+  .app-header .header-tools {
+    display: contents;
+  }
+  .app-header .logo,
+  .app-header .brand > div:nth-child(2) {
+    display: none;
+  }
+  .app-header .suite-nav,
+  .app-header .level-seg {
+    margin-left: 0;
+  }
+  /* five tools across a 375 px screen */
+  .app-header .suite-link {
+    padding: 4px 9px;
+  }
+}
+@media (max-width: 360px) {
+  .app-header .suite-link {
+    padding: 4px 6px;
+  }
 }
 
 /* ------------------------------------------------------------ site footer, language, first visit */
@@ -794,3 +827,40 @@ a.suite-link:hover {
     margin: 0 12px 12px;
   }
 }
+
+/* phones and tablets: the profile and its result stay in sight while the inputs below are scrolled to */
+.ptabs-float {
+  display: none;
+}
+@media (max-width: 1080px) {
+  .ptabs-float:not(.hidden) {
+    position: fixed;
+    left: 50%;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 24px);
+    padding: 7px 14px;
+    border: 1px solid var(--line2);
+    border-radius: 999px;
+    background: #111822;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+    color: var(--text);
+    font-size: 12.5px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ptabs-float-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+  }
+  .ptabs-float-sub {
+    font-family: var(--font-num);
+    font-weight: 600;
+  }
+}
+

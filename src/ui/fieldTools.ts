@@ -345,9 +345,11 @@ export function fieldLines(grid: SampleGrid, st: Structure, field: FieldData, mo
     perCond.push({ cond: tr.cond, sign, seeds, total });
   }
   const totalAll = perCond.reduce((s, c) => s + c.total, 0);
-  if (totalAll <= 0) return lines;
+  if (!(totalAll > 0) || !isFinite(totalAll)) return lines;
   const maxSteps = 6000;
   for (const pc of perCond) {
+    // a conductor out of view sends no flux into it: no lines (a step of 0 would never use up the flux)
+    if (!(pc.total > 0)) continue;
     const nLines = Math.max(2, Math.round((count * pc.total) / totalAll));
     const step = pc.total / nLines;
     let acc = -step / 2;

@@ -1080,8 +1080,10 @@ export function xFieldLines(grid: SampleGrid, st: Structure, weights: number[], 
     per.push({ sign, seeds, total });
   }
   const all = per.reduce((s, c) => s + c.total, 0);
-  if (all <= 0) return lines;
+  if (!(all > 0) || !isFinite(all)) return lines;
   for (const pc of per) {
+    // a conductor out of view sends no flux into it: no lines (a step of 0 would never use up the flux)
+    if (!(pc.total > 0)) continue;
     const nLines = Math.max(2, Math.round((count * pc.total) / all));
     const step = pc.total / nLines;
     let acc = -step / 2;

@@ -132,6 +132,7 @@ h2{font-size:20px;margin:34px 0 10px}
 .todo{border:1px dashed #f87171;color:#fecaca;border-radius:10px;padding:12px 16px;margin:18px 0}
 .ph{color:#f87171}
 table{border-collapse:collapse;width:100%;font-size:14px;margin:12px 0}
+@media (max-width:420px){table{font-size:12.5px}th,td{padding:6px 5px;overflow-wrap:anywhere}}
 th,td{border-bottom:1px solid #222d3b;padding:7px 8px;text-align:left;vertical-align:top}
 th{color:#8796a8;font-weight:600}
 .refs{font-size:14px;color:#8796a8}

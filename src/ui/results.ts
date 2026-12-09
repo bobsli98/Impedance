@@ -96,7 +96,8 @@ export class ResultsPanel {
         el('label', { class: 'target-label' }, [el('span', { class: 'tq' }), this.targetInput, el('span', { class: 'unit' }, ['Ω'])]),
         this.targetDev,
       ]),
-      el('div', { class: 'target-row' }, [this.targetKey, this.targetBtn]),
+      // the parameter to vary on a row of its own: its name (e.g. „S – Abstand (Kante–Kante)“) stays readable
+      el('div', { class: 'target-row target-act' }, [this.targetKey, this.targetBtn]),
       this.targetProgress,
     ]);
   }

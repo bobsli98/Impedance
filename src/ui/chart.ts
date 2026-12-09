@@ -26,15 +26,16 @@ export interface ChartOptions {
   bands?: { x0: number; x1: number; label: string; hi?: boolean; bad?: boolean }[];
 }
 
-function niceTicks(lo: number, hi: number, n = 6): number[] {
-  if (!(hi > lo)) return [lo];
+export function niceTicks(lo: number, hi: number, n = 6): number[] {
+  if (!(hi > lo) || !isFinite(hi - lo)) return [lo];
   const span = hi - lo;
   const step0 = span / n;
   const mag = Math.pow(10, Math.floor(Math.log10(step0)));
   const r = step0 / mag;
   const step = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
   const out: number[] = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  // at most a few dozen: a step lost in the rounding of huge values would never end
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6 && out.length < 60; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
   return out;
 }
 
