@@ -99,6 +99,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.bd-hot {
+  color: #fbbf24;
+}
 .bd-note,
 .bd-warn {
   margin: 6px 0 0;
@@ -358,6 +361,9 @@
   font-family: var(--font-num);
   font-size: 18px;
   color: var(--accent);
+}
+.bd-sel-delay {
+  margin: -4px 0 8px;
 }
 .bd-sel-layer {
   border-top: 1px solid var(--line);

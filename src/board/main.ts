@@ -58,6 +58,7 @@ function sanitizeTargets(r: Partial<Targets> | null): Targets {
     maskTr: num(r?.maskTr, 0, 0.2, DEFAULT_TARGETS.maskTr),
     maskEr: num(r?.maskEr, 1, 10, DEFAULT_TARGETS.maskEr),
     tr: num(r?.tr, 0, 10000, DEFAULT_TARGETS.tr),
+    skew: num(r?.skew, 0, 10000, DEFAULT_TARGETS.skew),
   };
 }
 
@@ -414,6 +415,13 @@ const targetCard = el('section', { class: 'card' }, [
       (v) => (targets.tr = v),
       'ps',
       tl('10–90 % der schnellsten Flanke, etwa ein Drittel der Bitdauer (10 Gbit/s: 30 ps). Pads, Stubs, Abzweige und kurze Z-Sprünge werden nach ihrer Reflexion bei dieser Flanke bewertet und gelistet, wenn sie so stark reflektieren wie eine lange Leitung am Rand der Toleranz. 0 = jede Abweichung listen.'),
+    ),
+    numField(
+      tl('Skew bis'),
+      () => targets.skew,
+      (v) => (targets.skew = v),
+      'ps',
+      tl('Größter Laufzeitunterschied zwischen den beiden Leitungen eines Paars, über das ganze Netz (Leiterbahnen und Vias). Üblich sind wenige ps, höchstens ein Zehntel der Anstiegszeit. 0 = nicht prüfen.'),
     ),
   ]),
   el('p', { class: 'muted small' }, [tl('Paare erkennt das Werkzeug an den Netznamen (…_P/…_N, …+/…−, …DP/…DM). Flächen- und Versorgungsnetze werden nicht bewertet.')]),
@@ -880,6 +888,14 @@ function renderSelection(): void {
     );
   const br = d.disc.branches.filter((b) => b.net === net);
   if (br.length) disc.push(el('div', {}, [tl`${br.length} Abzweige oder offene Enden, längster ${L(Math.max(...br.map((b) => b.stub)))}`]));
+  // delay along the net, and against the partner
+  const sk = sum && isFinite(sum.skew) ? tl` · Skew ${`${sum.skew < 0 ? '−' : '+'}${fmt(Math.abs(sum.skew), 2)}`} ps` : '';
+  const delayLine =
+    sum && sum.delay > 0
+      ? el('div', { class: 'bd-sel-delay small ' + (Math.abs(sum.skew) > targets.skew && targets.skew > 0 ? 'bd-hot' : 'muted'), title: tl('Laufzeit über alle Leiterbahnen und die Via-Hülsen zwischen den benutzten Lagen; Skew gegen die Partnerleitung') }, [
+          tl`Laufzeit ${fmt(sum.delay, 4)} ps (${L(sum.path, 4)})` + sk,
+        ])
+      : '';
   const discBox = disc.length ? el('div', { class: 'bd-sel-layer' }, [el('b', {}, [tl('Diskontinuitäten')]), el('div', { class: 'muted small' }, disc)]) : '';
   const toTrace = cutParams
     ? el('a', { class: 'btn small ghost', href: traceHref(cutParams, unit), title: tl('Öffnet den Querschnitt dieses Abschnitts (Breite, Abstände, εr aus dem Lagenaufbau) als neues Profil im Leiterbahn-Tool, mit dem Feldlöser statt der Näherungsformel') }, [cutText])
@@ -893,6 +909,7 @@ function renderSelection(): void {
           el('span', { class: 'muted' }, [` ${p >= 0 ? tl('differenziell') : 'single-ended'} · ${isFinite(sum.zMin) ? `${fmt(sum.zMin, 3)}–${fmt(sum.zMax, 3)} Ω` : ''} · ${L(sum.len, 3)}`]),
         ])
       : el('p', { class: 'muted small' }, [d.plane[net] ? tl('Flächen- oder Versorgungsnetz, nicht bewertet') : tl('nicht bewertet')]),
+    delayLine,
     ...layersBox,
     discBox,
     toTrace,

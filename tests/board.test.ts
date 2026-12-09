@@ -4,7 +4,7 @@ import { loadBoard } from '../src/board/load';
 import { findPairs } from '../src/board/analyze';
 import { at } from '../src/board/raster';
 import { evaluate, procOf, reflection, stubReflection, reflLimit, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
-import { spanDiel } from '../src/suite/stackup';
+import { spanDiel, layerZ } from '../src/suite/stackup';
 import { stackFromFile } from '../src/board/stack';
 import { ZModel, trapK, zKey, maskEeff } from '../src/board/zmodel';
 import { cutsOf } from '../src/board/refine';
@@ -405,6 +405,44 @@ describe('the check on the example board', () => {
     }
   });
 
+  test('the detour of USB_N is a skew of the pair; the TX pair is matched', () => {
+    const sum = (n: string) => ev.nets.find((s) => s.net === net(n))!;
+    // the way of its own: 2 × hypot(2.5, 2.95) + 9.5 against 14.5 straight
+    const extra = 2 * Math.hypot(2.5, 2.95) + 9.5 - 14.5;
+    expect(sum('USB_N').path - sum('USB_P').path).toBeCloseTo(extra, 3);
+    expect(sum('USB_N').skew).toBeCloseTo(-sum('USB_P').skew, 9);
+    const sk = find('skew', 'USB_N');
+    expect(sk).toHaveLength(1);
+    expect(find('skew', 'USB_P')).toHaveLength(0);
+    expect(sk[0].refNet).toBe(net('USB_P'));
+    expect(sk[0].len).toBeCloseTo(extra, 3);
+    // both lines on the top layer over the same plane: the extra length at the speed of the microstrip there
+    const v = ev.model.get(layer('TOP'), 0.25, -1, layer('GND'), -1, 0);
+    expect(sk[0].dt).toBeCloseTo((extra * Math.sqrt(v.eeff)) / 0.299792458, 1);
+    expect(sk[0].dt!).toBeGreaterThan(14);
+    // the delay of the straight line: its length at that speed
+    expect(sum('USB_P').delay).toBeCloseTo((50 * Math.sqrt(v.eeff)) / 0.299792458, 0);
+    // the TX lines mirror each other
+    expect(Math.abs(sum('TX_P').skew)).toBeLessThan(0.01);
+    expect(find('skew', 'TX_P').length + find('skew', 'TX_N').length).toBe(0);
+    // a looser limit, or none: no finding
+    for (const skew of [0, 30]) expect(evaluate(d, stack, { ...DEFAULT_TARGETS, skew }).issues.some((i) => i.kind === 'skew')).toBe(false);
+    // single-ended nets have no skew
+    expect(sum('CLK').skew).toBeNaN();
+  });
+
+  test('a via adds its barrel between the layers used to the delay', () => {
+    const sda = ev.nets.find((s) => s.net === net('SDA'))!;
+    const T = d.traces;
+    let traces = 0;
+    for (let s = 0; s < T.n; s++) if (T.net[s] === net('SDA')) traces += Math.hypot(T.xy[4 * s + 2] - T.xy[4 * s], T.xy[4 * s + 3] - T.xy[4 * s + 1]);
+    const via = d.disc.vias.filter((v) => v.net === net('SDA'));
+    expect(via).toHaveLength(1);
+    const lz = layerZ(stack);
+    const mid = (l: number) => (lz.cuTop[l] + lz.cuBot[l]) / 2;
+    expect(sda.path).toBeCloseTo(traces + Math.abs(mid(via[0].hi) - mid(via[0].lo)), 3);
+  });
+
   test('EN runs along the edge of the ground plane', () => {
     expect(find('edge', 'EN')[0]?.refLayer).toBe(layer('GND'));
   });
@@ -421,8 +459,8 @@ describe('the check on the example board', () => {
     const strict = evaluate(d, stack, { ...DEFAULT_TARGETS, tol: 0.02 });
     expect(strict.issues.length).toBeGreaterThanOrEqual(ev.issues.length);
     const long = evaluate(d, stack, { ...DEFAULT_TARGETS, minLen: 20 });
-    // (pads, stubs and branches are places, not stretches: the minimum length is not theirs)
-    const places = ['pad', 'stub', 'branch'];
+    // (pads, stubs and branches are places, not stretches, and a skew is the pair's: the minimum length is not theirs)
+    const places = ['pad', 'stub', 'branch', 'skew'];
     expect(long.issues.every((i) => i.kind === 'slot' || i.kind === 'split' || places.includes(i.kind) || i.len >= 20)).toBe(true);
     expect(long.issues.filter((i) => places.includes(i.kind)).length).toBe(ev.issues.filter((i) => places.includes(i.kind)).length);
   });

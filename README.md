@@ -631,7 +631,9 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
 - **Ziel:** Single-ended- und differenzielle Zielimpedanz, Toleranz, Mindestlänge
   eines Befunds, Anstiegszeit (Start 50 ps, 0 = aus): Kurze Diskontinuitäten
   (Pads, Stubs, Abzweige, kurze Z-Sprünge) zählen erst, wenn sie bei dieser
-  Flanke mehr reflektieren als ein langer Sprung um die Toleranz. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
+  Flanke mehr reflektieren als ein langer Sprung um die Toleranz. „Skew bis“
+  (Start 5 ps, 0 = aus): der größte Laufzeitunterschied zwischen den beiden
+  Leitungen eines Paars. Paare erkennt das Werkzeug an den Netznamen (`…_P/…_N`,
   `…P/…N`, `…+/…-`, `…DP/…DN/…DM`, `…_H/…_L`, auch mit Index). Flächen- und
   Versorgungsnetze (Netze mit großen Flächen, negative Lagen) werden nicht
   bewertet. „Mit dem Feldlöser nachrechnen“ (an, Standard) rechnet nach dem
@@ -665,6 +667,9 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   - *Z-Sprung:* mehr als die Toleranz vom üblichen Wert des Netzes, mit Ursache
     (Breite, Paarabstand, Lage/Referenz).
   - *Paar getrennt:* die Partnerleitung läuft nicht nebenher.
+  - *Skew:* eine Leitung des Paars kommt mehr als „Skew bis“ später an als die
+    andere, mit dem Längenunterschied (Leiterbahnen und Via-Hülsen). Die
+    Netzkarte zeigt Laufzeit und Skew jedes Netzes.
   - *Pad:* das Pad weicht mehr als die Toleranz vom üblichen Wert des Netzes ab
     (meist nach unten: ein kurzes, breites Stück Leitung); „ausgespart“, wenn
     die Fläche darunter fehlt und das Pad eine tiefere Lage sieht.
@@ -760,6 +765,16 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Toleranz, Γ = tol/(2 + tol) (4,8 % bei ±10 %). Das ist eine Abschätzung für
   eine lineare Flanke (10–90 %), keine Simulation; Pads und Vias im Kanal-Tool
   rechnen genauer.
+- **Laufzeit und Skew:** die Laufzeit eines Netzes ist die Summe über alle
+  seine Leiterbahn-Stücke, ℓ·√εeff/c mit dem εeff des Querschnitts dort (der
+  Formel, auch wenn der Feldlöser Z nachrechnet; auf Außenlagen mit
+  Lötstopplack), dazu je Via die Hülse zwischen der obersten und untersten
+  Lage, auf der Leiterbahnen anschließen, mit dem εr der durchlaufenen Lagen.
+  Skew ist der Unterschied zum Partner. Gezählt wird die ganze geroutete
+  Länge („total etch“), wie sie Layoutprogramme für den Längenabgleich
+  zeigen: Abzweige und Testpunkt-Stiche zählen mit, Pads, Bauteile und die
+  zusätzliche Kapazität der Vias nicht. Auf dem größten Beispielboard
+  (Allegro, 17 Paare) haben 9 Paare über 5 ps Skew, bis 25 ps (3,6 mm).
 - **Vias:** ein Via mit Leiterbahnen auf mindestens zwei Lagen; der Stub reicht
   von der äußersten angeschlossenen Lage bis zum Ende der Bohrung (die längere
   Seite), Länge aus dem Lagenaufbau, λ/4 = c / (4·L·√εr) mit dem εr der

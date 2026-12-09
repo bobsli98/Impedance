@@ -1470,4 +1470,12 @@ export const EN: Record<string, string> = {
   "Ein Pad: {0}": "One pad: {0}",
   "Dazu {0} Pads, Via-Stubs und Abzweige auf Einzelleitungen (an fast jedem Pin einer): filtere nach Netz, um sie zu sehen.": "Plus {0} pads, via stubs and branches on single-ended lines (there is one at nearly every pin): filter by net to see them.",
   "Z0 und Referenzflächen aller Leiterbahnen aus einer IPC-2581-Datei des Boards": "Z0 and reference planes of every trace, from an IPC-2581 file of the board",
+  "Skew bis": "Skew up to",
+  "Größter Laufzeitunterschied zwischen den beiden Leitungen eines Paars, über das ganze Netz (Leiterbahnen und Vias). Üblich sind wenige ps, höchstens ein Zehntel der Anstiegszeit. 0 = nicht prüfen.": "Largest difference in delay between the two lines of a pair, over the whole net (traces and vias). A few ps are usual, at most a tenth of the rise time. 0 = do not check.",
+  " · Skew {0} ps": " · skew {0} ps",
+  "Laufzeit {0} ps ({1})": "Delay {0} ps ({1})",
+  "Skew": "Skew",
+  "Die beiden Leitungen des Paars kommen zu verschiedenen Zeiten an: Leiterbahnen und Vias sind zusammen verschieden lang (die Laufzeit hängt auch von der Lage ab). Der Unterschied macht aus einem Teil des Gegentaktsignals Gleichtakt (Abstrahlung, Störfestigkeit) und schließt das Auge. Über das ganze Netz gerechnet, ohne Pads und Bauteile; gelistet ab dem Grenzwert unter Ziel.": "The two lines of the pair arrive at different times: traces and vias together differ in length (the delay also depends on the layer). The difference turns part of the differential signal into common mode (emission, immunity) and closes the eye. Computed over the whole net, without pads and components; listed above the limit under Target.",
+  "{0} ps später als {1} (Leitung {2}{3} {4})": "{0} ps later than {1} (line {2}{3} {4})",
+  "Laufzeit über alle Leiterbahnen und die Via-Hülsen zwischen den benutzten Lagen; Skew gegen die Partnerleitung": "Delay over all traces and the via barrels between the layers used; skew against the partner line",
 };

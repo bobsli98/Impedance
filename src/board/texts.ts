@@ -12,6 +12,7 @@ export const KIND_LABEL: Record<IssueKind, string> = {
   void: tl('Referenz fehlt'),
   zstep: tl('Z-Sprung'),
   unpaired: tl('Paar getrennt'),
+  skew: tl('Skew'),
   pad: tl('Pad'),
   branch: tl('Abzweig'),
   edge: tl('Flächenkante'),
@@ -27,6 +28,7 @@ export const KIND_HELP: Record<IssueKind, string> = {
   void: tl('Die gewohnte Referenzfläche fehlt; der Rückstrom läuft über eine weiter entfernte Lage, die Impedanz steigt.'),
   zstep: tl('Die Impedanz weicht hier mehr als die Toleranz vom üblichen Wert des Netzes ab: andere Breite, Lage oder Referenz. Kurze Sprünge zählen nach ihrer Reflexion bei der Anstiegszeit.'),
   unpaired: tl('Die beiden Leitungen des Paars laufen hier nicht nebeneinander. Die differenzielle Impedanz steigt auf das Doppelte der Einzelleitung.'),
+  skew: tl('Die beiden Leitungen des Paars kommen zu verschiedenen Zeiten an: Leiterbahnen und Vias sind zusammen verschieden lang (die Laufzeit hängt auch von der Lage ab). Der Unterschied macht aus einem Teil des Gegentaktsignals Gleichtakt (Abstrahlung, Störfestigkeit) und schließt das Auge. Über das ganze Netz gerechnet, ohne Pads und Bauteile; gelistet ab dem Grenzwert unter Ziel.'),
   pad: tl('Ein Pad ist ein kurzes, breites Stück Leitung: die Impedanz fällt dort, oft auf die Hälfte. Für schnelle Signale spart man die Fläche unter dem Pad aus, dann sieht es eine tiefere Lage als Referenz. Gelistet, wenn es bei der Anstiegszeit so stark reflektiert wie eine lange Leitung am Rand der Toleranz; bei Einzelleitungen erst, wenn du nach dem Netz filterst.'),
   branch: tl('Die Leiterbahn verzweigt sich oder endet auf keinem Pad und keinem Via. Der Ast ist eine Stichleitung: Reflexionen, und bei einer Viertelwellenlänge schließt er das Signal kurz (Resonanz). Gelistet, wenn er bei der Anstiegszeit so stark reflektiert wie eine lange Leitung am Rand der Toleranz.'),
   edge: tl('Die Leiterbahn läuft näher als zwei Dielektrikumsdicken an der Kante ihrer Referenzfläche. Die Impedanz steigt etwas, das Feld streut.'),
@@ -69,6 +71,10 @@ export function issueText(is: Issue, nm: Names): string {
     }
     case 'unpaired':
       return tl`Getrennt auf ${len}: ${ohm(is.z)} statt ${ohm(is.zNet)}`;
+    case 'skew': {
+      const d = is.len;
+      return tl`${fmt(is.dt ?? NaN, 2)} ps später als ${nm.net(is.refNet)} (Leitung ${d < 0 ? '−' : '+'}${fmtLen(Math.abs(d), nm.unit, 3)} ${UNIT_LABEL[nm.unit]})`;
+    }
     case 'pad': {
       const size = `${fmtLen(is.w, nm.unit, 3)} × ${fmtLen(is.len, nm.unit, 3)} ${UNIT_LABEL[nm.unit]}`;
       return (is.cause === 'cutout' ? tl`Pad ${size}, ausgespart: ${ohm(is.z)} statt ${ohm(is.zNet)}` : tl`Pad ${size}: ${ohm(is.z)} statt ${ohm(is.zNet)}`) + refl(is);

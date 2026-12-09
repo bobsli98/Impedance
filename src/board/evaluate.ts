@@ -32,10 +32,12 @@ export interface Targets {
    * are listed when they reflect as much at this edge as a long line at the edge of the tolerance; 0: by their impedance alone
    */
   tr: number;
+  /** largest delay difference between the two lines of a pair (ps); 0: not checked */
+  skew: number;
 }
 
 /** etch and mask as the trace tool starts with them */
-export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1, etch: 0.0125, mask: 0.02, maskTr: 0.015, maskEr: 3.5, tr: 50 };
+export const DEFAULT_TARGETS: Targets = { zse: 50, zdiff: 100, tol: 0.1, minLen: 1, etch: 0.0125, mask: 0.02, maskTr: 0.015, maskEr: 3.5, tr: 50, skew: 5 };
 
 /** speed of light (mm/ps) */
 export const C_MM_PS = 0.299792458;
@@ -64,9 +66,9 @@ export const reflLimit = (tol: number): number => tol / (2 + tol);
 /** the fabrication the targets describe: etch and solder mask */
 export const procOf = (tg: Targets): Process => ({ etch: tg.etch, mask: tg.mask > 0 ? { c1: tg.mask, c2: tg.maskTr, er: tg.maskEr } : null });
 
-export type IssueKind = 'noref' | 'split' | 'slot' | 'void' | 'netchg' | 'zstep' | 'unpaired' | 'pad' | 'branch' | 'stub' | 'antipad' | 'edge';
-export const ISSUE_ORDER: IssueKind[] = ['noref', 'split', 'slot', 'netchg', 'void', 'zstep', 'unpaired', 'pad', 'branch', 'edge', 'stub', 'antipad'];
-export const SEVERITY: Record<IssueKind, 0 | 1 | 2> = { noref: 0, split: 0, slot: 0, netchg: 0, void: 1, zstep: 1, unpaired: 1, pad: 1, branch: 1, edge: 2, stub: 2, antipad: 2 };
+export type IssueKind = 'noref' | 'split' | 'slot' | 'void' | 'netchg' | 'zstep' | 'unpaired' | 'skew' | 'pad' | 'branch' | 'stub' | 'antipad' | 'edge';
+export const ISSUE_ORDER: IssueKind[] = ['noref', 'split', 'slot', 'netchg', 'void', 'zstep', 'unpaired', 'skew', 'pad', 'branch', 'edge', 'stub', 'antipad'];
+export const SEVERITY: Record<IssueKind, 0 | 1 | 2> = { noref: 0, split: 0, slot: 0, netchg: 0, void: 1, zstep: 1, unpaired: 1, skew: 1, pad: 1, branch: 1, edge: 2, stub: 2, antipad: 2 };
 
 /** via stubs shorter than this (mm) are not listed: their quarter wave lies far above 50 GHz */
 export const STUB_MIN = 0.5;
@@ -107,6 +109,8 @@ export interface Issue {
   minor?: boolean;
   /** pads, stubs, branches, steps: estimated peak reflection at the rise time of the targets (NaN without one) */
   refl?: number;
+  /** skew: how much later this line of the pair arrives (ps); len is then its extra length of trace and via barrel (mm), refNet the partner */
+  dt?: number;
 }
 
 export interface NetSummary {
@@ -119,6 +123,11 @@ export interface NetSummary {
   zMax: number;
   layers: number[];
   issues: number;
+  /** delay along the whole net: traces and the via barrels between the layers it uses (ps); its length with the barrels (mm) */
+  delay: number;
+  path: number;
+  /** pairs: delay minus the partner's (ps), NaN otherwise */
+  skew: number;
 }
 
 export interface Evaluation {
@@ -254,6 +263,9 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
       zMax: isFinite(hi) ? hi : NaN,
       layers: [...perLayer.keys()].sort((x, y) => x - y),
       issues: 0,
+      delay: a.runs.reduce((t, i) => t + delay[i], 0),
+      path: tot,
+      skew: NaN,
     });
   }
 
@@ -471,18 +483,54 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
     mark({ kind: 'branch', net: b.net, layer: b.layer, len: b.stub, x: b.x, y: b.y, box: b.box, z: NaN, zNet: zNet.get(b.net) ?? NaN, w: b.w, site: i, open: b.kind === 'open', f: C0 / (4 * b.stub * Math.sqrt(e)), minor: b.kind === 'tee' && d.partner[b.net] < 0, refl: tg.tr > 0 ? refl : NaN });
   });
 
+  // ---------------------------------------------------------------- skew of the pairs: traces and via barrels
+  const sumOf = new Map(nets.map((s) => [s.net, s]));
+  for (const v of D.vias) {
+    const s = sumOf.get(v.net);
+    if (!s || !(v.hi > v.lo) || v.hi >= nL) continue;
+    const h = Math.abs((lz.cuTop[v.hi] + lz.cuBot[v.hi]) / 2 - (lz.cuTop[v.lo] + lz.cuBot[v.lo]) / 2);
+    s.delay += (h * Math.sqrt(spanDiel(stack, v.lo, v.hi).er)) / C_MM_PS;
+    s.path += h;
+  }
+  for (const s of nets) {
+    const o = sumOf.get(d.partner[s.net]);
+    if (!s.diff || !o) continue;
+    s.skew = s.delay - o.delay;
+    if (!(tg.skew > 0) || !(s.skew > tg.skew)) continue;
+    // where: on the later line, nearest the middle of the pair
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const mine = byNet.get(s.net)!.runs;
+    for (const q of [...mine, ...byNet.get(o.net)!.runs]) {
+      const g = R.seg[q];
+      for (const k of [0, 2]) [x0, y0, x1, y1] = [Math.min(x0, T.xy[4 * g + k]), Math.min(y0, T.xy[4 * g + k + 1]), Math.max(x1, T.xy[4 * g + k]), Math.max(y1, T.xy[4 * g + k + 1])];
+    }
+    let best = mine[0], bd = Infinity;
+    for (const q of mine) {
+      const [x, y] = point(q);
+      const dd = Math.hypot(x - (x0 + x1) / 2, y - (y0 + y1) / 2);
+      if (dd < bd) [best, bd] = [q, dd];
+    }
+    const [mx, my] = point(best);
+    const lay = new Map<number, number>();
+    for (const q of mine) lay.set(T.layer[R.seg[q]], (lay.get(T.layer[R.seg[q]]) ?? 0) + len[q]);
+    mark({ kind: 'skew', net: s.net, layer: [...lay].sort((a, b) => b[1] - a[1])[0][0], len: s.path - o.path, x: mx, y: my, box: [x0, y0, x1, y1], z: NaN, w: 0, refNet: o.net, dt: s.skew });
+  }
+
   // most important first: the pairs' before the minor ones; among pads the largest jump over the longest pad
-  const weight = (is: Issue) => (is.minor ? 0 : 1e6) + (is.refl !== undefined && isFinite(is.refl) ? 1e3 * Math.abs(is.refl) : is.kind === 'pad' ? (is.len * Math.abs(is.z - is.zNet)) / is.zNet : is.len);
+  const weight = (is: Issue) => (is.minor ? 0 : 1e6) + (is.refl !== undefined && isFinite(is.refl) ? 1e3 * Math.abs(is.refl) : is.dt !== undefined ? is.dt : is.kind === 'pad' ? (is.len * Math.abs(is.z - is.zNet)) / is.zNet : is.len);
   issues.sort((a, b) => SEVERITY[a.kind] - SEVERITY[b.kind] || ISSUE_ORDER.indexOf(a.kind) - ISSUE_ORDER.indexOf(b.kind) || weight(b) - weight(a));
   // the runs and sites point at the sorted issues
   issueOf.fill(-1);
   issues.forEach((is, k) => is.runs.forEach((q) => (issueOf[q] = k)));
   const padIssue = new Int32Array(D.pads.length).fill(-1);
   issues.forEach((is, k) => is.kind === 'pad' && (padIssue[is.site!] = k));
-  const byNetIx = new Map(nets.map((s) => [s.net, s]));
   for (const is of issues) {
-    const s = byNetIx.get(is.net);
-    if (s && is.kind !== 'antipad' && !is.minor) s.issues++;
+    if (is.kind === 'antipad' || is.minor) continue;
+    const s = sumOf.get(is.net);
+    if (s) s.issues++;
+    // a skew is the pair's
+    const o = is.kind === 'skew' ? sumOf.get(is.refNet) : undefined;
+    if (o) o.issues++;
   }
   return { zEff, zSe, coupled, target, issueOf, issues, nets, model, padZ, padTarget, padIssue, stub, stubEnd, stubF };
 }
