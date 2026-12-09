@@ -629,10 +629,24 @@ a.suite-link:hover {
   .app-header .suite-link {
     padding: 4px 9px;
   }
+  /* slimmer switches and icon buttons: from 360 px on the tools fit in two rows below the tabs */
+  .app-header .seg button {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+  .app-header .header-tools > .btn,
+  .app-header .menu-wrap > .btn {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
 }
-@media (max-width: 360px) {
+@media (max-width: 359px) {
   .app-header .suite-link {
     padding: 4px 6px;
+  }
+  /* undo and redo move to the end, next to the language */
+  .app-header .header-tools > .btn.icon-only {
+    order: 1;
   }
 }
 
