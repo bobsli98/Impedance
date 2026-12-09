@@ -321,7 +321,10 @@ toSuiteBtn.addEventListener('click', () => {
   if (!confirm(tl('Den Lagenaufbau der Suite durch den dieses Boards ersetzen?'))) return;
   // the documentation of the layer stack tab (name, remarks, solder mask) stays; vias and press cycles of other copper layers drop out
   const doc = loadStackup().doc;
-  saveStackup(sanitizeStackup({ ...stack, cu: stack.cu.map((c) => ({ ...c })), ...(doc ? { doc } : {}) }));
+  // copper share of each layer from the file: the layer stack tab presses the prepregs with it
+  const fill = data && data.rasters.length === stack.cu.length ? fillRatios(data) : [];
+  const cu = stack.cu.map((c, i) => ({ ...c, ...(fill[i] !== undefined && fill[i] > 0 ? { fill: Math.round(fill[i] * 100) / 100 } : {}) }));
+  saveStackup(sanitizeStackup({ ...stack, cu, ...(doc ? { doc } : {}) }));
   toast(tl('Lagenaufbau übernommen: die anderen Werkzeuge rechnen jetzt damit.'));
 });
 const fromFileBtn = el('button', { type: 'button', class: 'btn small ghost', title: tl('Eigene Änderungen verwerfen') }, [tl('Aus der Datei')]);

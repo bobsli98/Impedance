@@ -5,7 +5,7 @@
 // Cutouts), pads (standard and user primitives), drill holes and the outline.
 
 import { tl } from '../i18n';
-import type { Board, CopperLayer, FileMask, FileStack, Hole, Paint, Pin, Shape } from './types';
+import type { Board, CopperLayer, FileMask, FileSheet, FileStack, Hole, Paint, Pin, Shape } from './types';
 
 // ------------------------------------------------------------------ XML scan
 type Attrs = Record<string, string>;
@@ -886,7 +886,31 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
   };
   const iTop = best.findIndex((r) => r.name === order[0]), iBot = best.findIndex((r) => r.name === order[order.length - 1]);
   const mask = { top: iTop > 0 ? maskRow(best.slice(0, iTop)) : null, bottom: iBot >= 0 ? maskRow(best.slice(iBot + 1)) : null };
-  const stack: FileStack = { t, diel, complete: t.every((x) => x > 0) && diel.every((d) => d.h > 0), mask };
+  // every sheet, for the layer stack tab: the copper layers kept above, the rest with a thickness
+  const kept = new Set(order);
+  const sheets: FileSheet[] = [];
+  for (const r of best) {
+    const cu = isCopperRow(r);
+    if (cu ? !kept.has(r.name) : !(r.t > 0)) continue;
+    const fn = layerInfo.get(r.name)?.fn ?? '';
+    const sp = specOf(r.spec);
+    const txt = `${r.material} ${r.type} ${r.name} ${sp?.type ?? ''} ${sp?.material ?? ''}`;
+    // silkscreen, paste and documentation layers some tools list with a thickness are no sheet of the board
+    if (!cu && (/^(LEGEND|SILKSCREEN|SOLDERPASTE|PASTEMASK|DOCUMENT|ASSEMBLY|DRILL)/.test(fn) || /silk|paste|legend/i.test(r.name))) continue;
+    const kind: FileSheet['kind'] = cu
+      ? fn === 'PLANE' || fn === 'POWER_GROUND' || /^(gnd|pwr|vcc|vdd|vss|plane)|_(gnd|pwr|plane)$/i.test(r.name) ? 'plane' : 'copper'
+      : fn === 'SOLDERMASK' || /solder_?mask|^mask/i.test(`${sp?.type ?? ''} ${r.type} ${r.name}`) ? 'mask'
+      : fn === 'COATINGCOND' || fn === 'COATINGNONCOND' || /finish|enig|hasl|osp/i.test(txt) ? 'finish'
+      : fn === 'DIELADHV' || /adhes/i.test(txt) ? 'adhesive'
+      : fn === 'DIELBASE' || /polyimid|kapton|coverlay/i.test(txt) ? 'polyimide'
+      : fn === 'DIELCORE' || /core/i.test(txt) ? 'core'
+      : 'prepreg';
+    const er = r.er ?? (sp?.er != null && isFinite(sp.er) ? sp.er : null);
+    const td = r.tand ?? (sp?.tand != null && isFinite(sp.tand) ? sp.tand : null);
+    const material = (sp?.material || r.material || '').replace(/_/g, ' ').trim();
+    sheets.push({ name: r.name, t: r.t, er: er !== null && er >= 1 ? er : null, tand: td !== null && td >= 0 ? td : null, kind, material });
+  }
+  const stack: FileStack = { t, diel, complete: t.every((x) => x > 0) && diel.every((d) => d.h > 0), mask, sheets };
 
   // ---------------------------------------------------------------- holes
   const holes: Hole[] = [];

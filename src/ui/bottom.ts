@@ -10,6 +10,7 @@ import { LineChart } from './chart';
 import { el, icon, download, segmented, toast } from './dom';
 import { tl } from '../i18n';
 import { parseNum } from './numText';
+import { linkedTolerances } from '../suite/traceLink';
 
 const Q_LABEL: Record<Quantity, string> = {
   z0: 'Z₀',
@@ -47,13 +48,19 @@ export class BottomPanel {
   private tolBody!: HTMLElement;
   private tolSummary!: HTMLElement;
   private tolBtn!: HTMLButtonElement;
-  private tolValues: Partial<Record<NumKey, number>> = { ...TOL_DEFAULT };
+  /** tolerances typed in here; the others come from the layer stack tab or TOL_DEFAULT */
+  private tolValues: Partial<Record<NumKey, number>> = {};
   private tolEnabled: Partial<Record<NumKey, boolean>> = {};
   private sens: Sensitivity[] = [];
   private tolParams: Params | null = null;
   private tolStale!: HTMLElement;
   private nominal = NaN;
-  private tolSpec = 10;
+  /** the impedance tolerance typed in here (null: the layer stack tab's, else 10 %) */
+  private tolSpecOwn: number | null = null;
+  private specInp!: HTMLInputElement;
+  private get tolSpec(): number {
+    return this.tolSpecOwn ?? this.store.stack.doc?.zTol ?? 10;
+  }
   private lastKeyCtx = '';
   private lastUnit: LengthUnit | null = null;
 
@@ -255,10 +262,11 @@ export class BottomPanel {
     this.tolStale = el('span', { class: 'stale-badge', title: tl('Die Geometrie wurde seit der Analyse geändert') }, [tl('veraltet')]);
     this.tolBtn = el('button', { type: 'button', class: 'btn primary' }, [icon('play'), tl('Analysieren')]) as HTMLButtonElement;
     this.tolBtn.addEventListener('click', () => this.runTol());
-    const spec = el('input', { type: 'text', inputmode: 'decimal', class: 'short', value: String(this.tolSpec) }) as HTMLInputElement;
+    const spec = (this.specInp = el('input', { type: 'text', inputmode: 'decimal', class: 'short', value: String(this.tolSpec), title: tl('Erlaubte Abweichung der Impedanz; leer: Wert aus dem Reiter Lagenaufbau (Angaben)') }) as HTMLInputElement);
     spec.addEventListener('change', () => {
       const v = parseNum(spec.value);
-      if (v > 0) this.tolSpec = v;
+      if (!spec.value.trim()) this.tolSpecOwn = null;
+      else if (v > 0) this.tolSpecOwn = v;
       this.renderTol();
     });
     return el('div', { class: 'page tol' }, [
@@ -285,6 +293,25 @@ export class BottomPanel {
         ]),
       ]),
     ]);
+  }
+
+  /** ± % of a parameter: typed in here, else the layer stack tab's thickness tolerance of a linked height, else the default */
+  private tolOf(k: NumKey): { v: number; stack: boolean } {
+    const own = this.tolValues[k];
+    if (own !== undefined) return { v: own, stack: false };
+    const st = this.stackTol()[k as 'h1' | 'h2' | 'hs'];
+    if (st !== undefined) return { v: st, stack: true };
+    return { v: TOL_DEFAULT[k] ?? 10, stack: false };
+  }
+
+  /** thickness tolerances of the linked heights that still follow the stackup */
+  private stackTol(): Partial<Record<'h1' | 'h2' | 'hs', number>> {
+    const s = this.store;
+    const info = s.linkInfo();
+    if (!info || 'error' in info) return {};
+    const out = linkedTolerances(s.stack, info.idx, info.idx2);
+    for (const k of Object.keys(out) as ('h1' | 'h2' | 'hs')[]) if (s.overrides.includes(k) || (info.values as Record<string, unknown>)[k] === undefined) delete out[k];
+    return out;
   }
 
   private tolKeys(): NumKey[] {
@@ -339,9 +366,10 @@ export class BottomPanel {
     const contrib: { key: NumKey; dz: number }[] = [];
     for (const k of keys) {
       const sens = this.sens.find((x) => x.key === k);
-      const tol = this.tolValues[k] ?? 10;
+      const tol = this.tolOf(k).v;
       if (sens && this.tolEnabled[k] !== false) contrib.push({ key: k, dz: Math.abs(sens.dzdx * Math.abs(sens.base) * tol / 100) });
     }
+    if (document.activeElement !== this.specInp) this.specInp.value = fmt(this.tolSpec, 3);
     const maxC = Math.max(1e-9, ...contrib.map((c) => c.dz));
     this.tolBody.innerHTML = '';
     for (const k of keys) {
@@ -353,12 +381,20 @@ export class BottomPanel {
         this.tolEnabled[k] = cb.checked;
         this.renderTol();
       });
-      const tinp = el('input', { type: 'text', inputmode: 'decimal', class: 'short', value: fmt(this.tolValues[k] ?? 10, 3) }) as HTMLInputElement;
+      const tol = this.tolOf(k);
+      const tinp = el('input', { type: 'text', inputmode: 'decimal', class: 'short', value: fmt(tol.v, 3) }) as HTMLInputElement;
       tinp.addEventListener('change', () => {
-        const v = parseNum(tinp.value);
-        if (v >= 0) this.tolValues[k] = v;
+        // empty: back to the stackup's or the default tolerance
+        if (!tinp.value.trim()) delete this.tolValues[k];
+        else {
+          const v = parseNum(tinp.value);
+          if (v >= 0) this.tolValues[k] = v;
+        }
         this.renderTol();
       });
+      const src = tol.stack
+        ? el('span', { class: 'link-mark from', title: tl('Dickentoleranz aus dem Reiter Lagenaufbau (Core und Prepreg über diesen Abstand). Eine Eingabe hier gilt nur für diese Analyse; leer lassen für den Wert aus dem Lagenaufbau.') }, [tl('Aufbau')])
+        : null;
       const v = p[k];
       const nominal = def.kind === 'len' ? `${fmt(toUnit(v, u), 4)} ${UNIT_LABEL[u]}` : def.kind === 'angle' ? `${fmt(v, 3)}°` : fmt(v, 4);
       const c = contrib.find((x) => x.key === k);
@@ -369,7 +405,7 @@ export class BottomPanel {
           el('td', {}, [cb]),
           el('td', {}, [el('b', {}, [def.symbol(p)]), ' ', el('span', { class: 'muted' }, [def.label(p)])]),
           el('td', {}, [nominal]),
-          el('td', {}, [tinp, el('span', { class: 'unit' }, ['%'])]),
+          el('td', {}, [tinp, el('span', { class: 'unit' }, ['%']), ...(src ? [' ', src] : [])]),
           el('td', { class: 'num' }, [sens ? `${per1 >= 0 ? '+' : ''}${fmt(per1, 3)} Ω` : this.tolRunner.running ? '…' : '–']),
           el('td', { class: 'bar-col' }, [el('div', { class: 'bar-cell' }, [bar, el('span', { class: 'num' }, [c ? `±${fmt(c.dz, 3)} Ω` : ''])])]),
         ]),

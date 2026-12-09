@@ -13,7 +13,7 @@ import { victimOf } from '../../xtalk/geometry';
 import { fmt } from '../../app/units';
 import { el, segmented, toggle } from '../../ui/dom';
 import { NumRow, type NumSpec } from '../../via/ui/numrow';
-import { tl } from '../../i18n';
+import { tl, dec } from '../../i18n';
 
 export interface Catalog {
   traces: { id: string; name: string; diff: boolean; layer: number | null }[];
@@ -83,6 +83,9 @@ export class ChControls {
   private condSw: { root: HTMLElement; sync: () => void };
   private foil = el('select', { class: 'ch-foil-sel', title: tl('Kupferfolie: setzt die Rauheit') }) as HTMLSelectElement;
   private foilRow: HTMLElement;
+  /** the layer stack tab's frequency for εr and tan δ, when it differs from f_ref */
+  private fRefNote = el('div', { class: 'ch-fref-note' });
+  private stackFreq: number | null = null;
   private ev: ChEval | null = null;
   private cat: Catalog = { traces: [], vias: [], xtalks: [] };
   private hi: string | null = null;
@@ -168,6 +171,7 @@ export class ChControls {
             tl('Djordjevic-Sarkar-Modell: darüber sinkt εr um etwa 1,5·tan δ je Dekade, darunter steigt es; tan δ bleibt fast gleich.'),
           get: () => s.params.fRef, set: (v) => s.setParams({ fRef: Math.round(v * 1000) / 1000 }),
         }),
+        this.fRefNote,
       ]),
     ]);
   }
@@ -231,6 +235,26 @@ export class ChControls {
     }
     this.syncAddNote();
     this.syncProfNote();
+    this.syncFRef();
+  }
+
+  /** the frequency the layer stack tab gives εr and tan δ for (null: none documented) */
+  setStackFreq(f: number | null): void {
+    this.stackFreq = f;
+    this.syncFRef();
+  }
+
+  /** offer the layer stack tab's frequency as f_ref; only a click changes it */
+  private syncFRef(): void {
+    const f = this.stackFreq, s = this.store;
+    const show = f !== null && Math.abs(f - s.params.fRef) > 1e-9;
+    this.fRefNote.hidden = !show;
+    if (!show) return;
+    const ghz = (v: number) => `${dec(String(v))} GHz`;
+    this.fRefNote.replaceChildren(
+      el('span', {}, [tl`Der Lagenaufbau gibt εr und tan δ bei ${ghz(f)} an, der Kanal rechnet mit f_ref = ${ghz(s.params.fRef)}.`]),
+      el('button', { type: 'button', class: 'link-btn', title: tl('Bezugsfrequenz des Kanals auf die Frequenz der Materialwerte im Lagenaufbau setzen'), onclick: () => s.setParams({ fRef: f }, true) }, [tl`${ghz(f)} übernehmen`]),
+    );
   }
 
   /** a lasting hint with links when the project lacks trace or via profiles */

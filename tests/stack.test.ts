@@ -1,14 +1,18 @@
 // The layer stack tab: its list model, the shared stackup it writes, and its exchange formats.
 import { describe, test, expect } from 'vitest';
-import { partsEquivalent, sanitizeStackup, touching, electricalStack, gapDiel, type StackPart, type Stackup } from '../src/suite/stackup';
-import { traceFromLayer } from '../src/suite/traceLink';
+import { partsEquivalent, sanitizeStackup, touching, electricalStack, gapDiel, spanTol, type StackPart, type Stackup } from '../src/suite/stackup';
+import { traceFromLayer, linkedTolerances } from '../src/suite/traceLink';
 import { viaKey } from '../src/suite/project';
 import {
   flatten, unflatten, checkRows, insertAt, removeAt, moveRow, renumberRows, isSymmetric, isCopper, defaultsOf, freshId, metrics, advice, TAB_PRESETS,
+  embedInto, pressLoss, effectiveRows, removeRows, duplicateRows, protectEffect, protectLabel, compareStates,
   type Row, type TabState,
 } from '../src/stack/model';
-import { fromLegacy, toLegacy, ipc2581 } from '../src/stack/exchange';
-import { remarksHTML, sheetHTML } from '../src/stack/sheet';
+import { fromLegacy, toLegacy, ipc2581, fromFileSheets } from '../src/stack/exchange';
+import { remarksHTML, sheetHTML, layersCSV } from '../src/stack/sheet';
+import { profilesFromLegacy } from '../src/stack/traces';
+import { readIpc2581 } from '../src/board/ipc2581';
+import type { FileSheet } from '../src/board/types';
 import { DEFAULT_LIBRARY, dkDfAt, parseLibrary } from '../src/stack/materials';
 import { DEFAULT_VIEW } from '../src/stack/draw';
 
@@ -189,9 +193,9 @@ describe('the list of the tab', () => {
     expect(m.signals).toBe(2);
     expect(m.planes).toBe(2);
     expect(m.balanced).toBe(true);
-    expect(advice(st)).toEqual([]);
+    expect(advice(st).filter((a) => a.level === 'warn')).toEqual([]);
     const bare = { ...st, rows: st.rows.slice(1) };
-    expect(advice(bare).join(' ')).toMatch(/keinen Lötstopplack darüber/);
+    expect(advice(bare).map((a) => a.text).join(' ')).toMatch(/keinen Lötstopplack darüber/);
   });
 });
 
@@ -256,5 +260,207 @@ describe('exchange', () => {
     expect(v.dk).toBeCloseTo(3.9, 9);
     expect(v.df).toBeCloseTo(0.011, 9);
     expect(parseLibrary({ nope: 1 })).toBeNull();
+  });
+});
+
+describe('pressing, copper as built', () => {
+  const idx = (st: TabState, name: string) => st.rows.findIndex((r) => r.name === name);
+
+  test('inner copper sinks into the prepreg next to it; outer copper is etched after pressing', () => {
+    const st = preset('4l-std');
+    const r = st.rows;
+    expect(embedInto(r, idx(st, 'L1_TOP'))).toBeNull();
+    expect(embedInto(r, idx(st, 'L4_BOT'))).toBeNull();
+    // L2 lies between prepreg (above) and core (below): it was etched on the core
+    expect(embedInto(r, idx(st, 'L2_GND'))).toBe(idx(st, 'L2_GND') - 1);
+    expect(embedInto(r, idx(st, 'L3_PWR'))).toBe(idx(st, 'L3_PWR') + 1);
+    // a plane keeps 90 % of its copper: the prepreg fills 10 % of 18 µm
+    const loss = pressLoss(r);
+    expect(loss.get(idx(st, 'L2_GND') - 1)).toBeCloseTo(0.1 * 0.018, 12);
+    // a signal layer with 30 % copper next to it takes more resin
+    r[idx(st, 'L2_GND')] = { ...r[idx(st, 'L2_GND')], fill: 0.3 };
+    expect(pressLoss(r).get(idx(st, 'L2_GND') - 1)).toBeCloseTo(0.7 * 0.018, 12);
+  });
+
+  test('pressed thicknesses go into the total and the shared stackup; the tab keeps the nominal ones', () => {
+    const st = preset('4l-std');
+    expect(metrics(st).total).toBeCloseTo(1.546, 9);
+    st.doc.pressed = true;
+    expect(metrics(st).total).toBeCloseTo(1.546 - 2 * 0.0018, 9);
+    const eff = effectiveRows(st);
+    const pp = eff.find((r) => r.type === 'prepreg')!;
+    expect(pp.h).toBeCloseTo(0.1982, 9);
+    expect(pp.hNom).toBeCloseTo(0.2, 9);
+    const shared = unflatten(st);
+    expect(shared.diel[0].h).toBeCloseTo(0.1982, 9);
+    // back in the tab: nominal again, pressing still on
+    const back = flatten(sanitizeStackup(JSON.parse(JSON.stringify(shared))));
+    expect(back.doc.pressed).toBe(true);
+    expect(back.rows.filter((r) => r.type === 'prepreg').map((r) => r.h)).toEqual([0.2, 0.2]);
+  });
+
+  test('a prepreg never gets thinner than a fifth of its nominal thickness', () => {
+    const st = preset('4l-std');
+    st.doc.pressed = true;
+    const i = st.rows.findIndex((r) => r.name === 'L2_GND');
+    st.rows[i] = { ...st.rows[i], h: 0.105, fill: 0 };
+    st.rows[i - 1] = { ...st.rows[i - 1], h: 0.05 };
+    expect(effectiveRows(st)[i - 1].h).toBeCloseTo(0.01, 9);
+  });
+
+  test('outer copper: foil plus plating', () => {
+    const st = preset('4l-std');
+    const i = st.rows.findIndex((r) => r.name === 'L1_TOP');
+    st.rows[i] = { ...st.rows[i], h: 0.018, plating: 0.025 };
+    expect(effectiveRows(st)[i].h).toBeCloseTo(0.043, 9);
+    const shared = unflatten(st);
+    expect(shared.cu[0].t).toBeCloseTo(0.043, 9);
+    expect(shared.cu[0].plating).toBeCloseTo(0.025, 9);
+    expect(flatten(shared).rows[i]).toMatchObject({ h: 0.018, plating: 0.025 });
+    // plating can't be thicker than the copper as built
+    const bad = sanitizeStackup({ ...shared, cu: shared.cu.map((c, k) => (k === 0 ? { ...c, plating: 5 } : c)) });
+    expect(bad.cu[0].plating!).toBeLessThan(bad.cu[0].t);
+  });
+});
+
+describe('thickness tolerances', () => {
+  const st = preset('4l-std');
+  st.doc.tolCore = 8;
+  st.doc.tolPrepreg = 12;
+  const s = unflatten(st);
+
+  test('over the sheets between two copper layers, copper ± 10 %', () => {
+    expect(spanTol(s, 0, 1)).toBe(12);
+    expect(spanTol(s, 1, 2)).toBe(8);
+    const h = 0.2 + 0.018 + 1.0;
+    expect(spanTol(s, 0, 2)).toBeCloseTo(Math.round((1000 * (0.2 * 12 + 0.018 * 10 + 1.0 * 8)) / 100 / h) / 10, 9);
+    expect(spanTol({ ...s, doc: undefined }, 0, 1)).toBeNull();
+  });
+
+  test('a linked trace gets the tolerance of each height it takes from the stackup', () => {
+    // L1: microstrip over L2
+    expect(linkedTolerances(s, 0)).toEqual({ h1: 12 });
+    // L4 references L3 above: mirrored, H1 is the span L3–L4
+    expect(linkedTolerances(s, 3)).toEqual({ h1: 12 });
+    expect(linkedTolerances({ ...s, doc: undefined }, 0)).toEqual({});
+  });
+});
+
+describe('editing several layers', () => {
+  test('duplicate a copper layer: it comes with a dielectric, the list stays a build-up', () => {
+    const st = preset('4l-std');
+    const used = new Set(st.rows.map((r) => r.id));
+    const l2 = st.rows.find((r) => r.name === 'L2_GND')!;
+    const r = duplicateRows(st.rows, new Set([l2.id]), false, used);
+    expect(r.copies).toHaveLength(2);
+    expect(r.rows).toHaveLength(st.rows.length + 2);
+    expect(checkRows(r.rows)).toBeNull();
+    expect(r.rows.filter((x) => isCopper(x.type))).toHaveLength(5);
+  });
+
+  test('remove several at once; symmetric: the twins go too', () => {
+    const st = preset('4l-std');
+    const masks = st.rows.filter((r) => r.type === 'mask');
+    expect(removeRows(st.rows, new Set([masks[0].id]), true)).toHaveLength(st.rows.length - 2);
+    expect(removeRows(st.rows, new Set(masks.map((m) => m.id)), false)).toHaveLength(st.rows.length - 2);
+  });
+});
+
+describe('IPC-4761 via protection', () => {
+  test('what the types mean for the drawing', () => {
+    expect(protectEffect('I-a', 'epoxy')).toEqual({ fill: 'none', capped: false });
+    expect(protectEffect('III-b', 'none')).toEqual({ fill: 'epoxy', capped: false });
+    expect(protectEffect('VI-a', 'copper')).toEqual({ fill: 'copper', capped: false });
+    expect(protectEffect('VII', 'none')).toEqual({ fill: 'epoxy', capped: true });
+    expect(protectEffect('', 'none')).toBeNull();
+    expect(protectLabel('VII-b')).toBe('gefüllt und überplattiert, beidseitig');
+  });
+});
+
+describe('loading another build-up', () => {
+  test('comparison: per copper layer and per gap when the counts match', () => {
+    const a = preset('4l-std');
+    const b = preset('4l-std');
+    const i = b.rows.findIndex((r) => r.type === 'prepreg');
+    b.rows[i] = { ...b.rows[i], h: 0.15, er: 3.6 };
+    const c = compareStates(a, b);
+    expect(c.copper).toHaveLength(4);
+    expect(c.gaps).toHaveLength(3);
+    expect(c.gaps[0]).toMatchObject({ ha: 0.2, hb: 0.15 });
+    expect(c.gaps[0].erb).toBeCloseTo(3.6, 9);
+    expect(c.totalA - c.totalB).toBeCloseTo(0.05, 9);
+    const other = compareStates(a, preset('8l'));
+    expect([other.cuA, other.cuB, other.copper.length]).toEqual([4, 8, 0]);
+  });
+
+  test('IPC-2581: what we write comes back as the same build-up', () => {
+    const st = preset('4l-std');
+    const b = readIpc2581(ipc2581(st));
+    const r = fromFileSheets(b.stack.sheets ?? [], 'x');
+    expect('rows' in r).toBe(true);
+    if (!('rows' in r)) return;
+    expect(r.rows.map((x) => (isCopper(x.type) ? 'cu' : x.type))).toEqual(st.rows.map((x) => (isCopper(x.type) ? 'cu' : x.type)));
+    expect(r.rows.map((x) => x.h)).toEqual(st.rows.map((x) => x.h));
+    expect(metrics(r).total).toBeCloseTo(metrics(st).total, 9);
+  });
+
+  test('sheets without thickness get defaults and a remark; fewer than two copper layers are refused', () => {
+    const sh = (kind: FileSheet['kind'], t: number, name = ''): FileSheet => ({ name, t, er: kind === 'copper' || kind === 'plane' ? null : 4, tand: null, kind, material: '' });
+    const r = fromFileSheets([sh('copper', 0.035, 'TOP'), sh('core', 0), sh('plane', 0.035, 'GND')], 'b');
+    expect('rows' in r && r.rows.map((x) => x.type)).toEqual(['signal', 'core', 'plane']);
+    expect('rows' in r && r.doc.remarks).toMatch(/1 Schichten ohne Dicke/);
+    expect(fromFileSheets([sh('copper', 0.035), sh('core', 0.2)], 'b')).toHaveProperty('error');
+  });
+
+  test('suite JSON: pressing and plating survive, layerConfigs become linked trace profiles', () => {
+    const st = preset('4l-std');
+    st.doc.pressed = true;
+    const i = st.rows.findIndex((r) => r.name === 'L1_TOP');
+    st.rows[i] = { ...st.rows[i], h: 0.018, plating: 0.025 };
+    const json = JSON.parse(JSON.stringify(toLegacy(st, DEFAULT_VIEW, DEFAULT_LIBRARY))) as { stackup: { id: number; name: string; thickness: number }[]; layerConfigs: Record<string, unknown> };
+    // the original tool sees the thicknesses as built
+    expect(json.stackup[1].thickness).toBeCloseTo(43, 9);
+    expect(json.stackup[2].thickness).toBeCloseTo(198.2, 9);
+    const top = json.stackup[1].id, bot = json.stackup[7].id;
+    json.layerConfigs = {
+      [top]: { activeMode: 'single', single: { w: 300, s: 200, ef: 0.25, targetZ: 50 } },
+      [bot]: { activeMode: 'diff', diff: { w: 120, s: 150, ef: 0, targetZ: 90 } },
+    };
+    const r = fromLegacy(json);
+    expect('state' in r).toBe(true);
+    if (!('state' in r)) return;
+    expect(r.state.doc.pressed).toBe(true);
+    expect(r.state.rows[i]).toMatchObject({ h: 0.018, plating: 0.025 });
+    expect(r.state.rows.filter((x) => x.type === 'prepreg').map((x) => x.h)).toEqual([0.2, 0.2]);
+    expect(r.traces).toHaveLength(2);
+    expect(r.traces[0]).toMatchObject({ layer: r.state.rows[i].id, diff: false, w: 0.3, ef: 0.25, target: 50 });
+    const shared = unflatten(r.state);
+    const at = (t: { layer: string }) => {
+      const k = shared.cu.findIndex((c) => c.id === t.layer);
+      return k >= 0 ? k : null;
+    };
+    const p = profilesFromLegacy(r.traces, shared, at, []);
+    expect(p.skipped).toBe(0);
+    expect(p.profiles).toHaveLength(2);
+    expect(p.profiles[0].params).toMatchObject({ topology: 'microstrip', w: 0.3, widthRef: 'base', etchMode: 'factor', etchFactor: 4 });
+    expect(p.profiles[0].params.t).toBeCloseTo(0.043, 9);
+    expect(p.profiles[1].params).toMatchObject({ diff: true, w: 0.12, s: 0.15, etchMode: 'delta', etchDelta: 0 });
+    expect(p.profiles[1].targetDiff).toBe(90);
+    // a second import adds nothing
+    expect(profilesFromLegacy(r.traces, shared, at, p.profiles).profiles).toHaveLength(0);
+  });
+});
+
+describe('CSV of the layers', () => {
+  test('German: semicolons, decimal commas unquoted, only text with a separator in quotes', () => {
+    const st = preset('4l-std');
+    st.rows[0] = { ...st.rows[0], material: 'Lack; grün' };
+    const csv = layersCSV(st, 'um', ';');
+    const lines = csv.replace(/^﻿/, '').split('\r\n');
+    expect(lines[1].split(';')[0]).toBe('#');
+    expect(lines[2]).toContain('"Lack; grün"');
+    expect(csv).toContain(';3,8;');
+    expect(csv).not.toContain('"3,8"');
+    expect(lines.some((l) => l.startsWith('Gesamt;') && l.includes('1546'))).toBe(true);
   });
 });

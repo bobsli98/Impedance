@@ -16,6 +16,10 @@ export interface CopperLayer {
   t: number;
   /** documentation only (layer stack tab) */
   material?: string;
+  /** share of the layer that is copper after etching (0…1), for the pressed prepreg thickness */
+  fill?: number;
+  /** plated copper on the foil (part of t), e.g. outer layers of a plated-through board */
+  plating?: number;
 }
 
 /**
@@ -37,6 +41,10 @@ export interface StackPart {
   cloth?: string;
   /** resin content, e.g. 65% */
   resin?: string;
+  /** thickness before pressing (prepreg, adhesive; h is the pressed one) */
+  hNom?: number;
+  /** id of the material in the library it came from */
+  matId?: string;
 }
 
 export interface DielLayer {
@@ -71,7 +79,12 @@ export interface StackVia {
   stacked: boolean;
   /** plated over (cap) */
   capped: boolean;
+  /** via protection after IPC-4761 ('' not given) */
+  protect?: string;
 }
+
+/** via protection types after IPC-4761 */
+export const IPC4761 = ['I-a', 'I-b', 'II-a', 'II-b', 'III-a', 'III-b', 'IV-a', 'IV-b', 'V', 'VI-a', 'VI-b', 'VII'] as const;
 
 /** a lamination cycle from one layer to another (copper or sheet ids) */
 export interface PressCycle {
@@ -97,7 +110,36 @@ export interface StackDoc {
   /** edits are mirrored about the middle */
   symmetric: boolean;
   maskColor: string;
+  /** prepreg and adhesive thinner by the copper gaps they fill (hNom → h) */
+  pressed: boolean;
+  /** frequency (GHz) the Dk/Df of the materials hold at */
+  freq: number;
+  /** title block of the fabrication sheet */
+  rev: string;
+  author: string;
+  /** '' | '2' | '3' | '3A' */
+  ipcClass: string;
+  /** finished board thickness asked for (mm, 0: none) and its tolerance (±%) */
+  targetH: number;
+  targetTol: number;
+  /** thickness tolerance (±%) of cores and of prepregs, for the tolerance analysis */
+  tolCore: number;
+  tolPrepreg: number;
+  /** impedance tolerance (±%) on the fabrication sheet */
+  zTol: number;
 }
+
+export const DOC_DEFAULTS = {
+  pressed: false, freq: 1, rev: '', author: '', ipcClass: '', targetH: 0, targetTol: 10, tolCore: 10, tolPrepreg: 10, zTol: 10,
+} as const satisfies Partial<StackDoc>;
+export const DOC_FREQS = [1, 2.5, 5, 10, 20];
+export const IPC_CLASSES = ['', '2', '3', '3A'];
+
+/** prepreg and adhesive flow into the gaps of the copper next to them */
+export const isPressable = (t: PartType): boolean => t === 'prepreg' || t === 'adhesive';
+/** copper share of a layer: as given, else a usual value (planes mostly copper, signal layers half) */
+export const fillOf = (c: { fill?: number; role?: CopperRole; type?: string }): number =>
+  c.fill !== undefined ? c.fill : (c.role ?? c.type) === 'plane' ? 0.9 : 0.5;
 
 export interface Stackup {
   /** preset id the stackup was derived from (informational) */
@@ -315,6 +357,9 @@ export function sanitizeStackup(raw: unknown): Stackup {
     };
     const m = cleanText(o.material, 40);
     if (m) out.material = m;
+    if (typeof o.fill === 'number' && isFinite(o.fill)) out.fill = Math.round(num(o.fill, 0, 1, 0.5) * 1000) / 1000;
+    if (typeof o.plating === 'number' && o.plating > 0) out.plating = Math.min(num(o.plating, 0, 0.2, 0), out.t - 0.001);
+    if (!(out.plating! > 0)) delete out.plating;
     return out;
   });
   let nPart = 0;
@@ -334,6 +379,9 @@ export function sanitizeStackup(raw: unknown): Stackup {
       const v = cleanText(o[k], 40);
       if (v) p[k] = v;
     }
+    const mid = cleanText(o.matId, 80);
+    if (mid) p.matId = mid;
+    if (isPressable(type) && typeof o.hNom === 'number' && isFinite(o.hNom) && o.hNom > p.h) p.hNom = num(o.hNom, p.h, 10, p.h);
     return p;
   };
   const parts = (raw: unknown, finishOk: boolean, max: number): StackPart[] =>
@@ -354,8 +402,10 @@ export function sanitizeStackup(raw: unknown): Stackup {
       d.h = Math.max(0.01, d.h);
       d.parts = ps;
     } else if (ps.length === 1) {
-      // one sheet: the dielectric is the source (editors that know no sheets change it)
+      // one sheet: the dielectric is the source (editors that know no sheets change it);
+      // a pressed sheet keeps what pressing takes off
       const p = ps[0];
+      if (p.hNom !== undefined) p.hNom = d.h + (p.hNom - p.h);
       p.h = d.h;
       p.er = d.er;
       p.tand = d.tand;
@@ -389,6 +439,7 @@ function sanitizeDoc(raw: object, s: Stackup, parts: (x: unknown) => StackPart[]
         fill: v.fill === 'epoxy' || v.fill === 'copper' ? v.fill : 'none',
         stacked: v.stacked === true,
         capped: v.capped === true,
+        ...((IPC4761 as readonly string[]).includes(v.protect as string) ? { protect: v.protect } : {}),
       });
     }
   const press: PressCycle[] = [];
@@ -406,6 +457,16 @@ function sanitizeDoc(raw: object, s: Stackup, parts: (x: unknown) => StackPart[]
     remarks: typeof o.remarks === 'string' ? o.remarks.slice(0, 8000) : '',
     symmetric: o.symmetric === true,
     maskColor: (MASK_COLORS as readonly string[]).includes(o.maskColor as string) ? (o.maskColor as string) : MASK_COLORS[0],
+    pressed: o.pressed === true,
+    freq: DOC_FREQS.includes(o.freq as number) ? (o.freq as number) : DOC_DEFAULTS.freq,
+    rev: cleanText(o.rev, 20),
+    author: cleanText(o.author, 60),
+    ipcClass: IPC_CLASSES.includes(o.ipcClass as string) ? (o.ipcClass as string) : '',
+    targetH: typeof o.targetH === 'number' && o.targetH > 0 ? num(o.targetH, 0.05, 20, 0) : 0,
+    targetTol: num(o.targetTol, 0, 50, DOC_DEFAULTS.targetTol),
+    tolCore: num(o.tolCore, 0, 50, DOC_DEFAULTS.tolCore),
+    tolPrepreg: num(o.tolPrepreg, 0, 50, DOC_DEFAULTS.tolPrepreg),
+    zTol: num(o.zTol, 0, 50, DOC_DEFAULTS.zTol),
   };
 }
 
@@ -488,6 +549,30 @@ export function spanDiel(s: Stackup, from: number, to: number): { h: number; er:
     }
   }
   return { h, er: h > 0 ? he / h : 1 };
+}
+
+/**
+ * Thickness tolerance (±%) of everything between copper layers `from` and
+ * `to`: the worst case of the sheets (core and prepreg tolerance of the
+ * layer stack tab, copper ±10 %) over the whole distance. Null without the
+ * tab's documentation.
+ */
+export function spanTol(s: Stackup, from: number, to: number): number | null {
+  const doc = s.doc;
+  if (!doc) return null;
+  let h = 0, dh = 0;
+  for (let k = from; k < to; k++) {
+    const d = s.diel[k];
+    for (const p of d.parts?.length ? d.parts : [{ type: d.type as PartType, h: d.h }]) {
+      h += p.h;
+      dh += (p.h * (carriesCopper(p.type) ? doc.tolCore : doc.tolPrepreg)) / 100;
+    }
+    if (k > from) {
+      h += s.cu[k].t;
+      dh += s.cu[k].t * 0.1;
+    }
+  }
+  return h > 0 ? Math.round((1000 * dh) / h) / 10 : null;
 }
 
 export function traceEnvironment(s: Stackup, layer: number): TraceEnvironment {

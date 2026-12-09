@@ -3,7 +3,7 @@
 // between become H₁/H₂ with their thickness-weighted εr.
 
 import type { Params, Topology } from '../core/types';
-import { spanDiel, traceEnvironment, touching, type Stackup } from './stackup';
+import { spanDiel, spanTol, traceEnvironment, touching, type Stackup } from './stackup';
 import { tl } from '../i18n';
 
 export interface LayerMapping {
@@ -118,5 +118,57 @@ export function dualFromLayers(s: Stackup, a: number, b: number): LayerMappingRe
 export function dualPairs(s: Stackup): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i + 1 < s.cu.length; i++) if (!('error' in dualFromLayers(s, i, i + 1))) out.push([i, i + 1]);
+  return out;
+}
+
+/**
+ * Thickness tolerances (± %) of the heights a link takes from the stackup,
+ * from the core and prepreg tolerances of the layer stack tab: the same
+ * spans traceFromLayer and dualFromLayers measure. Empty without the tab's
+ * documentation.
+ */
+export function linkedTolerances(s: Stackup, idx: number, idx2?: number): Partial<Record<'h1' | 'h2' | 'hs', number>> {
+  const out: Partial<Record<'h1' | 'h2' | 'hs', number>> = {};
+  const n = s.cu.length;
+  if (!s.doc || idx < 0 || idx >= n) return out;
+  const put = (k: 'h1' | 'h2' | 'hs', a: number | null, b: number) => {
+    if (a === null) return;
+    const v = spanTol(s, Math.min(a, b), Math.max(a, b));
+    if (v !== null) out[k] = v;
+  };
+  const planeBelow = (l: number) => {
+    for (let k = l + 1; k < n; k++) if (s.cu[k].role === 'plane') return k;
+    return null;
+  };
+  const planeAbove = (l: number) => {
+    for (let k = l - 1; k >= 0; k--) if (s.cu[k].role === 'plane') return k;
+    return null;
+  };
+  if (idx2 !== undefined) {
+    if (idx2 < 0 || idx2 >= n) return out;
+    const up = Math.min(idx, idx2), low = Math.max(idx, idx2);
+    const above = planeAbove(up), below = planeBelow(low);
+    // trace 1 is drawn below: H1 is the span to its own plane
+    if (idx === low) {
+      put('h1', below, low);
+      put('h2', above, up);
+    } else {
+      put('h1', above, up);
+      put('h2', below, low);
+    }
+    put('hs', up, low);
+    return out;
+  }
+  const below = planeBelow(idx), above = planeAbove(idx);
+  if (below !== null && above !== null) {
+    put('h1', below, idx);
+    put('h2', above, idx);
+  } else if (below !== null) {
+    put('h1', below, idx);
+    if (idx > 0) put('h2', 0, idx);
+  } else if (above !== null) {
+    put('h1', above, idx);
+    if (idx < n - 1) put('h2', n - 1, idx);
+  }
   return out;
 }

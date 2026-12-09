@@ -2,8 +2,11 @@
 // written, so stacks move both ways) and the IPC-2581 stackup it exported.
 
 import { tl } from '../i18n';
-import { MASK_COLORS, type StackVia, type PressCycle } from '../suite/stackup';
-import { checkRows, emptyDoc, freshId, isCopper, renumberRows, type Row, type RowType, type TabState } from './model';
+import { MASK_COLORS, sanitizeStackup, type StackVia, type PressCycle } from '../suite/stackup';
+import type { FileSheet } from '../board/types';
+import {
+  checkRows, emptyDoc, freshId, isCopper, renumberRows, defaultsOf, effectiveRows, flatten, unflatten, type Row, type RowType, type TabState,
+} from './model';
 import { parseLibrary, type Library, type Material } from './materials';
 import { COL_IDS, type ColId, type DrawView } from './draw';
 
@@ -23,6 +26,46 @@ export interface Imported {
   view: Partial<DrawView>;
   library: Material[] | null;
   pinned: string[] | null;
+  /** the traces of the original tool (layerConfigs) on the copper layers of `state` */
+  traces: LegacyTrace[];
+}
+
+/** a trace the original tool kept for a signal layer (its active mode) */
+export interface LegacyTrace {
+  /** id of the copper layer in the imported state */
+  layer: string;
+  diff: boolean;
+  /** base width and spacing, mm */
+  w: number;
+  s: number;
+  /** undercut per side as a share of the copper thickness */
+  ef: number;
+  target: number;
+}
+
+/** the layerConfigs of a suite JSON, by the file's layer ids */
+function legacyTraces(raw: unknown, ids: Map<string, string>): LegacyTrace[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const out: LegacyTrace[] = [];
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 80)) {
+    const layer = ids.get(k);
+    if (!layer || !v || typeof v !== 'object') continue;
+    const c = v as Record<string, unknown>;
+    const mode = c.activeMode === 'diff' ? 'diff' : 'single';
+    const p = c[mode] as Record<string, unknown> | undefined;
+    if (!p || typeof p !== 'object') continue;
+    const w = num(p.w), sp = num(p.s), ef = num(p.ef), z = num(p.targetZ);
+    if (!(w > 0 && w < 20000)) continue;
+    out.push({
+      layer,
+      diff: mode === 'diff',
+      w: w / 1000,
+      s: sp > 0 && sp < 20000 ? sp / 1000 : 0.2,
+      ef: ef >= 0 && ef <= 1 ? ef : 0,
+      target: z > 1 && z < 1000 ? z : mode === 'diff' ? 100 : 50,
+    });
+  }
+  return out;
 }
 
 const str = (v: unknown, max = 80) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[<>&"]/g, '').trim().slice(0, max) : '');
@@ -60,6 +103,7 @@ export function fromLegacy(raw: unknown): Imported | { error: string } {
   renumberRows(rows);
   const bad = checkRows(rows);
   if (bad) return { error: bad };
+  const embedded = restoreEmbedded(o.impedanceStudio, rows);
   const ref = (v: unknown) => ids.get(String(v));
   const vias: StackVia[] = [];
   for (const x of Array.isArray(o.vias) ? (o.vias as Record<string, unknown>[]) : []) {
@@ -95,7 +139,16 @@ export function fromLegacy(raw: unknown): Imported | { error: string } {
   if (typeof o.showViaInfo === 'boolean') view.viaInfo = o.showViaInfo;
   if (o.remarksPlacement === 'side' || o.remarksPlacement === 'bottom') view.remarks = o.remarksPlacement;
   const library = o.materialLibrary ? parseLibrary(o.materialLibrary) : null;
+  const pinned = library && Array.isArray(o.activePaletteIds) ? (o.activePaletteIds as unknown[]).map(String).filter((id) => library.some((m) => m.id === id)) : null;
+  if (embedded) {
+    // the same build-up as written by this tab: its own copy keeps what the original tool has no place for
+    const byPos = new Map<string, string>();
+    rows.forEach((r, i) => byPos.set(r.id, embedded.rows[i].id));
+    const traces = legacyTraces(o.layerConfigs, new Map([...ids].map(([k, v]) => [k, byPos.get(v) ?? v])));
+    return { state: embedded, view, library, pinned, traces };
+  }
   return {
+    traces: legacyTraces(o.layerConfigs, ids),
     state: {
       preset: 'custom',
       rows,
@@ -110,8 +163,26 @@ export function fromLegacy(raw: unknown): Imported | { error: string } {
     },
     view,
     library,
-    pinned: library && Array.isArray(o.activePaletteIds) ? (o.activePaletteIds as unknown[]).map(String).filter((id) => library.some((m) => m.id === id)) : null,
+    pinned,
   };
+}
+
+/**
+ * The build-up this tab embedded when it wrote the file, if the file's layer
+ * list is still that build-up as built (same types, names and thicknesses
+ * within 0.5 µm): then nothing the original tool cannot hold is lost.
+ */
+function restoreEmbedded(raw: unknown, rows: Row[]): TabState | null {
+  if (!raw || typeof raw !== 'object' || !(raw as { stackup?: unknown }).stackup) return null;
+  try {
+    const st = flatten(sanitizeStackup((raw as { stackup: unknown }).stackup));
+    const eff = effectiveRows(st);
+    if (eff.length !== rows.length) return null;
+    const same = eff.every((r, i) => r.type === rows[i].type && Math.abs(r.h - rows[i].h) <= 0.0005 && (!isCopper(r.type) || r.name === rows[i].name));
+    return same ? st : null;
+  } catch {
+    return null;
+  }
 }
 
 /** the build-up as a suite JSON of the original tool (numeric ids, thickness in µm) */
@@ -119,9 +190,11 @@ export function toLegacy(st: TabState, view: DrawView, lib: Library): object {
   const num = new Map<string, number>();
   st.rows.forEach((r, i) => num.set(r.id, 101 + i));
   const um = (mm: number) => Math.round(mm * 1e6) / 1000;
+  // thicknesses as built (pressed, copper with plating): the original tool knows no more
+  const rows = effectiveRows(st);
   return {
     stackupName: st.doc.name,
-    stackup: st.rows.map((r) => ({
+    stackup: rows.map((r) => ({
       id: num.get(r.id),
       name: isCopper(r.type) ? r.name : r.type === 'finish' ? 'FINISH' : '',
       type: TO_LEGACY[r.type],
@@ -155,7 +228,40 @@ export function toLegacy(st: TabState, view: DrawView, lib: Library): object {
     activeLayerId: null,
     materialLibrary: lib.lib,
     activePaletteIds: lib.pinned,
+    // the whole build-up of this tab (pressing, plating, materials, title block); the original tool ignores it
+    impedanceStudio: { version: 1, stackup: unflatten(st) },
   };
+}
+
+// ------------------------------------------------------------------ a stackup from an IPC-2581 file
+/** the sheets an IPC-2581 file lists, as a build-up; an error text when they make none */
+export function fromFileSheets(sheets: FileSheet[], name: string): TabState | { error: string } {
+  const used = new Set<string>();
+  const rows: Row[] = [];
+  let missing = 0;
+  for (const f of sheets.slice(0, 200)) {
+    const type: RowType = f.kind === 'copper' ? 'signal' : f.kind;
+    const d = defaultsOf(type);
+    const cu = isCopper(type);
+    if (!(f.t > 0)) missing++;
+    rows.push({
+      ...d,
+      id: freshId(used, cu ? 'k' : 'p'),
+      name: cu ? f.name.replace(/[<>&"]/g, '').slice(0, 24) : '',
+      h: f.t > 0 ? f.t : d.h,
+      er: cu || type === 'finish' ? 1 : f.er !== null ? Math.min(20, Math.max(1, f.er)) : d.er,
+      tand: cu || type === 'finish' ? 0 : f.tand !== null ? Math.min(0.2, f.tand) : d.tand,
+      material: cu ? '' : f.material.replace(/[<>&"]/g, '').slice(0, 40) || d.material,
+      cloth: '',
+      resin: '',
+    });
+  }
+  if (rows.filter((r) => isCopper(r.type)).length < 2) return { error: tl('Die Datei enthält keinen Lagenaufbau mit mindestens zwei Kupferlagen') };
+  const bad = checkRows(rows);
+  if (bad) return { error: bad };
+  const st: TabState = { preset: 'custom', rows, doc: { ...emptyDoc(), name: name.replace(/[<>&"]/g, '').slice(0, 80) } };
+  if (missing) st.doc.remarks = tl`Aus IPC-2581: ${missing} Schichten ohne Dicke in der Datei, Standardwerte eingesetzt.`;
+  return st;
 }
 
 /** a file name from the build-up's name */
@@ -169,7 +275,7 @@ const specType = (t: RowType): string => (isCopper(t) ? 'CONDUCTOR' : t === 'mas
 export function ipc2581(st: TabState, now = new Date()): string {
   const design = (st.doc.name || 'Design').replace(/[^a-zA-Z0-9_]/g, '_');
   const nowISO = now.toISOString().split('.')[0];
-  const rows = st.rows.filter((r) => r.type !== 'finish');
+  const rows = effectiveRows(st).filter((r) => r.type !== 'finish');
   const nCu = rows.filter((r) => isCopper(r.type)).length;
   let k = 0, dIdx = 2;
   const resolved = rows.map((r, i) => {

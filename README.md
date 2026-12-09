@@ -1032,10 +1032,24 @@ Vias, Presszyklen, Exporte); die Löser der Suite bleiben unverändert.
 - **Schichten:** Kupfer (Signal, Ebene), Prepreg, Core, Polyimid, Kleber,
   Lötstopplack und Oberfläche, je mit Material, Dicke, εr (Dk), tan δ (Df),
   Glasgewebe und Harzgehalt. Zeilen werden am Griff gezogen oder mit Alt+↑/↓
-  verschoben, Entf löscht die gewählte Zeile; jede Änderung ist mit Strg+Z
-  rückgängig zu machen. Ungültige Aufbauten (weniger als zwei Kupferlagen, eine
-  Lücke ohne Isolationsschicht, Oberfläche zwischen Kupferlagen) werden mit einer
-  Meldung abgelehnt.
+  verschoben; Shift- oder Strg-Klick wählt mehrere, Entf löscht die gewählten,
+  Strg+D fügt sie darunter noch einmal ein (eine Kupferlage mit einer
+  Isolationsschicht, damit der Aufbau gültig bleibt). Enter springt in dieselbe
+  Spalte der nächsten Zeile. Jede Änderung ist mit Strg+Z rückgängig zu machen.
+  Ungültige Aufbauten (weniger als zwei Kupferlagen, eine Lücke ohne
+  Isolationsschicht, Oberfläche zwischen Kupferlagen) werden mit einer Meldung
+  abgelehnt. Auf dem Handy wird jede Zeile zu einer Karte.
+- **Kupfer wie gefertigt:** Basiskupfer als Folie (⅓ bis 3 oz) plus Galvanik
+  (Außenlagen, Lagen mit Microvias); die Werkzeuge rechnen mit der Summe. Dazu
+  der Kupferanteil je Lage (Ebenen um 90 %, Signallagen um 50 %).
+- **Prepreg gepresst:** Prepreg und Kleber werden beim Verpressen dünner, weil
+  ihr Harz die Lücken der Kupferlage daneben füllt:
+  h = h_nenn − (1 − Kupferanteil) · Kupferdicke je eingebetteter Lage, nie unter
+  einem Fünftel. Eingebettet wird eine Innenlage in die pressbare Schicht auf der
+  Seite, die nicht der Core ist, auf dem sie geätzt wurde; Außenlagen werden nach
+  dem Pressen geätzt. In der Tabelle steht die Nenndicke, Zeichnung, Gesamtdicke,
+  Fertigungsblatt und alle Werkzeuge nehmen die gepresste. Ein Hinweis warnt,
+  wenn ein Prepreg mehr Lücken füllen muss, als sein Harz hergibt.
 - **Mehrere Isolationsschichten zwischen zwei Kupferlagen** (Flex: Kleber +
   Polyimid + Kleber; starr: zwei Prepregs) sind erlaubt. Die anderen Werkzeuge
   rechnen dort mit einer Ersatzschicht: Summe der Dicken h = Σhᵢ, εr in Reihe
@@ -1050,28 +1064,62 @@ Vias, Presszyklen, Exporte); die Löser der Suite bleiben unverändert.
   Spiegelbild, eingefügte Schichten erscheinen gespiegelt, beim Verschieben
   wandert das Spiegelbild mit. „Oben → unten spiegeln“ gleicht die untere Hälfte
   an die obere an.
-- **Materialbibliothek:** Dk und Df bei einer wählbaren Frequenz (linear
-  zwischen den angegebenen Frequenzen), Suche, aktive Palette (☆ anheften).
-  Ein Klick setzt das Material auf die gewählte Schicht, oder man zieht es
-  darauf. Eigene Bibliotheken werden als JSON geladen und gespeichert (dasselbe
+- **Materialbibliothek:** Dk und Df bei einer Frequenz für den ganzen Aufbau
+  (linear zwischen den angegebenen Frequenzen; unter „Angaben“), Suche, aktive
+  Palette (☆ anheften). Ein Klick setzt das Material auf die gewählten
+  Schichten, oder man zieht es darauf; ändert sich dabei der Typ (Prepreg ↔ Core),
+  sagt es eine Meldung. Weicht eine Schicht später von ihrem Bibliotheksmaterial
+  ab, zeigt ein „≠“ wo, und ein Klick setzt die Werte der Bibliothek wieder. Eigene Bibliotheken werden als JSON geladen und gespeichert (dasselbe
   Format wie im Stackup-Werkzeug: Liste mit `type`, `material`, `thickness` in
   µm, `clothType`, `resin`, `freqSpecs` aus `freqGHz`, `dk`, `df`).
 - **Vias und Presszyklen:** Via-Typen mit Start- und Endlage, Bohrung, Art
-  (gebohrt, Microvia), Füllung, gestapelt und Deckel – mit Hinweis auf das
-  Risiko gestapelter Microvias und dem Aspektverhältnis; Presszyklen für
-  sequentielles Laminieren. Berechnet werden Vias weiter im Reiter Via.
-- **Kennwerte und Hinweise:** Gesamtdicke, Signal- und Ebenenlagen, mittleres
-  εr, Aspektverhältnis, Verzugsrisiko (symmetrisch oder nicht), Hinweise wie
-  zwei Cores aneinander oder fehlender Lötstopplack.
-- **Zeichnung:** maßstäblich oder kompakt, Legende mit wählbaren Spalten,
-  Lötstopplack-Farbe, Vias mit Füllung und Deckel, Presszyklen als Klammern,
-  Gesamtdicke ± 10 % und Bemerkungen in einfachem Markdown (seitlich oder unten,
-  mit Vorlage für die Angaben an den Hersteller).
-- **Exporte:** Fertigungsblatt drucken oder als PDF (Zeichnung, Schichttabelle
-  mit Ersatzwerten, Vias, Presszyklen, Bemerkungen), Zeichnung als PNG, Aufbau
-  als IPC-2581 (Stackup-Teil), Suite-JSON des Stackup-Werkzeugs laden und
-  speichern. Der Bericht unter „Profile & Export“ listet die Schichten mit
-  Material und Ersatzwerten.
+  (gebohrt, Microvia), Via-Schutz nach IPC-4761 (I bis VII, ein- oder
+  beidseitig; setzt Füllung und Deckel der Zeichnung), Füllung, gestapelt und
+  Deckel, Aspektverhältnis je Via; Hinweis auf das Risiko gestapelter Microvias;
+  Presszyklen für sequentielles Laminieren. Berechnet werden Vias weiter im
+  Reiter Via.
+- **Impedanzen:** alle Leiterbahn-Profile, die mit einer Lage dieses Aufbaus
+  verknüpft sind, mit Bezug, W, S, Ziel ± Toleranz und dem zuletzt im Reiter
+  Leiterbahn berechneten Z („veraltet“, wenn sich der Aufbau seither geändert
+  hat). Ein Klick öffnet das Profil. Die Tabelle steht auch auf dem
+  Fertigungsblatt.
+- **Angaben:** Schriftfeld (Revision, Bearbeiter, IPC-6012-Klasse), Zieldicke
+  mit Toleranz, Dickentoleranzen von Core und Prepreg, Impedanztoleranz und die
+  Frequenz der Materialwerte. Die Dickentoleranzen gehen in die
+  Toleranzanalyse des Reiters Leiterbahn ein (H über die Schichten bis zur
+  Bezugsebene, Kupfer ± 10 %; markiert mit „Aufbau“, eine eigene Eingabe geht
+  vor), die Impedanztoleranz als Spezifikation. Der Reiter Kanal bietet die
+  Frequenz als Bezugsfrequenz f_ref an (nur auf Klick).
+- **Kennwerte und Hinweise:** Gesamtdicke (mit Abweichung vom Ziel), Signal- und
+  Ebenenlagen, mittleres εr, Aspektverhältnis, Verzugsrisiko (symmetrisch oder
+  nicht). Warnungen: zwei Cores aneinander, fehlender Lötstopplack, Via über dem
+  Aspektverhältnis, zu wenig Harz, Gesamtdicke außerhalb der Toleranz.
+  Hinweise: Außenlagen ohne Galvanik bei Durchkontaktierungen, Signallagen an
+  offenem Glasgewebe, keine Ebene markiert, zwei Signallagen ohne Ebene
+  dazwischen.
+- **Zeichnung:** im Stil der Suite (dunkel, oder hell für Dokumente),
+  maßstäblich oder kompakt, auf Wunsch auf die Breite verkleinert; Legende mit
+  wählbaren Spalten, Lötstopplack-Farbe, Vias mit Füllung und Deckel,
+  Presszyklen als Klammern, Gesamtdicke mit Ziel und Toleranz (sonst ± 10 %)
+  und Bemerkungen in einfachem Markdown (seitlich oder unten, mit Vorlage für
+  die Angaben an den Hersteller).
+- **Exporte:** Fertigungsblatt drucken oder als PDF (Schriftfeld, Zeichnung,
+  Schichttabelle mit Folie, Galvanik, Kupferanteil und Nenndicke vor dem
+  Pressen, Impedanzen, Vias mit IPC-4761, Presszyklen, Bemerkungen), Zeichnung
+  als PNG, Lagen und Vias als CSV (deutsch mit Semikolon und Dezimalkomma),
+  Aufbau als IPC-2581 (Stackup-Teil), Suite-JSON des Stackup-Werkzeugs laden und
+  speichern (mit gepressten Dicken für das alte Werkzeug und einer Kopie des
+  vollständigen Aufbaus für dieses). Der Bericht unter „Profile & Export“
+  listet die Schichten mit Material und Ersatzwerten.
+- **Laden und vergleichen:** Ein Aufbau aus einer Suite-JSON- oder
+  IPC-2581-Datei (z. B. vom Hersteller oder aus dem Layout) erscheint erst neben
+  dem aktuellen: je Kupferlage und je Abstand Dicke, εr und tan δ mit
+  Abweichung (über 2 % gelb), dazu die Gesamtdicke. „Übernehmen“ setzt ihn ein.
+  Leiterbahnen aus den `layerConfigs` einer Suite-JSON werden auf Wunsch als
+  verknüpfte Leiterbahn-Profile angelegt (W an der Basis, Unterätzung als
+  Ätzfaktor 1/EF); „Aus Suite-JSON …“ im Reiter Impedanzen holt nur diese.
+- **Layout-Check:** „Für die Suite übernehmen“ gibt den Kupferanteil jeder Lage
+  aus der Datei mit, so dass die gepressten Dicken zum Layout passen.
 
 Im Editor der anderen Werkzeuge erscheinen Lücken aus mehreren Schichten als
 „N Schichten“ mit festen Ersatzwerten und einem Verweis auf den Reiter
@@ -1173,8 +1221,9 @@ Haftungsausschluss.
 ## Struktur
 
 ```
-src/stack/    Reiter Lagenaufbau: Schichtliste und Prüfungen (model.ts), Materialbibliothek,
-              Zeichnung (draw.ts), Fertigungsblatt, IPC-2581 und Suite-JSON (exchange.ts), UI
+src/stack/    Reiter Lagenaufbau: Schichtliste, Pressen und Prüfungen (model.ts), Materialbibliothek,
+              Zeichnung (draw.ts), Fertigungsblatt und CSV (sheet.ts), IPC-2581 und Suite-JSON
+              (exchange.ts), Impedanztabelle (impedance.ts), Profile aus layerConfigs (traces.ts), UI
 src/suite/    gemeinsamer Lagenaufbau, Editor, Navigation, Lage → Querschnitt,
               Projekt und Profile, Verknüpfung, Übergabe zwischen den Werkzeugen
               (handoff.ts), Bericht, CSV, Touchstone, Export-Dialog, neues Projekt

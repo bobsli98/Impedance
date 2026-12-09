@@ -5,10 +5,10 @@
 // sheets there (partsEquivalent), which is what the other tools compute with.
 
 import {
-  partsEquivalent, sanitizeStackup, presetStackup, STACK_PRESETS, MASK_COLORS, dielTypeOf,
+  partsEquivalent, sanitizeStackup, presetStackup, STACK_PRESETS, MASK_COLORS, dielTypeOf, DOC_DEFAULTS, isPressable, fillOf,
   type Stackup, type StackPart, type PartType, type StackDoc, type StackVia, type PressCycle, type CopperLayer, type DielLayer,
 } from '../suite/stackup';
-import { tl } from '../i18n';
+import { tl, dec } from '../i18n';
 
 export type RowType = 'signal' | 'plane' | PartType;
 export const ROW_TYPES: RowType[] = ['signal', 'plane', 'prepreg', 'core', 'mask', 'finish', 'polyimide', 'adhesive'];
@@ -25,7 +25,16 @@ export interface Row {
   material: string;
   cloth: string;
   resin: string;
+  /** copper: share of copper (0…1, not set: usual value) */
+  fill?: number;
+  /** copper: plated on the foil (h is the foil) */
+  plating?: number;
+  /** the library material it came from */
+  matId?: string;
 }
+
+/** a layer as built: copper with its plating, pressed sheets with their pressed thickness (hNom: before) */
+export type EffRow = Row & { hNom?: number };
 
 export type TabDoc = Omit<StackDoc, 'top' | 'bot'>;
 
@@ -62,12 +71,21 @@ export function freshId(used: Set<string>, prefix: string): string {
   return id;
 }
 
-export const emptyDoc = (): TabDoc => ({ name: '', vias: [], press: [], remarks: '', symmetric: false, maskColor: MASK_COLORS[0] });
+export const emptyDoc = (): TabDoc => ({ name: '', vias: [], press: [], remarks: '', symmetric: false, maskColor: MASK_COLORS[0], ...DOC_DEFAULTS });
 
-const partRow = (p: StackPart): Row => ({
-  id: p.id, type: p.type, name: '', h: p.h, er: p.er, tand: p.tand, material: p.material ?? '', cloth: p.cloth ?? '', resin: p.resin ?? '',
-});
-const cuRow = (c: CopperLayer): Row => ({ id: c.id, type: c.role, name: c.name, h: c.t, er: 1, tand: 0, material: c.material ?? '', cloth: '', resin: '' });
+const partRow = (p: StackPart, pressed: boolean): Row => {
+  const r: Row = {
+    id: p.id, type: p.type, name: '', h: pressed && p.hNom !== undefined ? p.hNom : p.h, er: p.er, tand: p.tand, material: p.material ?? '', cloth: p.cloth ?? '', resin: p.resin ?? '',
+  };
+  if (p.matId) r.matId = p.matId;
+  return r;
+};
+const cuRow = (c: CopperLayer): Row => {
+  const r: Row = { id: c.id, type: c.role, name: c.name, h: Math.round((c.t - (c.plating ?? 0)) * 1e6) / 1e6, er: 1, tand: 0, material: c.material ?? '', cloth: '', resin: '' };
+  if (c.plating) r.plating = c.plating;
+  if (c.fill !== undefined) r.fill = c.fill;
+  return r;
+};
 
 /** the list of a stackup; a dielectric without sheets becomes one sheet */
 export function flatten(s: Stackup): TabState {
@@ -75,28 +93,77 @@ export function flatten(s: Stackup): TabState {
   for (const d of s.diel) for (const p of d.parts ?? []) used.add(p.id);
   for (const p of [...(s.doc?.top ?? []), ...(s.doc?.bot ?? [])]) used.add(p.id);
   const rows: Row[] = [];
-  for (const p of s.doc?.top ?? []) rows.push(partRow(p));
+  const pressed = s.doc?.pressed === true;
+  for (const p of s.doc?.top ?? []) rows.push(partRow(p, pressed));
   s.cu.forEach((c, i) => {
     rows.push(cuRow(c));
     const d = s.diel[i];
     if (!d) return;
     const ps: StackPart[] = d.parts?.length ? d.parts : [{ id: freshId(used, 'd'), type: d.type, h: d.h, er: d.er, tand: d.tand }];
-    for (const p of ps) rows.push(partRow(p));
+    for (const p of ps) rows.push(partRow(p, pressed));
   });
-  for (const p of s.doc?.bot ?? []) rows.push(partRow(p));
+  for (const p of s.doc?.bot ?? []) rows.push(partRow(p, pressed));
   const doc = s.doc ? { ...s.doc } : { ...emptyDoc(), symmetric: isSymmetric(rows) };
   delete (doc as Partial<StackDoc>).top;
   delete (doc as Partial<StackDoc>).bot;
   return { preset: s.preset, rows, doc: doc as TabDoc };
 }
 
-const toPart = (r: Row): StackPart => {
+const toPart = (r: EffRow): StackPart => {
   const p: StackPart = { id: r.id, type: r.type as PartType, h: r.h, er: r.er, tand: r.tand };
   if (r.material.trim()) p.material = r.material.trim();
   if (hasWeave(r.type) && r.cloth.trim()) p.cloth = r.cloth.trim();
   if (hasWeave(r.type) && r.resin.trim()) p.resin = r.resin.trim();
+  if (r.hNom !== undefined && r.hNom > r.h) p.hNom = r.hNom;
+  if (r.matId) p.matId = r.matId;
   return p;
 };
+
+// ------------------------------------------------------------------ pressing
+/** usual share of copper of a layer when none is given */
+export const rowFill = (r: Row): number => fillOf(r);
+/** copper thickness as built: foil and plating */
+export const cuT = (r: Row): number => r.h + (r.plating ?? 0);
+
+/**
+ * Which sheet the structures of copper layer j sink into when pressed: the
+ * pressable sheet next to it on the side away from the core it was etched
+ * on; with pressable sheets on both sides (sequential build-up), the one
+ * towards the nearer surface. Outer copper is a foil etched after pressing.
+ */
+export function embedInto(rows: Row[], j: number): number | null {
+  const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
+  const k = cuIdx.indexOf(j);
+  if (k <= 0 || k === cuIdx.length - 1) return null;
+  const up = rows[j - 1], dn = rows[j + 1];
+  const pUp = !!up && isPressable(up.type as PartType), pDn = !!dn && isPressable(dn.type as PartType);
+  if (pUp && pDn) return k < cuIdx.length / 2 ? j - 1 : j + 1;
+  if (pUp) return j - 1;
+  if (pDn) return j + 1;
+  return null;
+}
+
+/** how much thinner each pressable sheet gets: (1 − copper share) · copper thickness of the layers sinking into it */
+export function pressLoss(rows: Row[]): Map<number, number> {
+  const loss = new Map<number, number>();
+  rows.forEach((r, j) => {
+    if (!isCopper(r.type)) return;
+    const k = embedInto(rows, j);
+    if (k !== null) loss.set(k, (loss.get(k) ?? 0) + (1 - rowFill(r)) * cuT(r));
+  });
+  return loss;
+}
+
+/** the layers as built: copper with plating; when pressing counts, prepreg and adhesive thinner (never below a fifth) */
+export function effectiveRows(st: Pick<TabState, 'rows'> & { doc: Pick<TabDoc, 'pressed'> }): EffRow[] {
+  const loss = st.doc.pressed ? pressLoss(st.rows) : new Map<number, number>();
+  return st.rows.map((r, i) => {
+    if (isCopper(r.type)) return { ...r, h: Math.round(cuT(r) * 1e6) / 1e6 };
+    const l = loss.get(i);
+    if (st.doc.pressed && isPressable(r.type as PartType)) return { ...r, hNom: r.h, h: Math.round(Math.max(r.h * 0.2, r.h - (l ?? 0)) * 1e6) / 1e6 };
+    return { ...r };
+  });
+}
 
 /** copper names "L<n>" (also "L<n>_GND" and the like) follow the order of the copper layers */
 export function renumberRows(rows: Row[]): void {
@@ -125,12 +192,14 @@ export function checkRows(rows: Row[]): string | null {
 
 /** the shared stackup of a list (call checkRows first) */
 export function unflatten(st: TabState): Stackup {
-  const rows = st.rows;
+  const rows = effectiveRows(st);
   const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
   const cu: CopperLayer[] = cuIdx.map((i) => {
     const r = rows[i];
     const c: CopperLayer = { id: r.id, name: r.name.trim() || 'L', role: r.type as 'signal' | 'plane', t: r.h };
     if (r.material.trim()) c.material = r.material.trim();
+    if (r.plating) c.plating = r.plating;
+    if (r.fill !== undefined) c.fill = r.fill;
     return c;
   });
   const diel: DielLayer[] = [];
@@ -186,7 +255,7 @@ export function isSymmetric(rows: Row[]): boolean {
   return true;
 }
 
-const MIRRORED: (keyof Row)[] = ['type', 'h', 'er', 'tand', 'material', 'cloth', 'resin'];
+const MIRRORED: (keyof Row)[] = ['type', 'h', 'er', 'tand', 'material', 'cloth', 'resin', 'plating', 'matId'];
 
 /** copy the upper half onto the lower half (names and ids stay) */
 export function forceSymmetry(rows: Row[]): Row[] {
@@ -207,7 +276,8 @@ export function setField<K extends keyof Row>(rows: Row[], i: number, key: K, va
   const out = rows.map((r) => ({ ...r }));
   out[i][key] = value;
   const m = mirrorOf(i, out.length);
-  if (symmetric && m !== i && key !== 'name' && out[m].type === out[i].type) out[m][key] = value;
+  // the copper share depends on the layout of each layer: not mirrored
+  if (symmetric && m !== i && key !== 'name' && key !== 'fill' && out[m].type === out[i].type) out[m][key] = value;
   return out;
 }
 
@@ -220,6 +290,9 @@ export function setType(rows: Row[], i: number, type: RowType, symmetric: boolea
     else {
       Object.assign(r, defaultsOf(type, r));
       r.name = '';
+      delete r.plating;
+      delete r.fill;
+      delete r.matId;
     }
   };
   apply(i);
@@ -263,6 +336,34 @@ export function removeAt(rows: Row[], i: number, symmetric: boolean): Row[] {
   } else out.splice(i, 1);
   renumberRows(out);
   return out;
+}
+
+/** remove several layers (with their twins when symmetric) */
+export function removeRows(rows: Row[], ids: Set<string>, symmetric: boolean): Row[] {
+  let out = rows;
+  for (const id of ids) {
+    const i = out.findIndex((r) => r.id === id);
+    if (i >= 0) out = removeAt(out, i, symmetric);
+  }
+  return out;
+}
+
+/**
+ * Copies of the layers `ids` (in list order) below the last of them; a copper
+ * copy gets a copy of the dielectric next to it, so the list stays a build-up.
+ * The copies are returned too (their ids).
+ */
+export function duplicateRows(rows: Row[], ids: Set<string>, symmetric: boolean, used: Set<string>): { rows: Row[]; copies: string[] } {
+  const idx = rows.map((r, i) => (ids.has(r.id) ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) return { rows, copies: [] };
+  const L = idx[idx.length - 1];
+  const copy = (r: Row): Row => ({ ...r, id: freshId(used, isCopper(r.type) ? 'k' : 'p'), name: isCopper(r.type) && /^L\d+/.test(r.name) ? r.name : '' });
+  const block = idx.map((i) => copy(rows[i]));
+  const near = rows[L + 1] && isDielectric(rows[L + 1].type) ? rows[L + 1] : rows[L - 1] && isDielectric(rows[L - 1].type) ? rows[L - 1] : null;
+  const diel = (): Row => (near ? copy(near) : { id: freshId(used, 'p'), name: '', ...defaultsOf('prepreg') });
+  if (isCopper(block[0].type) && isCopper(rows[L].type)) block.unshift(diel());
+  if (isCopper(block[block.length - 1].type) && rows[L + 1] && isCopper(rows[L + 1].type)) block.push(diel());
+  return { rows: insertAt(rows, L + 1, block, symmetric, used), copies: block.map((r) => r.id) };
 }
 
 /**
@@ -340,6 +441,32 @@ export function stackedGroups(vias: StackVia[], rows: Row[]): { root: (i: number
   return { root, groups };
 }
 
+/** what an IPC-4761 protection type means for the fill and the cap of the drawing */
+export function protectEffect(p: string, fill: StackVia['fill']): { fill: StackVia['fill']; capped: boolean } | null {
+  const g = p.split('-')[0];
+  if (g === 'I' || g === 'II') return { fill: 'none', capped: false };
+  if (g === 'III' || g === 'IV') return { fill: 'epoxy', capped: false };
+  if (g === 'V' || g === 'VI') return { fill: fill === 'copper' ? 'copper' : 'epoxy', capped: false };
+  if (g === 'VII') return { fill: fill === 'copper' ? 'copper' : 'epoxy', capped: true };
+  return null;
+}
+
+/** IPC-4761 types in words */
+export function protectLabel(p: string): string {
+  const side = p.endsWith('-a') ? tl('einseitig') : p.endsWith('-b') ? tl('beidseitig') : '';
+  const g = p.split('-')[0];
+  const what =
+    g === 'I' ? tl('abgedeckt (Tenting)')
+    : g === 'II' ? tl('abgedeckt und mit Lack überzogen')
+    : g === 'III' ? tl('verschlossen (Plugging)')
+    : g === 'IV' ? tl('verschlossen und mit Lack überzogen')
+    : g === 'V' ? tl('gefüllt')
+    : g === 'VI' ? tl('gefüllt und mit Lack überzogen')
+    : g === 'VII' ? tl('gefüllt und überplattiert')
+    : '';
+  return side ? `${what}, ${side}` : what;
+}
+
 /** two or more microvias stacked on each other */
 export function stackedMicroviaRisk(vias: StackVia[], rows: Row[]): boolean {
   return [...stackedGroups(vias, rows).groups.values()].some((m) => m.length > 1 && m.filter((i) => isMicrovia(vias[i], rows)).length > 1);
@@ -347,6 +474,7 @@ export function stackedMicroviaRisk(vias: StackVia[], rows: Row[]): boolean {
 
 // ------------------------------------------------------------------ metrics and advice
 export interface Metrics {
+  /** as built (pressed, plated), with mask and finish */
   total: number;
   signals: number;
   planes: number;
@@ -355,64 +483,127 @@ export interface Metrics {
   /** worst via: aspect ratio, its limit, pass */
   ar: { ar: number; limit: number; ok: boolean; via: string } | null;
   balanced: boolean;
+  /** deviation from the target thickness (%), null without one */
+  targetDev: number | null;
+}
+
+/** aspect ratio of each via: depth through the layers as built over the drill */
+export function viaRatios(st: TabState, eff = effectiveRows(st)): { via: StackVia; ar: number; limit: number }[] {
+  const out: { via: StackVia; ar: number; limit: number }[] = [];
+  for (const v of st.doc.vias) {
+    const a = eff.findIndex((r) => r.id === v.from), b = eff.findIndex((r) => r.id === v.to);
+    if (a < 0 || b < 0 || !(v.drill > 0)) continue;
+    let span = 0;
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) span += eff[i].h;
+    // usual limits: laser microvia about 0.75 : 1, mechanical drill 8 : 1
+    out.push({ via: v, ar: span / v.drill, limit: isMicrovia(v, st.rows) ? 0.75 : 8 });
+  }
+  return out;
 }
 
 export function metrics(st: TabState): Metrics {
-  const rows = st.rows;
+  const eff = effectiveRows(st);
   let hd = 0, he = 0;
-  for (const r of rows)
+  for (const r of eff)
     if (isDielectric(r.type)) {
       hd += r.h;
       he += r.h * r.er;
     }
   let ar: Metrics['ar'] = null, worst = -Infinity;
-  for (const v of st.doc.vias) {
-    const a = rows.findIndex((r) => r.id === v.from), b = rows.findIndex((r) => r.id === v.to);
-    if (a < 0 || b < 0 || !(v.drill > 0)) continue;
-    let span = 0;
-    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) span += rows[i].h;
-    const x = span / v.drill;
-    // house limits of the original tool: microvia about 0.75 : 1, drilled 8 : 1
-    const limit = isMicrovia(v, rows) ? 0.75 : 8;
-    if (x / limit > worst) {
-      worst = x / limit;
-      ar = { ar: x, limit, ok: x <= limit, via: v.name };
+  for (const x of viaRatios(st, eff))
+    if (x.ar / x.limit > worst) {
+      worst = x.ar / x.limit;
+      ar = { ar: x.ar, limit: x.limit, ok: x.ar <= x.limit, via: x.via.name };
     }
-  }
+  const total = eff.reduce((a, r) => a + r.h, 0);
   return {
-    total: rows.reduce((a, r) => a + r.h, 0),
-    signals: rows.filter((r) => r.type === 'signal').length,
-    planes: rows.filter((r) => r.type === 'plane').length,
+    total,
+    signals: eff.filter((r) => r.type === 'signal').length,
+    planes: eff.filter((r) => r.type === 'plane').length,
     erBoard: hd > 0 ? he / hd : null,
     ar,
-    balanced: isSymmetric(rows),
+    balanced: isSymmetric(st.rows),
+    targetDev: st.doc.targetH > 0 ? ((total - st.doc.targetH) / st.doc.targetH) * 100 : null,
   };
 }
 
 const rowName = (r: Row, i: number) => `${isCopper(r.type) ? r.name : typeLabel(r.type)} [#${i + 1}]`;
+const µm = (mm: number) => `${dec(String(Math.round(mm * 10000) / 10))} µm`;
+const pct = (x: number) => `${dec(String(Math.round(x * 10) / 10))} %`;
 
-/** advice that never blocks an edit (the original tool's stack logic) */
-export function advice(st: TabState): string[] {
-  const rows = st.rows, w: string[] = [];
+/** glass styles with an open weave: the fibre bundles leave resin-rich gaps a trace can run along */
+export const OPEN_WEAVE = ['106', '1080', '2113', '2116', '7628', '1506', '7629', '7635'];
+
+export interface Advice {
+  /** warn: the fabricator will ask; info: worth a look */
+  level: 'warn' | 'info';
+  text: string;
+}
+
+/** advice that never blocks an edit */
+export function advice(st: TabState): Advice[] {
+  const rows = st.rows, w: Advice[] = [];
+  const warn = (text: string) => w.push({ level: 'warn', text });
+  const info = (text: string) => w.push({ level: 'info', text });
   const n = rows.length;
   if (st.doc.symmetric)
     for (let i = 0; i < Math.floor(n / 2); i++) {
       const a = rows[i], b = rows[n - 1 - i];
-      if (a.type !== b.type) w.push(tl`Symmetrie ist an, aber ${rowName(a, i)} (${typeLabel(a.type)}) spiegelt nicht ${rowName(b, n - 1 - i)} (${typeLabel(b.type)})`);
+      if (a.type !== b.type) warn(tl`Symmetrie ist an, aber ${rowName(a, i)} (${typeLabel(a.type)}) spiegelt nicht ${rowName(b, n - 1 - i)} (${typeLabel(b.type)})`);
     }
   for (let i = 0; i + 1 < n; i++)
     if (rows[i].type === 'core' && rows[i + 1].type === 'core')
-      w.push(tl`Zwei Cores aneinander: ${rowName(rows[i], i)} und ${rowName(rows[i + 1], i + 1)} (ungewöhnlich, Cores werden mit Prepreg verpresst)`);
+      warn(tl`Zwei Cores aneinander: ${rowName(rows[i], i)} und ${rowName(rows[i + 1], i + 1)} (ungewöhnlich, Cores werden mit Prepreg verpresst)`);
   const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
   const rigid = rows.some((r) => hasWeave(r.type));
   if (rigid && cuIdx.length) {
     const first = cuIdx[0], last = cuIdx[cuIdx.length - 1];
-    if (!rows.slice(0, first).some((r) => r.type === 'mask')) w.push(tl`Die äußere Kupferlage ${rowName(rows[first], first)} hat keinen Lötstopplack darüber`);
-    if (!rows.slice(last + 1).some((r) => r.type === 'mask')) w.push(tl`Die äußere Kupferlage ${rowName(rows[last], last)} hat keinen Lötstopplack darunter`);
+    if (!rows.slice(0, first).some((r) => r.type === 'mask')) warn(tl`Die äußere Kupferlage ${rowName(rows[first], first)} hat keinen Lötstopplack darüber`);
+    if (!rows.slice(last + 1).some((r) => r.type === 'mask')) warn(tl`Die äußere Kupferlage ${rowName(rows[last], last)} hat keinen Lötstopplack darunter`);
   }
-  for (const v of st.doc.vias) if (v.from === v.to) w.push(tl`Via „${v.name}“: Start- und Endlage sind gleich`);
+  for (const v of st.doc.vias) if (v.from === v.to) warn(tl`Via „${v.name}“: Start- und Endlage sind gleich`);
   if (stackedMicroviaRisk(st.doc.vias, rows))
-    w.push(tl('Gestapelte Microvias: Risiko von Rissen an den Grenzflächen und schlechter Füllung – IPC-6012 und die Grenzen des Herstellers prüfen'));
+    warn(tl('Gestapelte Microvias: Risiko von Rissen an den Grenzflächen und schlechter Füllung – IPC-6012 und die Grenzen des Herstellers prüfen'));
+  const eff = effectiveRows(st);
+  for (const x of viaRatios(st, eff))
+    if (x.ar > x.limit) warn(tl`Via „${x.via.name}“: Aspektverhältnis ${dec(String(Math.round(x.ar * 100) / 100))} : 1 über der üblichen Grenze ${dec(String(x.limit))} : 1`);
+  // resin: the copper gaps a prepreg fills against the resin it brings
+  for (const [k, l] of pressLoss(rows)) {
+    const r = rows[k];
+    const rc = parseFloat(r.resin) > 0 && parseFloat(r.resin) < 100 ? parseFloat(r.resin) / 100 : 0.6;
+    if (l > 0.5 * rc * r.h)
+      warn(tl`Wenig Harz: ${rowName(r, k)} füllt ${µm(l)} Kupferzwischenräume mit etwa ${µm(rc * r.h)} Harz – dickeres oder harzreicheres Prepreg wählen oder beim Hersteller nachfragen`);
+  }
+  const m = metrics(st);
+  if (m.targetDev !== null && Math.abs(m.targetDev) > st.doc.targetTol)
+    warn(tl`Gesamtdicke ${dec(String(Math.round(m.total * 1000) / 1000))} mm weicht ${pct(m.targetDev)} vom Ziel ${dec(String(st.doc.targetH))} mm ab (erlaubt ± ${pct(st.doc.targetTol)})`);
+  // outer foil without plating although holes are plated through
+  const through = st.doc.vias.some((v) => !isMicrovia(v, rows));
+  if (through && cuIdx.length) {
+    const bare = [cuIdx[0], cuIdx[cuIdx.length - 1]].filter((i) => !(rows[i].plating! > 0) && rows[i].h <= 0.02);
+    if (bare.length)
+      info(tl`Außenlagen ${bare.map((i) => rows[i].name).join(', ')} ohne Galvanik: durchkontaktierte Vias bringen meist 20–25 µm Kupfer dazu (Feld „Galvanik“ der Kupferlage)`);
+  }
+  // fibre weave under signal layers
+  const open = new Set<string>();
+  for (const j of cuIdx) {
+    if (rows[j].type !== 'signal') continue;
+    for (const k of [j - 1, j + 1]) {
+      const r = rows[k];
+      if (r && hasWeave(r.type) && OPEN_WEAVE.includes(r.cloth.trim())) open.add(rows[j].name);
+    }
+  }
+  // references: no plane at all, or two signal layers facing each other
+  if (cuIdx.length >= 2 && !cuIdx.some((i) => rows[i].type === 'plane'))
+    info(tl('Keine Kupferlage ist als Ebene markiert: Leiterbahn-Profile brauchen eine Bezugsebene, um mit dem Lagenaufbau verknüpft zu werden'));
+  else if (cuIdx.length >= 4)
+    for (let k = 1; k + 2 < cuIdx.length; k++) {
+      const a = cuIdx[k], b = cuIdx[k + 1];
+      if (rows[a].type === 'signal' && rows[b].type === 'signal')
+        info(tl`${rowName(rows[a], a)} und ${rowName(rows[b], b)} liegen ohne Ebene dazwischen nebeneinander: Leitungen auf beiden Lagen kreuzen statt parallel führen, sonst koppeln sie stark`);
+    }
+  if (open.size)
+    info(tl`Signallagen an offenem Glasgewebe (${[...open].join(', ')}): bei schnellen differentiellen Paaren kann das Gewebe Laufzeitunterschiede machen – flaches Gewebe (z. B. 1067, 1078, 1086, 3313) oder schräge Leitungsführung erwägen`);
   return w;
 }
 
@@ -494,8 +685,8 @@ export const TAB_PRESETS: TabPreset[] = [
   { id: 'flex4', label: tl('Flex 4 Lagen · Polyimid mit Kleber'), make: flex4 },
 ];
 
-/** what one dielectric between two copper layers gives the other tools */
-export function gapSummary(rows: Row[], from: number, to: number): { h: number; er: number; tand: number; n: number; type: string } {
+/** what one dielectric between two copper layers gives the other tools (rows as built: effectiveRows) */
+export function gapSummary(rows: EffRow[], from: number, to: number): { h: number; er: number; tand: number; n: number; type: string } {
   const parts = rows.slice(from + 1, to).filter((r) => isDielectric(r.type)).map(toPart);
   const e = partsEquivalent(parts);
   return { ...e, n: parts.length, type: e.type };
@@ -503,3 +694,31 @@ export function gapSummary(rows: Row[], from: number, to: number): { h: number; 
 
 export { dielTypeOf };
 export type { StackVia, PressCycle };
+
+// ------------------------------------------------------------------ two build-ups side by side
+export interface StackCompare {
+  /** copper layers of the current and of the loaded build-up */
+  cuA: number;
+  cuB: number;
+  /** total thickness as built */
+  totalA: number;
+  totalB: number;
+  /** per copper layer (same count only): name, thickness as built */
+  copper: { a: string; b: string; ta: number; tb: number }[];
+  /** per gap between copper layers (same count only): what the tools compute with */
+  gaps: { a: string; b: string; ha: number; hb: number; era: number; erb: number; tanda: number; tandb: number }[];
+}
+
+/** what the tools would compute with in `a` (current) and in `b` (loaded) */
+export function compareStates(a: TabState, b: TabState): StackCompare {
+  const sa = unflatten(a), sb = unflatten(b);
+  const out: StackCompare = { cuA: sa.cu.length, cuB: sb.cu.length, totalA: metrics(a).total, totalB: metrics(b).total, copper: [], gaps: [] };
+  if (sa.cu.length !== sb.cu.length) return out;
+  sa.cu.forEach((c, k) => {
+    out.copper.push({ a: c.name, b: sb.cu[k].name, ta: c.t, tb: sb.cu[k].t });
+    const da = sa.diel[k], db = sb.diel[k];
+    if (da && db)
+      out.gaps.push({ a: `${c.name}–${sa.cu[k + 1].name}`, b: `${sb.cu[k].name}–${sb.cu[k + 1].name}`, ha: da.h, hb: db.h, era: da.er, erb: db.er, tanda: da.tand, tandb: db.tand });
+  });
+  return out;
+}

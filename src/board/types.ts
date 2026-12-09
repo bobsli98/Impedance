@@ -82,6 +82,19 @@ export interface FileStack {
   complete: boolean;
   /** solder mask on the top and bottom side as the stackup gives it (thickness in mm, εr if known), null where it has none */
   mask?: { top: FileMask | null; bottom: FileMask | null };
+  /** every sheet of the stackup top to bottom, as the file lists it (for the layer stack tab) */
+  sheets?: FileSheet[];
+}
+
+/** one sheet of a file's stackup */
+export interface FileSheet {
+  name: string;
+  /** thickness, mm (0: not given) */
+  t: number;
+  er: number | null;
+  tand: number | null;
+  kind: 'copper' | 'plane' | 'core' | 'prepreg' | 'mask' | 'finish' | 'polyimide' | 'adhesive';
+  material: string;
 }
 
 export interface FileMask {

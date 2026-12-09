@@ -219,6 +219,7 @@ function refresh(): void {
     ev = { ...evaluate(store.params, prj, stack, { ...models, trace: () => undefined, via: () => undefined, isPending: () => false, error: () => undefined }), error: String((e as Error).message ?? e) };
   }
   const cat = catalogOf(prj, stack);
+  controls.setStackFreq(stack.doc ? stack.doc.freq : null);
   controls.set(ev, cat);
   view.set(ev, stack, store.ui.unit);
   bottom.set(ev);

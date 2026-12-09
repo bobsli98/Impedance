@@ -97,6 +97,8 @@ export function toast(msg: string, kind: 'ok' | 'err' = 'ok', ms = 2600, action?
     );
   }
   host.append(t);
+  // at most three at a time: an older undo button would undo the newest step anyway
+  while (host.children.length > 3) host.firstElementChild?.remove();
   setTimeout(() => t.classList.add('out'), ms);
   setTimeout(() => t.remove(), ms + 500);
 }
