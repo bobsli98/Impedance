@@ -10,6 +10,7 @@ export const KIND_LABEL: Record<IssueKind, string> = {
   slot: tl('Lücke überquert'),
   netchg: tl('Referenz wechselt'),
   void: tl('Referenz fehlt'),
+  retpath: tl('Rückstrom am Via'),
   zstep: tl('Z-Sprung'),
   unpaired: tl('Paar getrennt'),
   skew: tl('Skew'),
@@ -26,6 +27,7 @@ export const KIND_HELP: Record<IssueKind, string> = {
   slot: tl('Die Referenzfläche hat unter der Leiterbahn eine Lücke oder einen Schlitz. Der Rückstrom muss um die Lücke herum.'),
   netchg: tl('Die Leiterbahn wechselt auf derselben Lage auf eine Fläche eines anderen Netzes. Für den Rückstrom braucht es dort einen Kondensator zwischen den Netzen.'),
   void: tl('Die gewohnte Referenzfläche fehlt; der Rückstrom läuft über eine weiter entfernte Lage, die Impedanz steigt.'),
+  retpath: tl('Das Signal wechselt am Via die Lage, sein Rückstrom die Fläche. Liegt die neue Fläche auf demselben Netz, fließt er über das nächste Via dieses Netzes hinüber, sonst über den nächsten Kondensator zwischen den Netzen. Ist der weit weg, macht der Rückstrom einen Umweg: Induktivität, Übersprechen auf andere Vias, Abstrahlung. Abhilfe: ein Via dieses Netzes direkt neben das Signal-Via (höchstens so weit wie im Befund angegeben), ein Kondensator zwischen den Flächen, oder auf beiden Lagen dieselbe Referenz. Bei Einzelleitungen erst gelistet, wenn du nach dem Netz filterst.'),
   zstep: tl('Die Impedanz weicht hier mehr als die Toleranz vom üblichen Wert des Netzes ab: andere Breite, Lage oder Referenz. Kurze Sprünge zählen nach ihrer Reflexion bei der Anstiegszeit.'),
   unpaired: tl('Die beiden Leitungen des Paars laufen hier nicht nebeneinander. Die differenzielle Impedanz steigt auf das Doppelte der Einzelleitung.'),
   skew: tl('Die beiden Leitungen des Paars kommen zu verschiedenen Zeiten an: Leiterbahnen und Vias sind zusammen verschieden lang (die Laufzeit hängt auch von der Lage ab). Der Unterschied macht aus einem Teil des Gegentaktsignals Gleichtakt (Abstrahlung, Störfestigkeit) und schließt das Auge. Über das ganze Netz gerechnet, ohne Pads und Bauteile; gelistet ab dem Grenzwert unter Ziel.'),
@@ -65,6 +67,18 @@ export function issueText(is: Issue, nm: Names): string {
       return tl`Auf ${nm.layer(is.refLayer)} von ${nm.net(is.fromNet)} auf ${nm.net(is.refNet)}, ${len}`;
     case 'void':
       return tl`${ref} fehlt auf ${len}: ${ohm(is.z)} statt ${ohm(is.zNet)}`;
+    case 'retpath': {
+      const plane = (l: number, n: number) => {
+        const ln = nm.layer(l), nn = n >= 0 ? nm.net(n) : '';
+        return `${ln}${nn && nn !== ln ? ` (${nn})` : ''}`;
+      };
+      const from = plane(is.fromLayer ?? -1, is.fromNet), to = plane(is.refLayer, is.refNet);
+      const reach = `${fmtLen(is.reach ?? NaN, nm.unit, 2)} ${UNIT_LABEL[nm.unit]}`;
+      const far = `${fmtLen(4 * (is.reach ?? NaN), nm.unit, 2)} ${UNIT_LABEL[nm.unit]}`;
+      if (is.fromNet === is.refNet)
+        return isFinite(is.len) ? tl`${from} → ${to}: nächstes Via von ${nm.net(is.refNet)} ${len} entfernt (bis ${reach})` : tl`${from} → ${to}: kein Via von ${nm.net(is.refNet)} in ${far}`;
+      return isFinite(is.len) ? tl`${from} → ${to}: nächster Kondensator ${len} entfernt (bis ${reach})` : tl`${from} → ${to}: kein Kondensator zwischen ${nm.net(is.fromNet)} und ${nm.net(is.refNet)} in ${far}`;
+    }
     case 'zstep': {
       const why = is.cause === 'width' ? tl`Breite ${fmtLen(is.w, nm.unit, 3)} ${UNIT_LABEL[nm.unit]}` : is.cause === 'gap' ? tl('anderer Paarabstand') : tl('andere Lage oder Referenz');
       return tl`${ohm(is.z)} statt ${ohm(is.zNet)} auf ${len} (${why})` + refl(is);

@@ -664,6 +664,10 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   - *Referenz wechselt:* auf derselben Lage auf eine Fläche eines anderen Netzes.
   - *Referenz fehlt:* die übliche Referenz fehlt, der Rückstrom läuft über eine
     entferntere Lage (mit der Impedanz dort).
+  - *Rückstrom am Via:* das Signal wechselt die Lage und sein Rückstrom die
+    Fläche, und nahe beim Via fehlt der Weg hinüber: ein Via des Flächennetzes
+    durch beide Flächen bzw. ein Kondensator zwischen zwei verschiedenen
+    Netzen. Mit dem Abstand des nächsten und dem, der es sein sollte.
   - *Z-Sprung:* mehr als die Toleranz vom üblichen Wert des Netzes, mit Ursache
     (Breite, Paarabstand, Lage/Referenz).
   - *Paar getrennt:* die Partnerleitung läuft nicht nebenher.
@@ -683,10 +687,10 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   - Pads, Z-Sprünge, Abzweige und Stubs nennen die Reflexion, die sie bei der
     eingestellten Anstiegszeit machen (negativ: Impedanz bricht ein), und
     werden danach sortiert.
-  - Pads, Stubs und Abzweige gibt es an fast jedem Pin. Gelistet werden sie für
-    Paare (und offene Enden für alle Netze); die von Einzelleitungen erscheinen,
-    sobald nach dem Netz gefiltert wird – die Liste nennt ihre Zahl. Gefärbt
-    sind alle Pads.
+  - Pads, Vias (Stubs, Rückstrom) und Abzweige gibt es an fast jedem Pin.
+    Gelistet werden sie für Paare (und offene Enden für alle Netze); die von
+    Einzelleitungen erscheinen, sobald nach dem Netz gefiltert wird – die
+    Liste nennt ihre Zahl. Gefärbt sind alle Pads.
   - *Flächenkante:* näher als zwei Dielektrikumsdicken an der Kante der
     Referenzfläche.
   - *Über Antipads:* kurze Stücke über den Freistellungen von Vias (beim
@@ -780,6 +784,18 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Seite), Länge aus dem Lagenaufbau, λ/4 = c / (4·L·√εr) mit dem εr der
   durchlaufenen Lagen. Backdrill steht nicht in der Datei: ein rückgebohrtes
   Via erscheint mit voller Länge.
+- **Rückstrom am Via:** an jedem Via mit Leiterbahnen auf mehreren Lagen die
+  Referenzflächen der Leiterbahn auf der obersten und der untersten dieser
+  Lagen (gleich hinter dem Antipad, sonst die üblichen des Netzes; nur Flächen-
+  und Versorgungsnetze). Jede Fläche, die der Rückstrom verlässt, braucht einen
+  Weg zu einer, auf der er ankommt: dieselbe Fläche, ein durchkontaktiertes
+  Loch ihres Netzes durch beide Lagen (Via oder Pin) im Abstand
+  r = t_r·v/6 (der Umweg hin und zurück ein Drittel der Flankenlänge; 1,2 mm
+  bei 50 ps und εr 4,3; ohne Anstiegszeit 1,27 mm), oder bei verschiedenen
+  Netzen ein Kondensator zwischen ihnen im Abstand 3·r. Kondensatoren sind
+  Bauteile, deren Name mit C und einer Ziffer beginnt und deren Pins auf genau
+  zwei Netzen liegen (aus den `PinRef` der Pads; Dateien ohne sie haben keine).
+  Die Kapazität zwischen zwei nahen Flächen selbst ist nicht gezählt.
 - **Abzweige:** die Leiterbahnen jedes Netzes als Graph (Pads, Vias, Punkte, an
   denen Enden aufeinandertreffen, Enden mitten auf einer anderen Leiterbahn);
   an Knoten mit drei oder mehr Ästen ist der kürzeste die Stichleitung, ein Ende
@@ -797,8 +813,9 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   nicht in die Zahl. Pads sind Leitungsstücke so breit wie das Pad (ohne die
   Streufelder an ihren Enden). Wer koplanare Masse braucht, rechnet die Stelle
   im Leiterbahn-Tool nach (der Knopf übergibt sie).
-  Rückstromwege über Kondensatoren und Stitching-Vias beim Lagenwechsel werden
-  noch nicht verfolgt.
+  Der Rückstrom am Via ist eine Abstandsregel, keine Feldrechnung: wie viel
+  ein fehlender Weg kostet, hängt von den Flächenabständen und Resonanzen des
+  Boards ab.
 - **Erprobt** mit den öffentlichen Beispieldateien des IPC-2581-Konsortiums
   (13 Boards aus Cadence Allegro und Zuken, Rev. A bis C, bis 58 MB und
   12 Lagen, auch Starrflex; sie liegen nicht im Repository). Eine Datei von

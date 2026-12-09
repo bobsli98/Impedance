@@ -8,7 +8,7 @@ import { readIpc2581 } from './ipc2581';
 import { makeGrid, paintLayers, type Grid } from './raster';
 import { analyze, findPairs, planeNets, planeNetsFromVias, type Runs } from './analyze';
 import { findDiscontinuities, type Discontinuities } from './discont';
-import type { Hole, Traces, FileStack } from './types';
+import type { Board, Bridge, Hole, Traces, FileStack } from './types';
 import { tl } from '../i18n';
 
 /** what the page gets: the board without its drawing list, the layers as rasters, the runs */
@@ -33,6 +33,30 @@ export interface BoardData {
   runs: Runs;
   /** pads with traces, vias with traces on several layers, branches */
   disc: Discontinuities;
+  /** capacitors between two nets (by their names: C1, C_12 …), for the return current between planes */
+  caps: Bridge[];
+}
+
+/** the components named as capacitors (C followed by a digit or _) whose pins sit on exactly two nets */
+export function capsOf(b: Board): Bridge[] {
+  const by = new Map<string, { nets: Set<number>; x: number; y: number; n: number }>();
+  for (const p of b.pins) {
+    if (!/^C[\d_]/i.test(p.comp)) continue;
+    let c = by.get(p.comp);
+    if (!c) by.set(p.comp, (c = { nets: new Set(), x: 0, y: 0, n: 0 }));
+    // (a pad drawn on several layers is one pin: the middle stays where it is)
+    if (b.nets[p.net]) c.nets.add(p.net);
+    c.x += p.x;
+    c.y += p.y;
+    c.n++;
+  }
+  const out: Bridge[] = [];
+  for (const [name, c] of by) {
+    if (c.nets.size !== 2) continue;
+    const [a, n2] = [...c.nets];
+    out.push({ name, x: c.x / c.n, y: c.y / c.n, a, b: n2 });
+  }
+  return out;
 }
 
 export function loadBoard(text: string, name: string, progress: (stage: string, f: number) => void = () => {}): BoardData {
@@ -87,5 +111,6 @@ export function loadBoard(text: string, name: string, progress: (stage: string, 
     rasters,
     runs,
     disc,
+    caps: capsOf(b),
   };
 }

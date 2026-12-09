@@ -3,7 +3,8 @@ import { readIpc2581, fileText } from '../src/board/ipc2581';
 import { loadBoard } from '../src/board/load';
 import { findPairs } from '../src/board/analyze';
 import { at } from '../src/board/raster';
-import { evaluate, procOf, reflection, stubReflection, reflLimit, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
+import { evaluate, procOf, reflection, stubReflection, reflLimit, stitchReach, CAP_REACH, DEFAULT_TARGETS, type Issue } from '../src/board/evaluate';
+import { issueText } from '../src/board/texts';
 import { spanDiel, layerZ } from '../src/suite/stackup';
 import { stackFromFile } from '../src/board/stack';
 import { ZModel, trapK, zKey, maskEeff } from '../src/board/zmodel';
@@ -650,6 +651,75 @@ describe('pads and vias', () => {
     expect(br.map((i) => d.nets[i.net])).toEqual(['LOOSE']);
     expect(br[0].open).toBe(true);
     expect(br[0].len).toBeCloseTo(4, 6);
+  });
+});
+
+describe('the return current where a signal changes layers', () => {
+  const run = (xml: string, tg = DEFAULT_TARGETS) => {
+    const d = loadBoard(xml, 'demo');
+    const { stack } = stackFromFile(d.layers, d.stack);
+    return { d, stack, ev: evaluate(d, stack, tg) };
+  };
+  /** a capacitor on the bottom between two nets, its pins 1 mm apart around (x, y) */
+  const cap = (xml: string, a: string, b: string, x: number, y: number) =>
+    xml.replace(
+      '<LayerFeature layerRef="BOTTOM">',
+      `<LayerFeature layerRef="BOTTOM"><Set net="${a}"><Pad><Location x="${x - 0.5}" y="${y}"/><RectCenter width="0.5" height="0.5"/><PinRef pin="1" componentRef="C1"/></Pad></Set>` +
+        `<Set net="${b}"><Pad><Location x="${x + 0.5}" y="${y}"/><RectCenter width="0.5" height="0.5"/><PinRef pin="2" componentRef="C1"/></Pad></Set>`,
+    );
+  const net = (d: ReturnType<typeof run>['d'], n: string) => d.nets.indexOf(n);
+  const layer = (d: ReturnType<typeof run>['d'], n: string) => d.layers.findIndex((l) => l.name === n);
+
+  test('SDA leaves GND for +3V3 at its via, with no capacitor between them', () => {
+    const { d, ev } = run(demoBoard());
+    expect(d.caps).toHaveLength(0);
+    const r = ev.issues.filter((i) => i.kind === 'retpath');
+    expect(r).toHaveLength(1);
+    expect(r[0].net).toBe(net(d, 'SDA'));
+    expect([r[0].fromLayer, r[0].fromNet]).toEqual([layer(d, 'GND'), net(d, 'GND')]);
+    expect([r[0].refLayer, r[0].refNet]).toEqual([layer(d, 'PWR'), net(d, '+3V3')]);
+    expect(r[0].len).toBe(Infinity);
+    // a single-ended line: listed when its net is asked for
+    expect(r[0].minor).toBe(true);
+    const nm = { net: (n: number) => d.nets[n], layer: (l: number) => d.layers[l].name, unit: 'mm' as const };
+    expect(issueText(r[0], nm)).toContain('+3V3');
+  });
+
+  test('a capacitor between the two planes near the via is the way across; far away it is not', () => {
+    const near = run(cap(demoBoard(), 'GND', '+3V3', 11.5, 11));
+    expect(near.d.caps).toHaveLength(1);
+    expect(near.d.caps[0].name).toBe('C1');
+    expect(near.d.caps[0].x).toBeCloseTo(11.5, 6);
+    expect(near.ev.issues.some((i) => i.kind === 'retpath')).toBe(false);
+    // 3·(t_r·v/6) at 50 ps in εr ≈ 4.4: about 3.6 mm
+    const reach = CAP_REACH * stitchReach(near.stack, 50);
+    expect(reach).toBeGreaterThan(3.3);
+    expect(reach).toBeLessThan(3.9);
+    const far = run(cap(demoBoard(), 'GND', '+3V3', 16, 10));
+    const r = far.ev.issues.filter((i) => i.kind === 'retpath');
+    expect(r).toHaveLength(1);
+    expect(r[0].len).toBeCloseTo(6, 6);
+    expect(r[0].reach).toBeCloseTo(reach, 9);
+    // a capacitor to another net does not help
+    expect(run(cap(demoBoard(), 'GND', '+1V8', 11.5, 11)).ev.issues.some((i) => i.kind === 'retpath')).toBe(true);
+  });
+
+  test('between two planes of the same net: the nearest via of that net through both', () => {
+    // the supply planes become ground: SDA goes from GND to GND on another layer
+    const gndOnly = demoBoard().replace(/\+3V3|\+1V8/g, 'GND');
+    const hole = (x: number, y: number) => `<Set net="GND"><Hole name="HX" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="${x}" y="${y}"/></Set>`;
+    const withVia = (x: number, y: number) => gndOnly.replace('<LayerFeature layerRef="DRILL_1-4">', '<LayerFeature layerRef="DRILL_1-4">' + hole(x, y));
+    const none = run(gndOnly).ev.issues.filter((i) => i.kind === 'retpath');
+    expect(none).toHaveLength(1);
+    // the nearest ground via is 8.5 mm away, beyond four times the reach
+    expect(none[0].len).toBe(Infinity);
+    expect(none[0].fromNet).toBe(none[0].refNet);
+    expect(run(withVia(11, 10)).ev.issues.some((i) => i.kind === 'retpath')).toBe(false);
+    const two = run(withVia(12, 10)).ev.issues.filter((i) => i.kind === 'retpath');
+    expect(two).toHaveLength(1);
+    expect(two[0].len).toBeCloseTo(2, 6);
+    // a slower edge allows a farther via: 1.22 mm at 50 ps, 2.4 mm at 100 ps
+    expect(run(withVia(12, 10), { ...DEFAULT_TARGETS, tr: 100 }).ev.issues.some((i) => i.kind === 'retpath')).toBe(false);
   });
 });
 

@@ -5,7 +5,7 @@
 // Cutouts), pads (standard and user primitives), drill holes and the outline.
 
 import { tl } from '../i18n';
-import type { Board, CopperLayer, FileMask, FileStack, Hole, Paint, Shape } from './types';
+import type { Board, CopperLayer, FileMask, FileStack, Hole, Paint, Pin, Shape } from './types';
 
 // ------------------------------------------------------------------ XML scan
 type Attrs = Record<string, string>;
@@ -317,6 +317,8 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
   let layerHole: (typeof holesRaw)[number] | null = null;
   const outline: Float64Array[] = [];
   let inProfile = false;
+  // component pins: the pads that name their component (PinRef), on the copper layers
+  const pinsRaw: { comp: string; net: number; x: number; y: number; layer: string }[] = [];
 
   // traces (growable)
   let tn = 0, cap = 1024;
@@ -599,6 +601,12 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
       case 'Pad':
         if (feature || entry) place = { loc: ID, xf: ID };
         return;
+      case 'PinRef':
+        if (feature?.copper && set && place && parent() === 'Pad' && inStep) {
+          const comp = attrs().componentRef;
+          if (comp) pinsRaw.push({ comp, net: set.net, x: place.loc.e, y: place.loc.f, layer: feature.layer });
+        }
+        return;
       case 'Location':
         if (place && (parent() === 'Features' || parent() === 'Pad' || parent() === 'LayerPad')) {
           const a = attrs();
@@ -820,6 +828,11 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
     return { name: n, fn: info?.fn ?? 'CONDUCTOR', negative: info?.negative ?? false, paint: paints.get(n) ?? [] };
   });
   const cuIx = new Map(order.map((n, i) => [n, i]));
+  const pins: Pin[] = [];
+  for (const p of pinsRaw) {
+    const layer = cuIx.get(p.layer);
+    if (layer !== undefined) pins.push({ comp: p.comp, net: p.net, x: p.x, y: p.y, layer });
+  }
 
   // ---------------------------------------------------------------- stackup between the copper layers
   const rowsByName = new Map(best.map((r) => [r.name, r]));
@@ -931,6 +944,7 @@ export function readIpc2581(text: string, opts: ReadOptions = {}): Board {
     traces,
     holes,
     outline,
+    pins,
     bbox: [x0, y0, x1, y1],
     stack,
     notes,

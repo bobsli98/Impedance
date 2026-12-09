@@ -564,11 +564,18 @@ view.onHover = (h: Hit | null) => {
 view.onPick = (h: Hit | null) => {
   if (!data) return;
   view.st.selNet = h ? h.net : -1;
-  view.st.selIssue = !h || !ev ? -1 : h.run >= 0 ? ev.issueOf[h.run] : h.pad >= 0 ? ev.padIssue[h.pad] : h.via >= 0 ? ev.issues.findIndex((is) => is.kind === 'stub' && is.site === h.via) : -1;
+  view.st.selIssue = !h || !ev ? -1 : h.run >= 0 ? ev.issueOf[h.run] : h.pad >= 0 ? ev.padIssue[h.pad] : h.via >= 0 ? viaIssue(h.via) : -1;
   view.draw();
   renderLists();
   renderSelection();
 };
+
+/** the finding at a via: its return path, else its stub */
+function viaIssue(via: number): number {
+  const at = (k: IssueKind) => ev!.issues.findIndex((is) => is.kind === k && is.site === via);
+  const r = at('retpath');
+  return r >= 0 ? r : at('stub');
+}
 
 /** where the number comes from */
 const source = (solved: boolean) => ' · ' + (solved ? tl('Feldlöser') : tl('Formel'));
@@ -613,7 +620,10 @@ function describe(h: Hit): HTMLElement[] {
         ev.stubEnd[h.via] >= 0 ? tl`Stub ${L(ev.stub[h.via])} bis ${nm.layer(ev.stubEnd[h.via])}, λ/4 bei ${fmt(ev.stubF[h.via], 3)} GHz` : tl('kein Stub'),
       ]),
     );
+    const rp = ev.issues.find((is) => is.kind === 'retpath' && is.site === h.via);
+    if (rp) out.push(el('div', { class: 'muted' }, [issueText(rp, nm)]));
     flag(ev.issues.findIndex((is) => is.kind === 'stub' && is.site === h.via));
+    flag(ev.issues.findIndex((is) => is.kind === 'retpath' && is.site === h.via));
     return out;
   }
   const s = h.seg;
@@ -689,7 +699,7 @@ function renderLists(): void {
       }),
     );
     const shown = ev.issues.map((is, i) => [is, i] as const).filter(([is]) => kinds.has(is.kind) && here(is) && (filt || !is.minor));
-    const more = minor ? [el('p', { class: 'muted small' }, [tl`Dazu ${minor} Pads, Via-Stubs und Abzweige auf Einzelleitungen (an fast jedem Pin einer): filtere nach Netz, um sie zu sehen.`])] : [];
+    const more = minor ? [el('p', { class: 'muted small' }, [tl`Dazu ${minor} Pads, Vias und Abzweige auf Einzelleitungen (an fast jedem Pin einer): filtere nach Netz, um sie zu sehen.`])] : [];
     if (!shown.length) {
       list.replaceChildren(
         el('p', { class: 'muted small' }, [
@@ -883,11 +893,18 @@ function renderSelection(): void {
   if (nv)
     disc.push(
       el('div', {}, [
-        sv >= 0 && ev.stubEnd[sv] >= 0 ? tl`${nv} Vias, längster Stub ${L(ev.stub[sv])} (λ/4 bei ${fmt(ev.stubF[sv], 3)} GHz)` : tl`${nv} Vias ohne Stub`,
+        sv >= 0 && ev.stubEnd[sv] >= 0
+          ? nv === 1
+            ? tl`Ein Via, Stub ${L(ev.stub[sv])} (λ/4 bei ${fmt(ev.stubF[sv], 3)} GHz)`
+            : tl`${nv} Vias, längster Stub ${L(ev.stub[sv])} (λ/4 bei ${fmt(ev.stubF[sv], 3)} GHz)`
+          : nv === 1
+            ? tl('Ein Via ohne Stub')
+            : tl`${nv} Vias ohne Stub`,
       ]),
     );
   const br = d.disc.branches.filter((b) => b.net === net);
-  if (br.length) disc.push(el('div', {}, [tl`${br.length} Abzweige oder offene Enden, längster ${L(Math.max(...br.map((b) => b.stub)))}`]));
+  if (br.length === 1) disc.push(el('div', {}, [br[0].kind === 'open' ? tl`Ein offenes Ende, ${L(br[0].stub)}` : tl`Ein Abzweig, ${L(br[0].stub)}`]));
+  else if (br.length) disc.push(el('div', {}, [tl`${br.length} Abzweige oder offene Enden, längster ${L(Math.max(...br.map((b) => b.stub)))}`]));
   // delay along the net, and against the partner
   const sk = sum && isFinite(sum.skew) ? tl` · Skew ${`${sum.skew < 0 ? '−' : '+'}${fmt(Math.abs(sum.skew), 2)}`} ps` : '';
   const delayLine =

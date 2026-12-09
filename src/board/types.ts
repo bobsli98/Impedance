@@ -54,6 +54,24 @@ export interface Hole {
   plated: boolean;
 }
 
+/** a pad of a component pin, where the file names the component */
+export interface Pin {
+  comp: string;
+  net: number;
+  x: number;
+  y: number;
+  layer: number;
+}
+
+/** a capacitor between two nets (its pins' nets), at the middle of its pins: a way for the return current between two planes */
+export interface Bridge {
+  name: string;
+  x: number;
+  y: number;
+  a: number;
+  b: number;
+}
+
 /** the stackup as the file gives it, between the copper layers; thickness 0 where the file has none */
 export interface FileStack {
   /** copper thickness per copper layer */
@@ -82,6 +100,8 @@ export interface Board {
   holes: Hole[];
   /** board outline (and cut-outs), if the file has one */
   outline: Float64Array[];
+  /** component pins on the copper layers (empty where the file does not name them) */
+  pins: Pin[];
   /** extent of everything drawn */
   bbox: [number, number, number, number];
   stack: FileStack;

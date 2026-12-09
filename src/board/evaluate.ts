@@ -9,7 +9,7 @@
 import { FAR, type Runs } from './analyze';
 import { ZModel, type Process } from './zmodel';
 import { bboxOf, type Discontinuities } from './discont';
-import type { Hole, Traces } from './types';
+import type { Bridge, Hole, Traces } from './types';
 import { layerZ, spanDiel, type Stackup } from '../suite/stackup';
 
 export interface Targets {
@@ -66,9 +66,9 @@ export const reflLimit = (tol: number): number => tol / (2 + tol);
 /** the fabrication the targets describe: etch and solder mask */
 export const procOf = (tg: Targets): Process => ({ etch: tg.etch, mask: tg.mask > 0 ? { c1: tg.mask, c2: tg.maskTr, er: tg.maskEr } : null });
 
-export type IssueKind = 'noref' | 'split' | 'slot' | 'void' | 'netchg' | 'zstep' | 'unpaired' | 'skew' | 'pad' | 'branch' | 'stub' | 'antipad' | 'edge';
-export const ISSUE_ORDER: IssueKind[] = ['noref', 'split', 'slot', 'netchg', 'void', 'zstep', 'unpaired', 'skew', 'pad', 'branch', 'edge', 'stub', 'antipad'];
-export const SEVERITY: Record<IssueKind, 0 | 1 | 2> = { noref: 0, split: 0, slot: 0, netchg: 0, void: 1, zstep: 1, unpaired: 1, skew: 1, pad: 1, branch: 1, edge: 2, stub: 2, antipad: 2 };
+export type IssueKind = 'noref' | 'split' | 'slot' | 'void' | 'netchg' | 'retpath' | 'zstep' | 'unpaired' | 'skew' | 'pad' | 'branch' | 'stub' | 'antipad' | 'edge';
+export const ISSUE_ORDER: IssueKind[] = ['noref', 'split', 'slot', 'netchg', 'void', 'retpath', 'zstep', 'unpaired', 'skew', 'pad', 'branch', 'edge', 'stub', 'antipad'];
+export const SEVERITY: Record<IssueKind, 0 | 1 | 2> = { noref: 0, split: 0, slot: 0, netchg: 0, void: 1, retpath: 1, zstep: 1, unpaired: 1, skew: 1, pad: 1, branch: 1, edge: 2, stub: 2, antipad: 2 };
 
 /** via stubs shorter than this (mm) are not listed: their quarter wave lies far above 50 GHz */
 export const STUB_MIN = 0.5;
@@ -111,6 +111,13 @@ export interface Issue {
   refl?: number;
   /** skew: how much later this line of the pair arrives (ps); len is then its extra length of trace and via barrel (mm), refNet the partner */
   dt?: number;
+  /**
+   * return path at a via (site: the via): the return current leaves the plane fromLayer/fromNet for refLayer/refNet;
+   * len is the distance to the nearest via (same net) or capacitor (between the two nets) that joins them, Infinity
+   * when there is none within reach·4; reach is how near it should be
+   */
+  fromLayer?: number;
+  reach?: number;
 }
 
 export interface NetSummary {
@@ -161,6 +168,10 @@ export interface EvalInput {
   partner: Int32Array;
   nets: string[];
   disc?: Discontinuities;
+  /** capacitors between two nets, for the return path at vias */
+  caps?: Bridge[];
+  /** nets that are planes or supplies: only their copper carries the return current between planes (all, if not given) */
+  plane?: Uint8Array;
 }
 
 /** εeff of a trace on layer L without its references: the dielectric around it inside, the microstrip value outside */
@@ -483,6 +494,9 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
     mark({ kind: 'branch', net: b.net, layer: b.layer, len: b.stub, x: b.x, y: b.y, box: b.box, z: NaN, zNet: zNet.get(b.net) ?? NaN, w: b.w, site: i, open: b.kind === 'open', f: C0 / (4 * b.stub * Math.sqrt(e)), minor: b.kind === 'tee' && d.partner[b.net] < 0, refl: tg.tr > 0 ? refl : NaN });
   });
 
+  // ---------------------------------------------------------------- return path at the vias
+  returnPaths(d, stack, tg, usual, len, mark);
+
   // ---------------------------------------------------------------- skew of the pairs: traces and via barrels
   const sumOf = new Map(nets.map((s) => [s.net, s]));
   for (const v of D.vias) {
@@ -535,3 +549,135 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
   return { zEff, zSe, coupled, target, issueOf, issues, nets, model, padZ, padTarget, padIssue, stub, stubEnd, stubF };
 }
 
+/** how near a stitching via should be to a signal via (mm): the way there and back a third of the edge's length; without an edge 1.27 mm (50 mil) */
+export function stitchReach(stack: Stackup, tr: number): number {
+  if (!(tr > 0)) return 1.27;
+  const er = spanDiel(stack, 0, stack.cu.length - 1).er;
+  return Math.max(0.25, (tr * C_MM_PS) / Math.sqrt(er) / 6);
+}
+/** a capacitor between two planes may be farther: three times */
+export const CAP_REACH = 3;
+
+/**
+ * Where a signal changes layers at a via, its return current changes planes too. Each plane it leaves (above or
+ * below the trace at the via on its first layer) must be joined to one it arrives at (on its last layer): the same
+ * plane, a via of the same net through both planes, or a capacitor between the two nets, near enough.
+ */
+function returnPaths(
+  d: EvalInput,
+  stack: Stackup,
+  tg: Targets,
+  usual: Map<string, { a: [number, number]; b: [number, number] }>,
+  len: Float64Array,
+  mark: (is: Omit<Issue, 'zNet' | 'refLayer' | 'refNet' | 'fromNet' | 'cause' | 'runs'> & Partial<Issue>) => void,
+): void {
+  const D = d.disc;
+  if (!D || !D.vias.length) return;
+  const { traces: T, runs: R } = d;
+  const rVia = stitchReach(stack, tg.tr), rCap = CAP_REACH * rVia;
+  // the runs of each segment along it
+  const bySeg = new Map<number, number[]>();
+  for (let i = 0; i < R.n; i++) {
+    const a = bySeg.get(R.seg[i]);
+    if (a) a.push(i);
+    else bySeg.set(R.seg[i], [i]);
+  }
+  for (const a of bySeg.values()) a.sort((x, y) => R.t0[x] - R.t0[y]);
+  // segments by net
+  const segsOf = new Map<number, number[]>();
+  for (let s = 0; s < T.n; s++) {
+    const a = segsOf.get(T.net[s]);
+    if (a) a.push(s);
+    else segsOf.set(T.net[s], [s]);
+  }
+  // plated holes by cell, for the stitching vias
+  const HB = 1;
+  const grid = new Map<string, Hole[]>();
+  for (const h of d.holes) {
+    if (!h.plated) continue;
+    const k = `${Math.floor(h.x / HB)},${Math.floor(h.y / HB)}`;
+    const a = grid.get(k);
+    if (a) a.push(h);
+    else grid.set(k, [h]);
+  }
+  const nearestVia = (x: number, y: number, net: number, l0: number, l1: number, rMax: number) => {
+    let best = Infinity;
+    const n = Math.ceil(rMax / HB);
+    const i0 = Math.floor(x / HB), j0 = Math.floor(y / HB);
+    for (let i = i0 - n; i <= i0 + n; i++)
+      for (let j = j0 - n; j <= j0 + n; j++)
+        for (const h of grid.get(`${i},${j}`) ?? []) if (h.net === net && h.from <= l0 && h.to >= l1) best = Math.min(best, Math.hypot(h.x - x, h.y - y));
+    return best <= rMax ? best : Infinity;
+  };
+  const caps = d.caps ?? [];
+  const nearestCap = (x: number, y: number, a: number, b: number, rMax: number) => {
+    let best = Infinity;
+    for (const c of caps) if ((c.a === a && c.b === b) || (c.a === b && c.b === a)) best = Math.min(best, Math.hypot(c.x - x, c.y - y));
+    return best <= rMax ? best : Infinity;
+  };
+  /** the planes of the trace leaving the via on layer L: from the trace there (past the antipad), else the net's usual ones */
+  const planesAt = (x: number, y: number, net: number, L: number, r: number): [number, number][] => {
+    for (const s of segsOf.get(net) ?? []) {
+      if (T.layer[s] !== L) continue;
+      const at0 = Math.hypot(T.xy[4 * s] - x, T.xy[4 * s + 1] - y) < r, at1 = Math.hypot(T.xy[4 * s + 2] - x, T.xy[4 * s + 3] - y) < r;
+      if (!at0 && !at1) continue;
+      const rs = bySeg.get(s) ?? [];
+      const order = at0 ? rs : [...rs].reverse();
+      let walked = 0;
+      for (const i of order) {
+        if (R.refA[i] >= 0 || R.refB[i] >= 0) {
+          const out: [number, number][] = [];
+          if (R.refA[i] >= 0) out.push([R.refA[i], R.netA[i]]);
+          if (R.refB[i] >= 0) out.push([R.refB[i], R.netB[i]]);
+          return out;
+        }
+        walked += len[i];
+        if (walked > 3) break;
+      }
+    }
+    const u = usual.get(`${net}|${L}`);
+    if (!u) return [];
+    return [u.a, u.b].filter((p) => p[0] >= 0).map((p) => [p[0], p[1]] as [number, number]);
+  };
+  // (another signal's wide copper taken as reference is no plane to join)
+  const isPlane = (p: [number, number]) => !d.plane || d.plane[p[1]] === 1;
+  D.vias.forEach((v, site) => {
+    if (!(v.hi > v.lo)) return;
+    const hole = d.holes[v.hole];
+    const r = Math.max((hole?.d ?? 0.3) / 2 + 0.5, 0.6);
+    const S = planesAt(v.x, v.y, v.net, v.lo, r).filter(isPlane), E = planesAt(v.x, v.y, v.net, v.hi, r).filter(isPlane);
+    if (!S.length || !E.length) return;
+    let worst: { s: [number, number]; e: [number, number]; dist: number; reach: number } | null = null;
+    for (const p of S) {
+      if (E.some((q) => q[0] === p[0] && q[1] === p[1])) continue; // the same plane
+      let best: { e: [number, number]; dist: number; reach: number } | null = null;
+      for (const q of E) {
+        const same = q[1] === p[1];
+        const reach = same ? rVia : rCap;
+        const dist = same ? nearestVia(v.x, v.y, p[1], Math.min(p[0], q[0]), Math.max(p[0], q[0]), 4 * reach) : nearestCap(v.x, v.y, p[1], q[1], 4 * reach);
+        if (!best || dist / reach < best.dist / best.reach) best = { e: q, dist, reach };
+      }
+      if (best && best.dist > best.reach && (!worst || best.dist / best.reach > worst.dist / worst.reach)) worst = { s: p, ...best };
+    }
+    if (!worst) return;
+    const rr = 0.3;
+    mark({
+      kind: 'retpath',
+      net: v.net,
+      layer: v.lo,
+      len: worst.dist,
+      x: v.x,
+      y: v.y,
+      box: [v.x - rr, v.y - rr, v.x + rr, v.y + rr],
+      z: NaN,
+      w: 0,
+      site,
+      fromLayer: worst.s[0],
+      fromNet: worst.s[1],
+      refLayer: worst.e[0],
+      refNet: worst.e[1],
+      reach: worst.reach,
+      minor: d.partner[v.net] < 0,
+    });
+  });
+}
