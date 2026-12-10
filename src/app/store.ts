@@ -195,12 +195,12 @@ export class Store {
     return linkedValues(this.stack, this.link, this.params);
   }
 
-  /** link to one layer, or to two neighbouring layers (broadside: trace 1 on `layer`, trace 2 on `pair`) */
-  linkTo(layer: number, pair?: number): void {
+  /** link to one layer, or to two neighbouring layers (broadside: trace 1 on `layer`, trace 2 on `pair`); rigid-flex: in zone `zone` */
+  linkTo(layer: number, pair?: number, zone?: string): void {
     const s = this.stack;
     if (!s.cu[layer] || (pair !== undefined && !s.cu[pair])) return;
     const before = this.snap();
-    const link = makeLink(s, layer, pair);
+    const link = makeLink(s, layer, pair, zone);
     const topology = pair !== undefined ? 'broadside' : this.params.topology;
     const r = applyLink({ ...this.params, topology, diff: topology === 'broadside' ? true : this.params.diff }, link, [], s);
     if (r.error) {

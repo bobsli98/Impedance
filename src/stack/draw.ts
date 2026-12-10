@@ -5,7 +5,7 @@
 
 import { fmtLen, fmt, UNIT_LABEL, type LengthUnit } from '../app/units';
 import { tl, dec } from '../i18n';
-import { isCopper, hasWeave, typeLabel, isMicrovia, stackedGroups, effectiveRows, type EffRow, type Row, type TabState } from './model';
+import { isCopper, hasWeave, typeLabel, isMicrovia, stackedGroups, effectiveRows, zonesOf, zoneState, type EffRow, type Row, type TabState, type Zone } from './model';
 import type { StackVia } from '../suite/stackup';
 
 export type ColId = 'type' | 'material' | 'thickness' | 'layer' | 'dk' | 'df' | 'cloth' | 'resin';
@@ -261,10 +261,19 @@ const REMARKS_PAD = 18;
 const SIDE_W = 280;
 const SIDE_GAP = 28;
 
+/** gap between the cross-sections of the zones of a rigid-flex board (room for the zone's heading) */
+const SECTION_GAP = 64;
+
 export function drawStack(canvas: HTMLCanvasElement, inp: DrawInput, pixelScale = SCALE): HitBox[] {
   const { st, view, unit } = inp;
+  // one cross-section per zone of a rigid-flex board, the first with vias and press cycles;
   // as built: pressed sheets, copper with plating
-  const rows: EffRow[] = effectiveRows(st);
+  const zones = zonesOf(st.doc);
+  const sections: { zone: Zone | null; rows: EffRow[] }[] = zones.length
+    ? zones.map((zone) => ({ zone, rows: effectiveRows(zoneState(st, zone.id)) }))
+    : [{ zone: null, rows: effectiveRows(st) }];
+  const rows: EffRow[] = sections[0].rows;
+  const allRows = sections.flatMap((x) => x.rows);
   const vias = st.doc.vias, press = st.doc.press;
   const dark = !view.light;
   const bg = dark ? '#0b0f15' : '#ffffff';
@@ -309,25 +318,28 @@ export function drawStack(canvas: HTMLCanvasElement, inp: DrawInput, pixelScale 
   const reach = view.viaInfo ? 65 : 20;
   const startY = view.compact ? Math.max(85, Math.ceil(titleY + 15 + reach)) : Math.max(120, Math.ceil(titleY + 25 + reach));
 
-  // ---- heights: true scale with a floor, or compressed (thickness^0.6) and monotonic
+  // ---- heights: true scale with a floor, or compressed (thickness^0.6) and monotonic;
+  // set by the first section, the same for all (a layer is as high in every zone)
   const th = (r: Row) => (r.h > 0 ? r.h : 0);
   const total = rows.reduce((a, r) => a + th(r), 0);
-  const heights: number[] = [];
+  let heightOf: (r: Row) => number;
   if (view.compact) {
     const floor = 12, budget = Math.min(400, Math.max(220, rows.length * 24));
-    const wts = rows.map((r) => Math.pow(th(r), 0.6));
-    const ws = wts.reduce((a, b) => a + b, 0);
+    const ws = rows.reduce((a, r) => a + Math.pow(th(r), 0.6), 0);
     const share = Math.max(rows.length * 4, budget - rows.length * floor);
-    for (const w of wts) heights.push(floor + (ws > 0 ? (share * w) / ws : 0));
+    heightOf = (r) => floor + (ws > 0 ? (share * Math.pow(th(r), 0.6)) / ws : 0);
   } else {
     const avail = Math.max(450, rows.length * 36);
-    for (const r of rows) heights.push(Math.max(14, total > 0 ? (th(r) / total) * avail : 0));
+    heightOf = (r) => Math.max(14, total > 0 ? (th(r) / total) * avail : 0);
   }
-  const stackH = heights.reduce((a, b) => a + b, 0);
+  const sectionH = sections.map((x) => x.rows.reduce((a, r) => a + heightOf(r), 0));
+  const stackH = sectionH.reduce((a, h) => a + h, 0) + SECTION_GAP * (sections.length - 1);
 
   const blocks = parseRemarks(st.doc.remarks);
   const side = view.remarks === 'side';
-  const after = !side && blocks.length ? THICKNESS_OFFSET + REMARKS_GAP + blocksHeight(blocks) + REMARKS_PAD : THICKNESS_OFFSET + 16;
+  // rigid-flex: the notes (with the other zones' thickness) on a line of their own
+  const noteLine = zones.length ? 16 : 0;
+  const after = (!side && blocks.length ? THICKNESS_OFFSET + REMARKS_GAP + blocksHeight(blocks) + REMARKS_PAD : THICKNESS_OFFSET + 16) + noteLine;
   const cssH = startY + stackH + after;
 
   let stackW = Math.max(160, slots * slotW + 30);
@@ -357,7 +369,7 @@ export function drawStack(canvas: HTMLCanvasElement, inp: DrawInput, pixelScale 
     tctx.font = `bold 10px ${UI_FONT}`;
     let w = tctx.measureText(c.head.toUpperCase()).width + 16;
     tctx.font = cellFont(c, true);
-    for (const r of rows) w = Math.max(w, tctx.measureText(c.get(r)).width + 16);
+    for (const r of allRows) w = Math.max(w, tctx.measureText(c.get(r)).width + 16);
     return Math.max(c.width, Math.ceil(w));
   });
   const SWATCH = 14;
@@ -413,79 +425,184 @@ export function drawStack(canvas: HTMLCanvasElement, inp: DrawInput, pixelScale 
     ctx.fillText(st.doc.name ? `${tl('Lagenaufbau')} – ${st.doc.name}` : tl('Lagenaufbau'), 22, titleY);
   }
 
-  // ---- layers
-  const ys: { y: number; h: number; c: number }[] = [];
-  const hits: HitBox[] = [];
-  let y = startY;
-  rows.forEach((r, i) => {
-    const h = heights[i];
-    ys.push({ y, h, c: y + h / 2 });
-    const fill =
-      r.type === 'mask' ? st.doc.maskColor
-      : r.type === 'finish' ? '#d4af37'
-      : isCopper(r.type) ? tx.copper
-      : r.type === 'prepreg' ? tx.prepreg
-      : r.type === 'core' ? tx.core
-      : r.type === 'polyimide' ? tx.polyimide
-      : tx.adhesive;
-    ctx.fillStyle = fill;
-    ctx.fillRect(stackX, y, stackW, h);
-    ctx.strokeStyle = dark ? 'rgba(11, 15, 21, 0.85)' : '#1e293b';
-    ctx.lineWidth = dark ? 1 : 0.8;
-    ctx.strokeRect(stackX, y, stackW, h);
-    if (r.id === inp.hovered) {
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(stackX + 0.8, y + 0.8, stackW - 1.6, h - 1.6);
-    }
-    hits.push({ id: r.id, x0: stackX, x1: stackX + stackW, y0: y, y1: y + h });
-    y += h;
+  // ---- legend columns: the heads once at the top
+  ctx.fillStyle = dark ? accent : main;
+  ctx.font = `bold ${dark ? 10 : 11}px ${UI_FONT}`;
+  let cx = tableX;
+  cols.forEach((c, k) => {
+    ctx.fillText(dark ? c.head.toUpperCase() : c.head, cx, startY - 12);
+    cx += widths[k];
   });
-  const bottomY = y;
-  // the outer edges of the copper-to-copper build-up
-  if (rows.length > 1 && !dark) {
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillRect(stackX, startY + heights[0], stackW, 3);
-    ctx.fillRect(stackX, ys[rows.length - 1].y - 3, stackW, 3);
-  }
-
-  // ---- dimension of the total thickness
-  {
-    const dx = 26;
-    ctx.strokeStyle = muted;
-    ctx.fillStyle = muted;
+  if (dark) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(dx - 6, startY);
-    ctx.lineTo(stackX - 2 - pressMargin, startY);
-    ctx.moveTo(dx - 6, bottomY);
-    ctx.lineTo(stackX - 2 - pressMargin, bottomY);
-    ctx.moveTo(dx, startY + 1);
-    ctx.lineTo(dx, bottomY - 1);
+    ctx.moveTo(tableX - SWATCH, startY - 6.5);
+    ctx.lineTo(tableX + colsW() - 8, startY - 6.5);
     ctx.stroke();
-    for (const [yy, d] of [[startY, 1], [bottomY, -1]] as const) {
-      ctx.beginPath();
-      ctx.moveTo(dx, yy);
-      ctx.lineTo(dx - 3.5, yy + 7 * d);
-      ctx.lineTo(dx + 3.5, yy + 7 * d);
-      ctx.closePath();
-      ctx.fill();
+  }
+  const lineEnd = tableX - SWATCH - 4;
+  const elbow = stackX + stackW + Math.min(40, (lineEnd - 18 - stackX - stackW) / 3);
+  const swatchFill = (r: Row) =>
+    r.type === 'mask' ? st.doc.maskColor
+    : r.type === 'finish' ? '#d4af37'
+    : isCopper(r.type) ? (dark ? '#d4924f' : '#c86837')
+    : r.type === 'prepreg' ? (dark ? '#2f6a4d' : '#d1bfae')
+    : r.type === 'core' ? (dark ? '#3f7d5c' : '#a8b37c')
+    : r.type === 'polyimide' ? (dark ? '#b08417' : '#ffc107')
+    : dark ? '#6b5640' : '#d8c0aa';
+  const flexColor = dark ? '#fbbf24' : '#b45309';
+
+  const hits: HitBox[] = [];
+  /** one cross-section from `top` down: the layers, the dimension of its thickness, the legend; where its layers are */
+  function drawSection(secRows: EffRow[], top: number, zone: Zone | null, k: number): { ys: { y: number; h: number; c: number }[]; bottom: number } {
+    // ---- layers
+    const ys: { y: number; h: number; c: number }[] = [];
+    let y = top;
+    secRows.forEach((r) => {
+      const h = heightOf(r);
+      ys.push({ y, h, c: y + h / 2 });
+      const fill =
+        r.type === 'mask' ? st.doc.maskColor
+        : r.type === 'finish' ? '#d4af37'
+        : isCopper(r.type) ? tx.copper
+        : r.type === 'prepreg' ? tx.prepreg
+        : r.type === 'core' ? tx.core
+        : r.type === 'polyimide' ? tx.polyimide
+        : tx.adhesive;
+      ctx.fillStyle = fill;
+      ctx.fillRect(stackX, y, stackW, h);
+      ctx.strokeStyle = dark ? 'rgba(11, 15, 21, 0.85)' : '#1e293b';
+      ctx.lineWidth = dark ? 1 : 0.8;
+      ctx.strokeRect(stackX, y, stackW, h);
+      if (r.id === inp.hovered) {
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(stackX + 0.8, y + 0.8, stackW - 1.6, h - 1.6);
+      }
+      hits.push({ id: r.id, x0: stackX, x1: stackX + stackW, y0: y, y1: y + h });
+      y += h;
+    });
+    const bottom = y;
+    // the outer edges of the copper-to-copper build-up
+    if (secRows.length > 1 && !dark) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(stackX, top + ys[0].h, stackW, 3);
+      ctx.fillRect(stackX, ys[secRows.length - 1].y - 3, stackW, 3);
     }
-    ctx.save();
-    ctx.translate(dx - 6, (startY + bottomY) / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.textAlign = 'center';
-    ctx.font = `10.5px ${NUM_FONT}`;
-    const label = `${dec(total.toFixed(3))} mm`;
-    const lw = ctx.measureText(label).width + 8;
-    ctx.fillStyle = bg;
-    ctx.fillRect(-lw / 2, -9, lw, 12);
-    ctx.fillStyle = main;
-    ctx.fillText(label, 0, 0);
-    ctx.restore();
+    // a flexible zone: a wavy line along the stack
+    if (zone?.flex) {
+      ctx.strokeStyle = flexColor;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let yy = top; yy <= bottom; yy += 2) {
+        const xx = stackX + stackW + 6 + 2.5 * Math.sin(((yy - top) / 10) * Math.PI);
+        if (yy === top) ctx.moveTo(xx, yy);
+        else ctx.lineTo(xx, yy);
+      }
+      ctx.stroke();
+    }
+    // the zone's name above its section (the first: unless via labels are there)
+    if (zone && (k > 0 || !view.viaInfo)) {
+      ctx.font = `bold 11px ${UI_FONT}`;
+      ctx.fillStyle = zone.flex ? flexColor : dark ? accent : main;
+      const head = dark ? zone.name.toUpperCase() : zone.name;
+      ctx.fillText(head, stackX, top - 10);
+      if (zone.flex) {
+        const w = ctx.measureText(head).width;
+        ctx.font = `italic 10.5px ${UI_FONT}`;
+        ctx.fillStyle = muted;
+        ctx.fillText(tl('flexibel'), stackX + w + 8, top - 10);
+      }
+    }
+
+    // ---- dimension of the thickness
+    const secTotal = secRows.reduce((a, r) => a + th(r), 0);
+    {
+      const dx = 26;
+      ctx.strokeStyle = muted;
+      ctx.fillStyle = muted;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(dx - 6, top);
+      ctx.lineTo(stackX - 2 - (k === 0 ? pressMargin : 0), top);
+      ctx.moveTo(dx - 6, bottom);
+      ctx.lineTo(stackX - 2 - (k === 0 ? pressMargin : 0), bottom);
+      ctx.moveTo(dx, top + 1);
+      ctx.lineTo(dx, bottom - 1);
+      ctx.stroke();
+      for (const [yy, d] of [[top, 1], [bottom, -1]] as const) {
+        ctx.beginPath();
+        ctx.moveTo(dx, yy);
+        ctx.lineTo(dx - 3.5, yy + 7 * d);
+        ctx.lineTo(dx + 3.5, yy + 7 * d);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.save();
+      ctx.translate(dx - 6, (top + bottom) / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.font = `10.5px ${NUM_FONT}`;
+      const label = `${dec(secTotal.toFixed(3))} mm`;
+      const lw = ctx.measureText(label).width + 8;
+      ctx.fillStyle = bg;
+      ctx.fillRect(-lw / 2, -9, lw, 12);
+      ctx.fillStyle = main;
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+    }
+
+    // ---- legend: rows at the layer centres, kept apart, with bent leader lines
+    const pitch = Math.max(12, Math.min(16, (bottom - top) / Math.max(1, secRows.length)));
+    const centres = ys.map((v) => v.c);
+    const labelY = centres.slice();
+    for (let i = 1; i < labelY.length; i++) labelY[i] = Math.max(labelY[i], labelY[i - 1] + pitch);
+    if (labelY.length) {
+      const last = labelY.length - 1;
+      labelY[last] = centres[last];
+      for (let i = last - 1; i >= 0; i--) labelY[i] = Math.min(labelY[i], labelY[i + 1] - pitch);
+      labelY[0] = Math.max(labelY[0], top + 2);
+      for (let i = 1; i < labelY.length; i++) labelY[i] = Math.max(labelY[i], labelY[i - 1] + pitch);
+    }
+    secRows.forEach((r, i) => {
+      const hov = r.id === inp.hovered;
+      ctx.strokeStyle = hov ? accent : dark ? 'rgba(135, 150, 168, 0.35)' : '#cbd5e1';
+      ctx.lineWidth = hov ? 1.4 : 0.8;
+      ctx.beginPath();
+      ctx.moveTo(stackX + stackW + (zone?.flex ? 10 : 0), centres[i]);
+      ctx.lineTo(elbow, centres[i]);
+      ctx.lineTo(lineEnd - 14, labelY[i]);
+      ctx.lineTo(lineEnd, labelY[i]);
+      ctx.stroke();
+      // the layer's colour at the start of its legend row
+      ctx.fillStyle = swatchFill(r);
+      ctx.fillRect(tableX - SWATCH, labelY[i] - 3.5, 8, 7);
+      let x = tableX;
+      cols.forEach((c, kc) => {
+        ctx.font = cellFont(c, hov);
+        ctx.fillStyle = hov ? accent : c.id === 'type' || c.id === 'layer' ? main : dark ? '#c3cfdc' : main;
+        ctx.fillText(clip(ctx, c.get(r), widths[kc] - 8), x, labelY[i] + 4);
+        x += widths[kc];
+      });
+      hits.push({ id: r.id, x0: tableX - SWATCH - 4, x1: tableX + colsW(), y0: labelY[i] - pitch / 2, y1: labelY[i] + pitch / 2 });
+    });
+    return { ys, bottom };
   }
 
-  // ---- press cycles: brackets left of the stack, the shortest innermost
+  let ys: { y: number; h: number; c: number }[] = [];
+  let bottomY = startY;
+  {
+    let top = startY;
+    sections.forEach((sec, k) => {
+      const r = drawSection(sec.rows, top, sec.zone, k);
+      if (k === 0) ys = r.ys;
+      bottomY = r.bottom;
+      top = r.bottom + SECTION_GAP;
+    });
+  }
+
+  // ---- press cycles: brackets left of the first section, the shortest innermost
   const pressColor = dark ? '#38bdf8' : '#0369a1';
   press
     .map((p) => {
@@ -523,66 +640,6 @@ export function drawStack(canvas: HTMLCanvasElement, inp: DrawInput, pixelScale 
       ctx.fillText(p.name, 0, 0);
       ctx.restore();
     });
-
-  // ---- legend: rows at the layer centres, kept apart, with bent leader lines
-  ctx.fillStyle = dark ? accent : main;
-  ctx.font = `bold ${dark ? 10 : 11}px ${UI_FONT}`;
-  let cx = tableX;
-  cols.forEach((c, k) => {
-    ctx.fillText(dark ? c.head.toUpperCase() : c.head, cx, startY - 12);
-    cx += widths[k];
-  });
-  if (dark) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(tableX - SWATCH, startY - 6.5);
-    ctx.lineTo(tableX + colsW() - 8, startY - 6.5);
-    ctx.stroke();
-  }
-  const pitch = Math.max(12, Math.min(16, stackH / Math.max(1, rows.length)));
-  const centres = ys.map((v) => v.c);
-  const labelY = centres.slice();
-  for (let i = 1; i < labelY.length; i++) labelY[i] = Math.max(labelY[i], labelY[i - 1] + pitch);
-  if (labelY.length) {
-    const last = labelY.length - 1;
-    labelY[last] = centres[last];
-    for (let i = last - 1; i >= 0; i--) labelY[i] = Math.min(labelY[i], labelY[i + 1] - pitch);
-    labelY[0] = Math.max(labelY[0], startY + 2);
-    for (let i = 1; i < labelY.length; i++) labelY[i] = Math.max(labelY[i], labelY[i - 1] + pitch);
-  }
-  const lineEnd = tableX - SWATCH - 4;
-  const elbow = stackX + stackW + Math.min(40, (lineEnd - 18 - stackX - stackW) / 3);
-  const swatchFill = (r: Row) =>
-    r.type === 'mask' ? st.doc.maskColor
-    : r.type === 'finish' ? '#d4af37'
-    : isCopper(r.type) ? (dark ? '#d4924f' : '#c86837')
-    : r.type === 'prepreg' ? (dark ? '#2f6a4d' : '#d1bfae')
-    : r.type === 'core' ? (dark ? '#3f7d5c' : '#a8b37c')
-    : r.type === 'polyimide' ? (dark ? '#b08417' : '#ffc107')
-    : dark ? '#6b5640' : '#d8c0aa';
-  rows.forEach((r, i) => {
-    const hov = r.id === inp.hovered;
-    ctx.strokeStyle = hov ? accent : dark ? 'rgba(135, 150, 168, 0.35)' : '#cbd5e1';
-    ctx.lineWidth = hov ? 1.4 : 0.8;
-    ctx.beginPath();
-    ctx.moveTo(stackX + stackW, centres[i]);
-    ctx.lineTo(elbow, centres[i]);
-    ctx.lineTo(lineEnd - 14, labelY[i]);
-    ctx.lineTo(lineEnd, labelY[i]);
-    ctx.stroke();
-    // the layer's colour at the start of its legend row
-    ctx.fillStyle = swatchFill(r);
-    ctx.fillRect(tableX - SWATCH, labelY[i] - 3.5, 8, 7);
-    let x = tableX;
-    cols.forEach((c, k) => {
-      ctx.font = cellFont(c, hov);
-      ctx.fillStyle = hov ? accent : c.id === 'type' || c.id === 'layer' ? main : dark ? '#c3cfdc' : main;
-      ctx.fillText(clip(ctx, c.get(r), widths[k] - 8), x, labelY[i] + 4);
-      x += widths[k];
-    });
-    hits.push({ id: r.id, x0: tableX - SWATCH - 4, x1: tableX + colsW(), y0: labelY[i] - pitch / 2, y1: labelY[i] + pitch / 2 });
-  });
 
   // ---- vias
   const midCu = (cuRows.length - 1) / 2;
@@ -747,13 +804,20 @@ export function drawStack(canvas: HTMLCanvasElement, inp: DrawInput, pixelScale 
       ? tl`Gesamtdicke: ${dec(total.toFixed(3))} mm (Ziel ${dec(String(st.doc.targetH))} mm ± ${dec(String(tol))} %)`
       : tl`Gesamtdicke: ${dec(total.toFixed(3))} mm ± ${dec((total * tol / 100).toFixed(3))} mm`;
   ctx.font = `bold 12px ${UI_FONT}`;
-  ctx.fillText(tText, 22, ty);
-  const notes = [st.doc.pressed ? tl('Prepreg-Dicken gepresst') : '', view.compact ? tl('Kompakte Ansicht: Lagendicken nicht maßstäblich') : ''].filter(Boolean);
+  // rigid-flex: the first zone's, the others' among the notes
+  const tLine = zones.length ? `${zones[0].name} – ${tText}` : tText;
+  ctx.fillText(tLine, 22, ty);
+  const notes = [
+    ...sections.slice(1).map((x) => `${x.zone!.name}: ${dec(x.rows.reduce((a, r) => a + th(r), 0).toFixed(3))} mm`),
+    st.doc.pressed ? tl('Prepreg-Dicken gepresst') : '',
+    view.compact ? tl('Kompakte Ansicht: Lagendicken nicht maßstäblich') : '',
+  ].filter(Boolean);
   if (notes.length) {
-    const w = ctx.measureText(tText).width;
+    const w = ctx.measureText(tLine).width;
     ctx.font = `italic 10px ${UI_FONT}`;
     ctx.fillStyle = dark ? '#8796a8' : '#64748b';
-    ctx.fillText(notes.join(' · '), 22 + w + 14, ty);
+    if (noteLine) ctx.fillText(notes.join(' · '), 22, ty + noteLine);
+    else ctx.fillText(notes.join(' · '), 22 + w + 14, ty);
   }
   if (blocks.length) {
     if (side) {
@@ -766,7 +830,7 @@ export function drawStack(canvas: HTMLCanvasElement, inp: DrawInput, pixelScale 
       ctx.lineTo(dx + 0.5, Math.max(bottomY + 10, startY + blocksHeight(laid)));
       ctx.stroke();
       drawBlocks(ctx, laid, sideX, startY, main, dark ? '#c3cfdc' : muted);
-    } else drawBlocks(ctx, blocks, 22, ty + REMARKS_GAP, main, dark ? '#c3cfdc' : muted);
+    } else drawBlocks(ctx, blocks, 22, ty + noteLine + REMARKS_GAP, main, dark ? '#c3cfdc' : muted);
   }
   // hit boxes in the css px of the shown canvas
   return hits.map((h) => ({ ...h, x0: h.x0 * fitK, x1: h.x1 * fitK, y0: h.y0 * fitK, y1: h.y1 * fitK }));

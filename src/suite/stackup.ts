@@ -96,6 +96,24 @@ export interface PressCycle {
 
 export const MASK_COLORS = ['#065f46', '#1e293b', '#1e40af', '#991b1b', '#ca8a04'] as const;
 
+/**
+ * A region of a rigid-flex board with a build-up of its own (layer stack
+ * tab). The first zone is the board the tools compute with (cu, diel, top,
+ * bot); it has every copper layer. The others leave layers out and may have
+ * sheets of their own (StackDoc.extra), e.g. the coverlay of a flex region.
+ */
+export interface StackZone {
+  id: string;
+  name: string;
+  /** bendable */
+  flex: boolean;
+  /** ids of the layers (copper and sheets) this zone does not have; empty for the first zone */
+  out: string[];
+}
+/** a sheet only zones after the first have, below the layer `after` of the list of all layers ('' at the top) */
+export type ExtraPart = StackPart & { after: string };
+export const MAX_ZONES = 6;
+
 /** What the layer stack tab documents beyond the copper and dielectrics. */
 export interface StackDoc {
   name: string;
@@ -127,6 +145,10 @@ export interface StackDoc {
   tolPrepreg: number;
   /** impedance tolerance (±%) on the fabrication sheet */
   zTol: number;
+  /** rigid-flex: two or more zones, else none */
+  zones?: StackZone[];
+  /** sheets only zones after the first have, in the order of the list of all layers */
+  extra?: ExtraPart[];
 }
 
 export const DOC_DEFAULTS = {
@@ -203,7 +225,7 @@ const cu = (id: string, name: string, role: CopperRole, t: number): CopperLayer 
 export function stackIds(s: Stackup): Set<string> {
   const ids = new Set(s.cu.map((c) => c.id));
   for (const d of s.diel) for (const p of d.parts ?? []) ids.add(p.id);
-  for (const p of [...(s.doc?.top ?? []), ...(s.doc?.bot ?? [])]) ids.add(p.id);
+  for (const p of [...(s.doc?.top ?? []), ...(s.doc?.bot ?? []), ...(s.doc?.extra ?? [])]) ids.add(p.id);
   return ids;
 }
 
@@ -415,11 +437,11 @@ export function sanitizeStackup(raw: unknown): Stackup {
     dielL.push(d);
   }
   const out: Stackup = { preset: typeof r.preset === 'string' ? r.preset.slice(0, 24) : 'custom', cu: cuL, diel: dielL };
-  if (r.doc && typeof r.doc === 'object') out.doc = sanitizeDoc(r.doc, out, (x) => parts(x, true, 12), uniqueId);
+  if (r.doc && typeof r.doc === 'object') out.doc = sanitizeDoc(r.doc, out, (x, max = 12) => parts(x, true, max), uniqueId);
   return out;
 }
 
-function sanitizeDoc(raw: object, s: Stackup, parts: (x: unknown) => StackPart[], uniqueId: (v: unknown, fb: string) => string): StackDoc {
+function sanitizeDoc(raw: object, s: Stackup, parts: (x: unknown, max?: number) => StackPart[], uniqueId: (v: unknown, fb: string) => string): StackDoc {
   const o = raw as Partial<StackDoc>;
   const top = parts(o.top);
   const bot = parts(o.bot);
@@ -448,7 +470,7 @@ function sanitizeDoc(raw: object, s: Stackup, parts: (x: unknown) => StackPart[]
       if (!c || typeof c !== 'object' || !allIds.has(c.from) || !allIds.has(c.to)) continue;
       press.push({ id: uniqueId(c.id, 'm' + (press.length + 1)), name: cleanText(c.name, 40) || 'Press ' + (press.length + 1), from: c.from, to: c.to });
     }
-  return {
+  const doc: StackDoc = {
     name: cleanText(o.name, 80),
     top,
     bot,
@@ -468,6 +490,155 @@ function sanitizeDoc(raw: object, s: Stackup, parts: (x: unknown) => StackPart[]
     tolPrepreg: num(o.tolPrepreg, 0, 50, DOC_DEFAULTS.tolPrepreg),
     zTol: num(o.zTol, 0, 50, DOC_DEFAULTS.zTol),
   };
+  sanitizeZones(o, doc, s, parts);
+  return doc;
+}
+
+/**
+ * Zones of a rigid-flex board: two to MAX_ZONES, each with at least one
+ * copper layer and a dielectric between its copper layers; sheets of the
+ * other zones only where the layer they follow still is. Anything else is
+ * dropped (another tool may have removed layers), down to no zones at all.
+ */
+function sanitizeZones(o: Partial<StackDoc>, doc: StackDoc, s: Stackup, parts: (x: unknown, max?: number) => StackPart[]): void {
+  if (!Array.isArray(o.zones) || o.zones.length < 2) return;
+  const base = { ...s, doc };
+  const known = new Set(stackLayers(base).map((x) => x.id));
+  // sheets of the other zones: only below a layer that is there
+  const extra: ExtraPart[] = [];
+  if (Array.isArray(o.extra)) {
+    const raw = o.extra.slice(0, 40).filter((x) => x && typeof x === 'object');
+    const ps = parts(raw, 40);
+    ps.forEach((p, k) => {
+      const after = (raw[k] as Partial<ExtraPart>).after;
+      if (after !== '' && !(typeof after === 'string' && known.has(after))) return;
+      extra.push({ ...p, after });
+      known.add(p.id);
+    });
+  }
+  const zones: StackZone[] = [];
+  const zids = new Set<string>();
+  for (const z of o.zones.slice(0, MAX_ZONES)) {
+    if (!z || typeof z !== 'object') continue;
+    let id = typeof z.id === 'string' && ID_RE.test(z.id) ? z.id : 'z' + (zones.length + 1);
+    while (zids.has(id)) id += 'x';
+    zids.add(id);
+    zones.push({
+      id,
+      name: cleanText(z.name, 24) || 'Zone ' + (zones.length + 1),
+      flex: z.flex === true,
+      out: zones.length && Array.isArray(z.out) ? [...new Set(z.out.filter((x): x is string => typeof x === 'string' && known.has(x)))] : [],
+    });
+  }
+  // the first zone has none of the extra sheets
+  let zs = zones, ex = extra;
+  const extraIds = new Set(ex.map((e) => e.id));
+  for (;;) {
+    const list = stackLayers({ ...s, doc: { ...doc, zones: zs, extra: ex } });
+    const ok = (z: StackZone, k: number) => {
+      const out = new Set(k ? z.out : extraIds);
+      return zoneValid(list.filter((x) => !out.has(x.id)));
+    };
+    const keep: StackZone[] = zs.filter((z, k) => k === 0 || ok(z, k));
+    // sheets no zone has
+    const lost: ExtraPart[] = ex.filter((e) => keep.slice(1).every((z) => z.out.includes(e.id)));
+    if (keep.length === zs.length && !lost.length) break;
+    zs = keep;
+    if (lost.length) {
+      const gone = new Set(lost.map((e) => e.id));
+      // a sheet below a dropped one follows the layer above that
+      const after = new Map(ex.map((e) => [e.id, e.after]));
+      ex = ex.filter((e) => !gone.has(e.id)).map((e) => {
+        let a = e.after;
+        while (gone.has(a)) a = after.get(a) ?? '';
+        return { ...e, after: a };
+      });
+      for (const id of gone) extraIds.delete(id);
+      zs = zs.map((z) => ({ ...z, out: z.out.filter((x) => !gone.has(x)) }));
+    }
+  }
+  if (zs.length >= 2) {
+    doc.zones = zs;
+    doc.extra = ex;
+  }
+}
+
+/** one layer of the list of all layers: a copper layer or a sheet */
+export interface StackItem {
+  id: string;
+  cu?: CopperLayer;
+  part?: StackPart;
+}
+
+/**
+ * All layers top first: the build-up of the first zone (sheets above, copper
+ * and the sheets of each dielectric, sheets below) with the sheets only other
+ * zones have put in below the layer they follow.
+ */
+export function stackLayers(s: Stackup): StackItem[] {
+  const list: StackItem[] = [];
+  for (const p of s.doc?.top ?? []) list.push({ id: p.id, part: p });
+  s.cu.forEach((c, i) => {
+    list.push({ id: c.id, cu: c });
+    const d = s.diel[i];
+    if (!d) return;
+    const ps: StackPart[] = d.parts?.length ? d.parts : [{ id: c.id + '-d', type: d.type, h: d.h, er: d.er, tand: d.tand }];
+    for (const p of ps) list.push({ id: p.id, part: p });
+  });
+  for (const p of s.doc?.bot ?? []) list.push({ id: p.id, part: p });
+  if (s.doc?.zones && s.doc.zones.length >= 2)
+    for (const e of s.doc.extra ?? []) {
+      const k = e.after ? list.findIndex((x) => x.id === e.after) : -1;
+      if (e.after && k < 0) continue;
+      const { after: _after, ...p } = e;
+      list.splice(k + 1, 0, { id: p.id, part: p });
+    }
+  return list;
+}
+
+/** at least one copper layer, an insulating sheet and no finish between two copper layers */
+function zoneValid(list: StackItem[]): boolean {
+  let cu = 0, insulated = true;
+  for (const x of list) {
+    if (x.cu) {
+      if (cu && !insulated) return false;
+      cu++;
+      insulated = false;
+    } else if (x.part!.type === 'finish') {
+      if (cu && list.slice(list.indexOf(x) + 1).some((y) => y.cu)) return false;
+    } else insulated = true;
+  }
+  return cu > 0;
+}
+
+/** the zones of a rigid-flex board (none for one build-up) */
+export const zonesOf = (s: Stackup): StackZone[] => (s.doc?.zones && s.doc.zones.length >= 2 ? s.doc.zones : []);
+
+/**
+ * The build-up of one zone as a stackup the tools compute with: the first
+ * zone (or no zone, or an unknown one) is `s` itself. Null when the zone has
+ * fewer than two copper layers or is unknown.
+ */
+export function zoneStack(s: Stackup, zone?: string): Stackup | null {
+  const zones = zonesOf(s);
+  if (!zone || !zones.length || zones[0].id === zone) return s;
+  const z = zones.find((x) => x.id === zone);
+  if (!z) return null;
+  const out = new Set(z.out);
+  const cu: CopperLayer[] = [], diel: DielLayer[] = [], top: StackPart[] = [];
+  let cur: StackPart[] | null = null;
+  for (const x of stackLayers(s)) {
+    if (out.has(x.id)) continue;
+    if (x.cu) {
+      if (cur) diel.push({ ...partsEquivalent(cur), parts: cur });
+      cu.push(x.cu);
+      cur = [];
+    } else if (cur) cur.push(x.part!);
+    else top.push(x.part!);
+  }
+  if (cu.length < 2) return null;
+  const { zones: _z, extra: _e, ...doc } = s.doc!;
+  return { preset: s.preset, cu, diel, doc: { ...doc, top, bot: cur ?? [] } };
 }
 
 export const STACK_STORAGE_KEY = 'suite-stackup';

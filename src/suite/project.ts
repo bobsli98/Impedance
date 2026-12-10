@@ -12,7 +12,7 @@ import type { ViaParams } from '../via/types';
 import type { XParams } from '../xtalk/types';
 import type { ChannelParams } from '../channel/types';
 import type { StackMode } from '../via/store';
-import { sanitizeQuick, sanitizeStackup, electricalStack, layerZ, type QuickStack, type Stackup } from './stackup';
+import { sanitizeQuick, sanitizeStackup, electricalStack, layerZ, zoneStack, zonesOf, type QuickStack, type Stackup } from './stackup';
 import { traceFromLayer, dualFromLayers, dualPairs } from './traceLink';
 import { etchDelta, effH2, hatchLabel, hasCpw } from '../core/structure';
 import { tl, dec, csvSep } from '../i18n';
@@ -51,6 +51,10 @@ export interface TraceLink extends LayerRef {
    * or the victim lies there.
    */
   pair?: LayerRef;
+  /** rigid-flex: the zone whose build-up counts (none: the first zone, the board the tools compute with) */
+  zone?: string;
+  /** the zone's name when linked (shown when the zone is gone) */
+  zoneName?: string;
 }
 
 export interface TraceSummary {
@@ -251,7 +255,13 @@ export function sanitizeProject(raw: unknown): Project {
     const r = refOf(l);
     if (!r) return null;
     const pair = isObj(l) ? refOf(l.pair) : null;
-    return pair ? { ...r, pair } : r;
+    const out: TraceLink = pair ? { ...r, pair } : r;
+    // rigid-flex: the zone (ids as the stackup makes them), its name for display
+    if (isObj(l) && typeof l.zone === 'string' && /^[\w-]{1,24}$/.test(l.zone)) {
+      out.zone = l.zone;
+      if (typeof l.zoneName === 'string') out.zoneName = l.zoneName.replace(/[<>&"]/g, '').slice(0, 24);
+    }
+    return out;
   };
   const fromOf = (v: unknown) => (typeof v === 'string' && v.length > 0 && v.length <= 40 ? { from: v } : {});
   const overridesOf = (link: TraceLink | null, o: unknown): LinkKey[] =>
@@ -370,12 +380,30 @@ export function resolveLink(s: Stackup, link: LayerRef): number | null {
 }
 
 export interface LinkedValues {
+  /** the linked layer's place in the stackup (its name, the order of the layers) */
   idx: number;
   /** the second layer of a two-layer link */
   idx2?: number;
   topology: Topology;
   values: Partial<Pick<Params, LinkKey>>;
+  /**
+   * Where the values come from: the build-up of the link's zone (rigid-flex;
+   * else the stackup itself) and the layers' places in it. For what depends
+   * on the build-up around the layer: tolerances, losses, reference planes.
+   */
+  src: { stack: Stackup; idx: number; idx2?: number };
 }
+
+/** the build-up of a link's zone (rigid-flex), or why it has none */
+export function linkStack(s: Stackup, link: Pick<TraceLink, 'zone' | 'zoneName'>): Stackup | { error: string } {
+  const zs = zoneStack(s, link.zone);
+  if (zs) return zs;
+  const z = zonesOf(s).find((x) => x.id === link.zone);
+  return { error: z ? tl`Zone „${z.name}“ hat keine zwei Kupferlagen` : tl`Zone „${link.zoneName || link.zone || ''}“ gibt es im Lagenaufbau nicht mehr` };
+}
+
+/** the place in `s` of copper layer i of a zone's build-up `zs` */
+const toMain = (s: Stackup, zs: Stackup, i: number): number => (zs === s ? i : s.cu.findIndex((c) => c.id === zs.cu[i].id));
 
 const missing = (l: LayerRef) => tl`Lage ${l.name || 'L' + (l.layer + 1)} gibt es im Lagenaufbau nicht mehr als Signallage`;
 
@@ -386,22 +414,25 @@ const missing = (l: LayerRef) => tl`Lage ${l.name || 'L' + (l.layer + 1)} gibt e
  * counts.
  */
 export function linkedValues(s: Stackup, link: TraceLink, cur: Pick<Params, 'topology' | 'diff'>): LinkedValues | { error: string } {
-  const idx = resolveLink(s, link);
+  // rigid-flex: the build-up of the link's zone
+  const zs = linkStack(s, link);
+  if ('error' in zs) return zs;
+  const idx = resolveLink(zs, link);
   if (idx === null) return { error: missing(link) };
   if (cur.topology === 'broadside' && link.pair) {
-    const idx2 = resolveLink(s, link.pair);
+    const idx2 = resolveLink(zs, link.pair);
     if (idx2 === null) return { error: missing(link.pair) };
-    const m = dualFromLayers(s, idx, idx2);
-    if ('error' in m) return { error: `${s.cu[idx].name}/${s.cu[idx2].name}: ${m.error}` };
+    const m = dualFromLayers(zs, idx, idx2);
+    if ('error' in m) return { error: `${zs.cu[idx].name}/${zs.cu[idx2].name}: ${m.error}` };
     const values: Partial<Pick<Params, LinkKey>> = {};
     for (const k of LINK_KEYS) if (m.patch[k] !== undefined) (values as Record<string, unknown>)[k] = m.patch[k];
-    return { idx, idx2, topology: m.topology, values };
+    return { idx: toMain(s, zs, idx), idx2: toMain(s, zs, idx2), topology: m.topology, values, src: { stack: zs, idx, idx2 } };
   }
-  const m = traceFromLayer(s, idx, cur);
-  if ('error' in m) return { error: `${s.cu[idx].name}: ${m.error}` };
+  const m = traceFromLayer(zs, idx, cur);
+  if ('error' in m) return { error: `${zs.cu[idx].name}: ${m.error}` };
   const values: Partial<Pick<Params, LinkKey>> = {};
   for (const k of LINK_KEYS) if (m.patch[k] !== undefined) (values as Record<string, unknown>)[k] = m.patch[k];
-  return { idx, topology: m.topology, values };
+  return { idx: toMain(s, zs, idx), topology: m.topology, values, src: { stack: zs, idx } };
 }
 
 const same = (a: unknown, b: unknown) =>
@@ -413,25 +444,27 @@ export function diffOverrides(p: Params, values: Partial<Pick<Params, LinkKey>>)
 }
 
 /** Parameters of a linked trace: the stackup's values except the overridden ones. */
-export function applyLink(p: Params, link: TraceLink, overrides: LinkKey[], s: Stackup): { params: Params; idx: number | null; idx2?: number; error?: string } {
+export function applyLink(p: Params, link: TraceLink, overrides: LinkKey[], s: Stackup): { params: Params; idx: number | null; idx2?: number; src?: LinkedValues['src']; error?: string } {
   const lv = linkedValues(s, link, p);
   if ('error' in lv) return { params: p, idx: null, error: lv.error };
   const out = { ...p };
   for (const k of LINK_KEYS) if (lv.values[k] !== undefined && !overrides.includes(k)) (out as Record<string, unknown>)[k] = lv.values[k];
-  return { params: out, idx: lv.idx, idx2: lv.idx2 };
+  return { params: out, idx: lv.idx, idx2: lv.idx2, src: lv.src };
 }
 
 const layerRef = (s: Stackup, i: number): LayerRef => ({ id: s.cu[i].id, layer: i, name: s.cu[i].name });
 
-/** a link to layer `idx` (and `idx2` as its second layer) */
-export function makeLink(s: Stackup, idx: number, idx2?: number | null): TraceLink {
-  return { ...layerRef(s, idx), ...(idx2 !== undefined && idx2 !== null ? { pair: layerRef(s, idx2) } : {}) };
+/** a link to layer `idx` (and `idx2` as its second layer) of `s`; rigid-flex: computed in zone `zone` (none or the first: the board itself) */
+export function makeLink(s: Stackup, idx: number, idx2?: number | null, zone?: string): TraceLink {
+  const zones = zonesOf(s);
+  const z = zone && zones[0]?.id !== zone ? zones.find((x) => x.id === zone) : undefined;
+  return { ...layerRef(s, idx), ...(idx2 !== undefined && idx2 !== null ? { pair: layerRef(s, idx2) } : {}), ...(z ? { zone: z.id, zoneName: z.name } : {}) };
 }
 
 /** the link with its layers where and as they are now (after the stackup changed) */
 export function relink(s: Stackup, link: TraceLink, r: { idx: number | null; idx2?: number }): TraceLink {
   if (r.idx === null) return link;
-  const out = makeLink(s, r.idx, r.idx2);
+  const out = makeLink(s, r.idx, r.idx2, link.zone);
   if (link.pair && !out.pair) out.pair = link.pair;
   return out;
 }
@@ -444,15 +477,17 @@ export function linkSource(s: Stackup, lv: LinkedValues, key: LinkKey): string {
   return s.cu[lv.idx].name;
 }
 
-/** "L3" or, for two layers, "L3/L4" in stackup order (as linked when a layer is gone) */
+/** "L3" or, for two layers, "L3/L4" in stackup order (as linked when a layer is gone); rigid-flex: the zone after it, "L3 (Flex)" */
 export function linkLabel(s: Stackup | null, link: TraceLink): string {
+  const zones = s ? zonesOf(s) : [];
+  const zone = !s ? link.zoneName : !zones.length ? '' : link.zone ? (zones.find((z) => z.id === link.zone)?.name ?? link.zoneName ?? '?') : zones[0].name;
   const at = (l: LayerRef) => {
     const i = s ? resolveLink(s, l) : null;
     return i !== null && s ? { i, name: s.cu[i].name } : { i: l.layer, name: l.name || `L${l.layer + 1}` };
   };
-  if (!link.pair) return at(link).name;
-  const [a, b] = [at(link), at(link.pair)];
-  return a.i <= b.i ? `${a.name}/${b.name}` : `${b.name}/${a.name}`;
+  const [a, b] = [at(link), link.pair ? at(link.pair) : null];
+  const layers = !b ? a.name : a.i <= b.i ? `${a.name}/${b.name}` : `${b.name}/${a.name}`;
+  return zone ? `${layers} (${zone})` : layers;
 }
 
 /**
@@ -463,13 +498,16 @@ export function linkLabel(s: Stackup | null, link: TraceLink): string {
 export function fitLink(s: Stackup, link: TraceLink, topology: Topology): TraceLink | { error: string } {
   if (topology === 'broadside') {
     if (link.pair) return link;
-    const idx = resolveLink(s, link);
+    // the neighbours in the build-up of the link's zone (rigid-flex)
+    const zs = linkStack(s, link);
+    if ('error' in zs) return link;
+    const idx = resolveLink(zs, link);
     if (idx === null) return link;
-    const pairs = dualPairs(s).filter((pr) => pr.includes(idx));
-    if (pairs.length > 1) return { error: tl`${s.cu[idx].name} hat zwei Nachbarlagen – das Lagenpaar im Lagenaufbau wählen` };
-    if (!pairs.length) return { error: tl`${s.cu[idx].name} hat keine benachbarte Signallage zwischen denselben Ebenen` };
+    const pairs = dualPairs(zs).filter((pr) => pr.includes(idx));
+    if (pairs.length > 1) return { error: tl`${zs.cu[idx].name} hat zwei Nachbarlagen – das Lagenpaar im Lagenaufbau wählen` };
+    if (!pairs.length) return { error: tl`${zs.cu[idx].name} hat keine benachbarte Signallage zwischen denselben Ebenen` };
     const other = pairs[0][0] === idx ? pairs[0][1] : pairs[0][0];
-    return makeLink(s, idx, other);
+    return makeLink(s, toMain(s, zs, idx), toMain(s, zs, other), link.zone);
   }
   if (!link.pair) return link;
   const { pair: _pair, ...one } = link;

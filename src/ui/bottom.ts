@@ -309,7 +309,8 @@ export class BottomPanel {
     const s = this.store;
     const info = s.linkInfo();
     if (!info || 'error' in info) return {};
-    const out = linkedTolerances(s.stack, info.idx, info.idx2);
+    // in the build-up of the link's zone (rigid-flex)
+    const out = linkedTolerances(info.src.stack, info.src.idx, info.src.idx2);
     for (const k of Object.keys(out) as ('h1' | 'h2' | 'hs')[]) if (s.overrides.includes(k) || (info.values as Record<string, unknown>)[k] === undefined) delete out[k];
     return out;
   }

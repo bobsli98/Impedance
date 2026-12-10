@@ -1017,7 +1017,7 @@ markiert und zunächst abgewählt.
 Der detaillierte Lagenaufbau ist optional. Er gilt für die ganze Suite und wird
 im Browser gespeichert; das Via-Tool nutzt ihn im Modus „Lagenaufbau“,
 Leiterbahn- und Crosstalk-Tool verknüpfen auf Wunsch Profile mit seinen Lagen. Es
-gibt Vorlagen (4, 6, 8 und 10 Lagen, HDI 1+6+1); im Editor lassen sich Lagen
+gibt Vorlagen (4, 6, 8 und 10 Lagen, HDI 1+6+1; im Reiter Lagenaufbau auch Flex und Starrflex); im Editor lassen sich Lagen
 einfügen und entfernen, Kupferlagen als Signal oder Ebene markieren und für
 jedes Dielektrikum Typ (Core/Prepreg), Dicke, εr und tan δ einstellen. Zwischen
 den Strukturen einer Kupferlage liegt das Harz des angrenzenden Prepregs.
@@ -1058,8 +1058,30 @@ Vias, Presszyklen, Exporte); die Löser der Suite bleiben unverändert.
   (Σ hᵢ·tan δᵢ/εrᵢ / Σ hᵢ/εrᵢ). Die Tabelle zeigt diese Werte in einer Zeile
   „↳ Ersatz“. Für die Seite, auf der eine Leiterbahn geätzt wurde, und für das
   Harz zwischen den Strukturen einer Lage zählt die Schicht, die das Kupfer
-  berührt. Außenlagen (Lötstopplack, Coverlay, Oberfläche) sind Dokumentation;
-  die Rechner nehmen den Lötstopplack weiter aus ihren eigenen Einstellungen.
+  berührt. Lötstopplack und Oberfläche sind Dokumentation; die Rechner nehmen
+  den Lötstopplack weiter aus ihren eigenen Einstellungen. Liegt dagegen Coverlay
+  (Polyimid, Kleber) über einer Außenlage, wird eine verknüpfte Leiterbahn dort
+  zur Embedded Microstrip: die Coverlay-Schichten sind ihre Deckschicht
+  (H₂ = Σhᵢ, εr₂ nach Dicke gewichtet).
+- **Starrflex (Zonen):** „Starrflex-Zonen“ legt die Zonen „Starr“ und „Flex“ an
+  (bis zu sechs, mit eigenem Namen, flexibel oder nicht). Die Spalte „Zonen“
+  sagt je Schicht, in welchen Zonen es sie gibt; eine neue Schicht übernimmt die
+  Zonen, die ihre Nachbarn gemeinsam haben, gewählte Schichten lassen sich auf
+  einmal in eine Zone aufnehmen oder herausnehmen. Alle Kupferlagen gehören zur
+  ersten Zone, mit ihr rechnen die Werkzeuge, sofern ein Profil nichts anderes
+  sagt. Jede Zone wird für sich geprüft (Kupferlage, Isolation in jeder Lücke)
+  und hat eigene Kennwerte (Dicke, Kupferlagen). Für flexible Zonen gibt es
+  Hinweise auf glasverstärkte Schichten, offen liegendes Kupfer und einen
+  Richtwert für den kleinsten statischen Biegeradius nach IPC-2223: 6 × Dicke
+  bei einer Kupferlage, 12 × bei zwei, 24 × bei mehr (dynamisch deutlich mehr;
+  den Wert mit dem Hersteller abstimmen). Zeichnung, Fertigungsblatt und CSV
+  zeigen jede Zone mit ihren Schichten und ihrer Dicke; IPC-2581 für Allegro
+  wird je Zone als eigene Datei exportiert, weil Allegro einen Aufbau je Datei
+  liest. Im Verknüpfungsdialog von Leiterbahn und Crosstalk wählt man die Zone;
+  H, εr und Bezugsebenen kommen dann aus deren Aufbau (z. B. die Lage im
+  Flexkern unter Coverlay), Toleranzen, Verluste und der Bericht ebenso. Das
+  Profil heißt dann etwa „L3_FLEX (Flex)“. Vorlage: „Starrflex 4 Lagen · Flexkern
+  L2–L3“.
 - **Symmetrisch bearbeiten:** Änderungen an einer Schicht gelten auch für ihr
   Spiegelbild, eingefügte Schichten erscheinen gespiegelt, beim Verschieben
   wandert das Spiegelbild mit. „Oben → unten spiegeln“ gleicht die untere Hälfte

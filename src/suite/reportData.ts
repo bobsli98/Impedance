@@ -97,7 +97,7 @@ function linkName(link: TraceProfile['link'], idx: number | null, shared: Stacku
 }
 
 export function traceRow(t: TraceProfile, shared: Stackup): TraceRow {
-  const { params: p, idx: layerIdx, idx2, error: linkError } = traceEffective(t, shared);
+  const { params: p, idx: layerIdx, idx2, src, error: linkError } = traceEffective(t, shared);
   const key = traceKey(p);
   const result = t.result && t.result.key === key && t.result.precise ? t.result : undefined;
   return {
@@ -107,7 +107,8 @@ export function traceRow(t: TraceProfile, shared: Stackup): TraceRow {
     layerIdx,
     layerIdx2: idx2 ?? null,
     layer: linkName(t.link, layerIdx, shared),
-    refs: layerIdx !== null ? refPlanes(shared, layerIdx) : '–',
+    // the planes of the build-up the values come from (rigid-flex: the link's zone)
+    refs: src ? refPlanes(src.stack, src.idx) : '–',
     linkError,
     result,
   };

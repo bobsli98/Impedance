@@ -5,7 +5,7 @@ import { tl } from '../i18n';
 import { MASK_COLORS, sanitizeStackup, type StackVia, type PressCycle } from '../suite/stackup';
 import type { FileSheet } from '../board/types';
 import {
-  checkRows, emptyDoc, freshId, isCopper, renumberRows, defaultsOf, effectiveRows, flatten, unflatten, type Row, type RowType, type TabState,
+  checkRows, emptyDoc, freshId, isCopper, renumberRows, defaultsOf, effectiveRows, flatten, unflatten, mainState, zoneState, zonesOf, type Row, type RowType, type TabState,
 } from './model';
 import { parseLibrary, type Library, type Material } from './materials';
 import { COL_IDS, type ColId, type DrawView } from './draw';
@@ -176,7 +176,8 @@ function restoreEmbedded(raw: unknown, rows: Row[]): TabState | null {
   if (!raw || typeof raw !== 'object' || !(raw as { stackup?: unknown }).stackup) return null;
   try {
     const st = flatten(sanitizeStackup((raw as { stackup: unknown }).stackup));
-    const eff = effectiveRows(st);
+    // rigid-flex: the file has the first zone
+    const eff = effectiveRows(mainState(st));
     if (eff.length !== rows.length) return null;
     const same = eff.every((r, i) => r.type === rows[i].type && Math.abs(r.h - rows[i].h) <= 0.0005 && (!isCopper(r.type) || r.name === rows[i].name));
     return same ? st : null;
@@ -185,8 +186,9 @@ function restoreEmbedded(raw: unknown, rows: Row[]): TabState | null {
   }
 }
 
-/** the build-up as a suite JSON of the original tool (numeric ids, thickness in µm) */
-export function toLegacy(st: TabState, view: DrawView, lib: Library): object {
+/** the build-up as a suite JSON of the original tool (numeric ids, thickness in µm; rigid-flex: the first zone) */
+export function toLegacy(all: TabState, view: DrawView, lib: Library): object {
+  const st = mainState(all);
   const num = new Map<string, number>();
   st.rows.forEach((r, i) => num.set(r.id, 101 + i));
   const um = (mm: number) => Math.round(mm * 1e6) / 1000;
@@ -216,7 +218,7 @@ export function toLegacy(st: TabState, view: DrawView, lib: Library): object {
       capped: v.capped,
       viaType: v.kind,
     })),
-    pressCycles: st.doc.press.map((p, i) => ({ id: i + 1, name: p.name, startLayer: num.get(p.from), endLayer: num.get(p.to) })),
+    pressCycles: st.doc.press.filter((p) => num.has(p.from) && num.has(p.to)).map((p, i) => ({ id: i + 1, name: p.name, startLayer: num.get(p.from), endLayer: num.get(p.to) })),
     isSymmetricMode: st.doc.symmetric,
     isCompactCanvas: view.compact,
     fitCanvasWidth: view.fit,
@@ -229,7 +231,7 @@ export function toLegacy(st: TabState, view: DrawView, lib: Library): object {
     materialLibrary: lib.lib,
     activePaletteIds: lib.pinned,
     // the whole build-up of this tab (pressing, plating, materials, title block); the original tool ignores it
-    impedanceStudio: { version: 1, stackup: unflatten(st) },
+    impedanceStudio: { version: 1, stackup: unflatten(all) },
   };
 }
 
@@ -272,7 +274,9 @@ const allegroFunction = (t: RowType): string =>
   ({ signal: 'CONDUCTOR', plane: 'CONDUCTOR', finish: 'COATINGCOND', prepreg: 'DIELPREG', core: 'DIELCORE', adhesive: 'DIELADHV', polyimide: 'DIELBASE', mask: 'SOLDERMASK' })[t];
 const specType = (t: RowType): string => (isCopper(t) ? 'CONDUCTOR' : t === 'mask' || t === 'finish' ? 'MASK' : 'DIELECTRIC');
 
-export function ipc2581(st: TabState, now = new Date()): string {
+/** rigid-flex: the first zone, or the zone `zone` (Allegro reads one build-up per file) */
+export function ipc2581(all: TabState, now = new Date(), zone?: string): string {
+  const st = zone && zonesOf(all.doc).some((z) => z.id === zone) ? zoneState(all, zone) : mainState(all);
   const design = (st.doc.name || 'Design').replace(/[^a-zA-Z0-9_]/g, '_');
   const nowISO = now.toISOString().split('.')[0];
   const rows = effectiveRows(st).filter((r) => r.type !== 'finish');

@@ -201,11 +201,11 @@ export class XStore {
   }
 
   /** link to one layer, or (neighbouring layer) the aggressor to `layer` and the victim to `pair` */
-  linkTo(layer: number, pair?: number): void {
+  linkTo(layer: number, pair?: number, zone?: string): void {
     const s = this.stack;
     if (!s.cu[layer] || (pair !== undefined && !s.cu[pair])) return;
     const before = this.snap();
-    const link = makeLink(s, layer, pair);
+    const link = makeLink(s, layer, pair, zone);
     // one layer for the neighbouring-layer arrangement: the line type the layer gives
     const topology = pair !== undefined ? 'broadside' : this.params.topology === 'broadside' ? 'stripline' : this.params.topology;
     const r = this.linked({ ...this.params, topology }, link, []);

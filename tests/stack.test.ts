@@ -1,11 +1,13 @@
 // The layer stack tab: its list model, the shared stackup it writes, and its exchange formats.
 import { describe, test, expect } from 'vitest';
-import { partsEquivalent, sanitizeStackup, touching, electricalStack, gapDiel, spanTol, type StackPart, type Stackup } from '../src/suite/stackup';
+import { partsEquivalent, sanitizeStackup, touching, electricalStack, gapDiel, spanTol, zoneStack, stackLayers, type StackPart, type Stackup } from '../src/suite/stackup';
 import { traceFromLayer, linkedTolerances } from '../src/suite/traceLink';
-import { viaKey } from '../src/suite/project';
+import { viaKey, makeLink, linkedValues, linkLabel, relink } from '../src/suite/project';
+import { DEFAULT_PARAMS } from '../src/app/defaults';
 import {
   flatten, unflatten, checkRows, insertAt, removeAt, moveRow, renumberRows, isSymmetric, isCopper, defaultsOf, freshId, metrics, advice, TAB_PRESETS,
   embedInto, pressLoss, effectiveRows, removeRows, duplicateRows, protectEffect, protectLabel, compareStates,
+  checkState, zoneState, mainState, inheritZones, setInZone, zoneSummaries, bendFactor,
   type Row, type TabState,
 } from '../src/stack/model';
 import { fromLegacy, toLegacy, ipc2581, fromFileSheets } from '../src/stack/exchange';
@@ -491,5 +493,176 @@ describe('IPC-2581 for Cadence Allegro', () => {
     const x = ipc2581(st, at);
     expect(x).toContain('<StackupLayer layerOrGroupRef="TOP" thickness="0.0430"');
     expect(x).toContain('<StackupLayer layerOrGroupRef="DIELECTRIC_INDEX_2" thickness="0.1982"');
+  });
+});
+
+describe('rigid-flex zones', () => {
+  // rows of the preset: 0 mask, 1 L1, 2 core, 3 prepreg, 4 PI, 5 adhesive (coverlay), 6 L2, 7 PI core, 8 L3,
+  // 9 adhesive, 10 PI (coverlay), 11 prepreg, 12 core, 13 L4, 14 mask; z1 rigid (all copper), z2 flex
+  const rf = () => preset('rigid-flex4');
+  const outs = (rows: Row[]) => rows.map((r) => r.out ?? []);
+  const at = new Date('2026-01-01T00:00:00Z');
+
+  test('the shared stackup: copper and sheets of the first zone, the rest as extra sheets with their place', () => {
+    const st = rf();
+    const s = unflatten(st);
+    expect(s.cu.map((c) => c.name)).toEqual(['L1_TOP', 'L2_GND', 'L3_FLEX', 'L4_BOT']);
+    expect(s.doc!.zones!.map((z) => [z.id, z.flex])).toEqual([['z1', false], ['z2', true]]);
+    expect(s.doc!.zones![0].out).toEqual([]);
+    expect(s.doc!.zones![1].out).toEqual([0, 1, 2, 3, 11, 12, 13, 14].map((i) => st.rows[i].id));
+    expect(s.doc!.extra!.map((e) => [e.id, e.after])).toEqual([[st.rows[4].id, st.rows[3].id], [st.rows[5].id, st.rows[4].id], [st.rows[9].id, st.rows[8].id], [st.rows[10].id, st.rows[9].id]]);
+    expect(stackLayers(s).map((x) => x.id)).toEqual(st.rows.map((r) => r.id));
+    const back = flatten(s);
+    expect(back.rows.map((r) => r.id)).toEqual(st.rows.map((r) => r.id));
+    expect(outs(back.rows)).toEqual(outs(st.rows));
+    expect(back.doc.zones).toEqual([{ id: 'z1', name: 'Starr', flex: false }, { id: 'z2', name: 'Flex', flex: true }]);
+    expect(sanitizeStackup(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+
+  test('sanitizing repairs what does not fit', () => {
+    const s = unflatten(rf());
+    const raw = JSON.parse(JSON.stringify(s)) as Stackup;
+    raw.doc!.extra!.push({ id: 'pzz', type: 'adhesive', h: 0.025, er: 3, tand: 0.01, after: 'nope' });
+    raw.doc!.zones![0].out = [s.cu[0].id];
+    raw.doc!.zones![1].out.push('nope');
+    const a = sanitizeStackup(raw);
+    expect(a.doc!.extra!.map((e) => e.id)).not.toContain('pzz');
+    expect(a.doc!.zones![0].out).toEqual([]);
+    expect(a.doc!.zones![1].out).not.toContain('nope');
+    // a zone without copper goes, and with it the zones and the sheets only it had
+    const bare = JSON.parse(JSON.stringify(s)) as Stackup;
+    bare.doc!.zones![1].out.push(...s.cu.map((c) => c.id));
+    const b = sanitizeStackup(bare);
+    expect(b.doc!.zones).toBeUndefined();
+    expect(b.doc!.extra).toBeUndefined();
+    expect(stackLayers(b)).toHaveLength(11);
+  });
+
+  test('the stack of a zone: its own sheets between its own copper', () => {
+    const s = unflatten(rf());
+    expect(zoneStack(s, 'z1')).toBe(s);
+    expect(zoneStack(s)).toBe(s);
+    expect(zoneStack(s, 'z9')).toBeNull();
+    const f = zoneStack(s, 'z2')!;
+    expect(f.cu.map((c) => c.name)).toEqual(['L2_GND', 'L3_FLEX']);
+    expect(f.diel).toHaveLength(1);
+    expect(f.diel[0]).toMatchObject({ h: 0.05, er: 3.4, tand: 0.004 });
+    expect(f.doc!.top!.map((p) => p.type)).toEqual(['polyimide', 'adhesive']);
+    expect(f.doc!.bot!.map((p) => p.type)).toEqual(['adhesive', 'polyimide']);
+    expect(f.doc!.zones).toBeUndefined();
+  });
+
+  test('checks: copper in the first zone, every layer in a zone, each zone buildable', () => {
+    expect(checkState(rf())).toBeNull();
+    const a = rf();
+    a.rows[6] = { ...a.rows[6], out: ['z1'] };
+    expect(checkState(a)).toMatch(/L2_GND: jede Kupferlage gehört zur ersten Zone „Starr“/);
+    const b = rf();
+    b.rows[4] = { ...b.rows[4], out: ['z1', 'z2'] };
+    expect(checkState(b)).toMatch(/gehört zu keiner Zone/);
+    const c = rf();
+    for (const i of [6, 8]) c.rows[i] = { ...c.rows[i], out: ['z2'] };
+    expect(checkState(c)).toBe('Flex: Die Zone braucht mindestens eine Kupferlage');
+  });
+
+  test('a new layer takes the zones both neighbours share; copper stays in the first zone', () => {
+    const st = rf();
+    const ins = (at: number, r: Row) => inheritZones([...st.rows.slice(0, at), r, ...st.rows.slice(at)], new Set([r.id]), st.doc.zones!)[at];
+    const sheetRow: Row = { ...st.rows[4], id: 'pnew', out: undefined };
+    expect(ins(5, sheetRow).out).toEqual(['z1']);
+    expect(ins(4, sheetRow).out).toBeUndefined();
+    expect(ins(1, sheetRow).out).toEqual(['z2']);
+    expect(ins(5, { ...st.rows[6], id: 'cnew' }).out).toBeUndefined();
+    const sym = setInZone(st.rows, 4, 'z1', true, true);
+    expect([sym[4].out, sym[10].out]).toEqual([undefined, undefined]);
+    expect(setInZone(st.rows, 7, 'z2', false, false)[7].out).toEqual(['z2']);
+  });
+
+  test('the state of a zone and of the first zone', () => {
+    const st = rf();
+    const f = zoneState(st, 'z2');
+    expect(f.rows.map((r) => r.type).join(',')).toBe('polyimide,adhesive,plane,polyimide,signal,adhesive,polyimide');
+    expect(f.rows.some((r) => r.out)).toBe(false);
+    expect(f.doc.zones).toBeUndefined();
+    expect(mainState(st).rows).toHaveLength(11);
+  });
+
+  test('thickness per zone and a bend radius for the flex zone', () => {
+    expect([1, 2, 3, 8].map(bendFactor)).toEqual([6, 12, 24, 24]);
+    const [r, f] = zoneSummaries(rf());
+    expect(r).toMatchObject({ copper: 4, signals: 3, planes: 1, bend: null });
+    expect(r.total).toBeCloseTo(1.402, 9);
+    expect(f).toMatchObject({ copper: 2, signals: 1, planes: 1 });
+    expect(f.total).toBeCloseTo(0.186, 9);
+    expect(f.bend).toBeCloseTo(12 * 0.186, 9);
+  });
+
+  test('hints per zone: glass in the flex zone, exposed copper, the bend radius', () => {
+    const texts = (st: TabState) => advice(st).map((a) => a.text);
+    expect(texts(rf()).find((t) => t.startsWith('Flex: Biegeradius'))).toContain('12 × 0,186 mm = 2,23 mm');
+    const glass = rf();
+    glass.rows[3] = { ...glass.rows[3], out: undefined };
+    expect(texts(glass).some((t) => t.startsWith('Flex: Flexibel, aber mit glasverstärkten Lagen'))).toBe(true);
+    const bare = rf();
+    bare.rows = bare.rows.filter((r) => !r.out?.includes('z1'));
+    expect(texts(bare).filter((t) => t.includes('liegt offen'))).toEqual(['L2_GND [#5]', 'L3_FLEX [#7]'].map((n) => `Flex: ${n} liegt offen: Coverlay (Polyimid mit Kleber) oder flexiblen Lötstopplack vorsehen`));
+  });
+
+  test('IPC-2581 for Allegro: one file per zone', () => {
+    const st = rf();
+    const n = (x: string) => (x.match(/<StackupLayer /g) ?? []).length;
+    expect(n(ipc2581(st, at))).toBe(11);
+    expect(ipc2581(st, at, 'z1')).toBe(ipc2581(st, at));
+    expect(n(ipc2581(st, at, 'z2'))).toBe(7);
+  });
+
+  test('sheet and CSV list the layers of each zone with its thickness', () => {
+    const st = rf();
+    const html = sheetHTML(st, 'data:image/png;base64,', 'um', at);
+    expect(html).toContain('Enddicke Starr');
+    expect(html).toContain('Dicke Flex');
+    expect(html).toContain('flexibel');
+    const lines = layersCSV(st, 'um', ';').replace(/^﻿/, '').split('\r\n');
+    expect(lines[1].endsWith(';Zonen')).toBe(true);
+    expect(lines.find((l) => l.startsWith('7;L2_GND'))!.endsWith(';Starr, Flex')).toBe(true);
+    expect(lines).toContain('Gesamt Starr;;;;1402');
+    expect(lines).toContain('Gesamt Flex;;flexibel;;186');
+  });
+
+  test('links: the zone stack for the physics, the indices of the first zone', () => {
+    const s = unflatten(rf());
+    const p = { ...DEFAULT_PARAMS };
+    const rigid = makeLink(s, 2);
+    const flex = makeLink(s, 2, undefined, 'z2');
+    expect(makeLink(s, 2, undefined, 'z1')).toEqual(rigid);
+    expect(flex).toMatchObject({ layer: 2, zone: 'z2', zoneName: 'Flex' });
+    expect([linkLabel(s, rigid), linkLabel(s, flex)]).toEqual(['L3_FLEX (Starr)', 'L3_FLEX (Flex)']);
+    const a = linkedValues(s, rigid, p), b = linkedValues(s, flex, p);
+    if ('error' in a || 'error' in b) throw new Error('no link');
+    expect(a.values).toMatchObject({ topology: 'embedded', h1: 0.05, er1: 3.4, h2: 0.6 });
+    expect(a.src.stack).toBe(s);
+    // in the flex zone the coverlay is the cover of an embedded microstrip
+    expect(b.idx).toBe(2);
+    expect([b.src.idx, b.src.stack.cu.length]).toEqual([1, 2]);
+    expect(b.values).toMatchObject({ topology: 'embedded', h1: 0.05, er1: 3.4, traceOn: 'lower' });
+    expect(b.values.h2).toBeCloseTo(0.05, 9);
+    expect(b.values.er2).toBeCloseTo(3.35, 9);
+    expect(relink(s, flex, { idx: 2 }).zone).toBe('z2');
+    expect(linkedValues(s, { ...flex, zone: 'z9', zoneName: 'Alt' }, p)).toEqual({ error: 'Zone „Alt“ gibt es im Lagenaufbau nicht mehr' });
+    const one = rf();
+    one.rows[8] = { ...one.rows[8], out: ['z2'] };
+    const s1 = unflatten(one);
+    expect(linkedValues(s1, makeLink(s1, 1, undefined, 'z2'), p)).toMatchObject({ error: expect.stringMatching(/keine zwei Kupferlagen/) });
+  });
+
+  test('an outer layer under coverlay is an embedded microstrip, under solder mask a microstrip', () => {
+    const f = zoneStack(unflatten(rf()), 'z2')!;
+    const m = traceFromLayer(f, 1, { topology: 'microstrip', diff: false });
+    if (!('patch' in m)) throw new Error(m.error);
+    expect(m.patch).toMatchObject({ topology: 'embedded', traceOn: 'lower' });
+    expect(m.patch.h2).toBeCloseTo(0.05, 9);
+    const r = traceFromLayer(unflatten(rf()), 0, { topology: 'microstrip', diff: false });
+    if (!('patch' in r)) throw new Error(r.error);
+    expect(r.patch.topology).toBe('microstrip');
   });
 });

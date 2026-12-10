@@ -3,7 +3,7 @@
 // between become H₁/H₂ with their thickness-weighted εr.
 
 import type { Params, Topology } from '../core/types';
-import { spanDiel, spanTol, traceEnvironment, touching, type Stackup } from './stackup';
+import { spanDiel, spanTol, traceEnvironment, touching, type Stackup, type StackPart } from './stackup';
 import { tl } from '../i18n';
 
 export interface LayerMapping {
@@ -12,6 +12,24 @@ export interface LayerMapping {
 }
 
 export type LayerMappingResult = LayerMapping | { error: string };
+
+/**
+ * The coverlay over an outer copper layer: polyimide and adhesive sheets next
+ * to it on the outside (a flex build-up), up to a solder mask or finish. The
+ * adhesive flows around the traces, so the layer is embedded under it. Null
+ * without such sheets (a solder mask stays a setting of the trace tool).
+ */
+export function coverlayOf(s: Stackup, layer: number): { h: number; er: number } | null {
+  const n = s.cu.length;
+  const outside: StackPart[] = layer === 0 ? [...(s.doc?.top ?? [])].reverse() : layer === n - 1 ? (s.doc?.bot ?? []) : [];
+  let h = 0, he = 0;
+  for (const p of outside) {
+    if (p.type !== 'polyimide' && p.type !== 'adhesive') break;
+    h += p.h;
+    he += p.h * p.er;
+  }
+  return h > 0 ? { h, er: he / h } : null;
+}
 
 /**
  * Cross-section parameters for a trace on copper layer `layer`.
@@ -55,6 +73,14 @@ export function traceFromLayer(s: Stackup, layer: number, cur: Pick<Params, 'top
   if (h1 === null) return { error: tl('keine Bezugsebene') };
   const er1 = refBelow ? env.erBelow : env.erAbove;
   const surface = refBelow ? layer === 0 : layer === n - 1;
+  // an outer layer under coverlay (flex): embedded in it
+  const cov = surface ? coverlayOf(s, layer) : null;
+  if (surface && cov) {
+    return {
+      topology: 'embedded',
+      patch: { topology: 'embedded', diff, t, h1, er1, h2: cov.h, er2: cov.er, traceOn: 'lower' },
+    };
+  }
   if (surface) {
     return { topology: 'microstrip', patch: { topology: 'microstrip', diff, t, h1, er1 } };
   }

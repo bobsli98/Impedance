@@ -11,16 +11,17 @@ import { suiteNav } from '../suite/nav';
 import { sitePage } from '../suite/site';
 import { startNewProject } from '../suite/newProject';
 import { openProjectDialog } from '../suite/exportDialog';
-import { loadStackup, saveStackup, MASK_COLORS, STACK_STORAGE_KEY, DOC_FREQS, IPC4761, IPC_CLASSES, isPressable, type StackVia, type ViaKind, type ViaFill, type PartType } from '../suite/stackup';
+import { loadStackup, saveStackup, MASK_COLORS, STACK_STORAGE_KEY, DOC_FREQS, IPC4761, IPC_CLASSES, MAX_ZONES, isPressable, type StackVia, type ViaKind, type ViaFill, type PartType } from '../suite/stackup';
 import { loadProject, updateProject, PROJECT_KEY } from '../suite/project';
 import { impedanceRows } from './impedance';
 import { tl, dec } from '../i18n';
 import { numText, parseNum } from '../ui/numText';
 import {
-  flatten, unflatten, checkRows, isCopper, isDielectric, hasWeave, typeLabel, ROW_TYPES, freshId, defaultsOf, renumberRows,
+  flatten, unflatten, checkState, isCopper, isDielectric, hasWeave, typeLabel, ROW_TYPES, freshId, defaultsOf, renumberRows,
   setField, setType, insertAt, removeAt, moveRow, forceSymmetry, isSymmetric, metrics, advice, gapSummary, stackedMicroviaRisk, TAB_PRESETS,
   effectiveRows, rowFill, removeRows, duplicateRows, protectEffect, protectLabel, viaRatios, compareStates,
-  type Row, type RowType, type TabState,
+  zonesOf, inZone, inheritZones, setInZone, zoneSummaries,
+  type Row, type RowType, type TabState, type Zone,
 } from './model';
 import { loadLibrary, saveLibrary, parseLibrary, dkDfAt, matches, rowTypeOf, MAT_TYPES, DEFAULT_LIBRARY, type Material, type MatType } from './materials';
 import { drawStack, DEFAULT_VIEW, COL_IDS, type ColId, type DrawView, type HitBox } from './draw';
@@ -102,7 +103,7 @@ function persist(): void {
 
 /** take a new state if it is a build-up; false (with the reason shown) if not */
 function commit(next: TabState, note?: string, ms = 3500): boolean {
-  const bad = checkRows(next.rows);
+  const bad = checkState(next);
   if (bad) {
     toast(bad, 'err', 4500);
     render();
@@ -206,11 +207,23 @@ const fileIn = el('input', { type: 'file', accept: '.json,application/json', hid
 const libIn = el('input', { type: 'file', accept: '.json,application/json', hidden: true }) as HTMLInputElement;
 const cfgIn = el('input', { type: 'file', accept: '.json,application/json', hidden: true }) as HTMLInputElement;
 const ipcIn = el('input', { type: 'file', accept: '.xml,.cvg,.ipc,.2581,.zip,.gz', hidden: true }) as HTMLInputElement;
+/** IPC-2581 for Allegro: one file per zone of a rigid-flex board */
+const ipcSlot = el('div', { class: 'menu-slot' });
+function fillIpcSlot(): void {
+  const zones = zonesOf(st.doc);
+  const item = (zone: Zone | null) =>
+    el('button', {
+      type: 'button',
+      title: zone ? tl('Allegro liest einen Aufbau je Datei: für jede Zone eine eigene') : '',
+      onclick: () => download(`${fileStem(st)}${zone ? '_' + zone.name.replace(/[^a-z0-9_.-]/gi, '_') : ''}_Allegro_IPC2581.xml`, ipc2581(st, new Date(), zone?.id), 'application/xml'),
+    }, [icon('download'), zone ? tl`Zone „${zone.name}“ als IPC-2581` : tl('Lagenaufbau als IPC-2581')]);
+  ipcSlot.replaceChildren(...(zones.length ? zones.map(item) : [item(null)]));
+}
 const exportMenu = el('div', { class: 'menu hidden' }, [
   el('button', { type: 'button', onclick: () => printSheet() }, [icon('download'), tl('Fertigungsblatt drucken / PDF')]),
   el('button', { type: 'button', onclick: () => exportPNG() }, [icon('image'), tl('Zeichnung als PNG')]),
   el('button', { type: 'button', onclick: () => download(`${fileStem(st)}_layers.csv`, layersCSV(st, ui.unit), 'text/csv') }, [icon('download'), tl('Lagen und Vias als CSV')]),
-  el('button', { type: 'button', onclick: () => download(`${fileStem(st)}_Allegro_IPC2581.xml`, ipc2581(st), 'application/xml') }, [icon('download'), tl('Lagenaufbau als IPC-2581')]),
+  ipcSlot,
   el('div', { class: 'menu-sep', role: 'separator' }),
   el('button', { type: 'button', onclick: () => download(`${fileStem(st)}_suite.json`, JSON.stringify(toLegacy(st, ui.view, lib), null, 2), 'application/json') }, [icon('download'), tl('Lagenaufbau speichern (Suite-JSON)')]),
   el('button', { type: 'button', onclick: () => fileIn.click() }, [icon('upload'), tl('Lagenaufbau laden (Suite-JSON) …')]),
@@ -226,6 +239,7 @@ const exportMenu = el('div', { class: 'menu hidden' }, [
 const exportBtn = el('button', { type: 'button', class: 'btn ghost', title: tl('Export, Import und Zurücksetzen') }, [icon('download'), el('span', { class: 'btn-label' }, ['Export'])]);
 exportBtn.addEventListener('click', (e) => {
   e.stopPropagation();
+  fillIpcSlot();
   exportMenu.classList.toggle('hidden');
 });
 document.addEventListener('click', () => exportMenu.classList.add('hidden'));
@@ -267,9 +281,20 @@ function renderMetrics(): void {
   const m = metrics(st);
   const ar = m.ar;
   const dev = m.targetDev;
+  const zs = zoneSummaries(st);
+  // rigid-flex: the thickness of each zone; the other figures are of the first zone
+  const zoneMetrics = zs.slice(1).map((z) =>
+    metric(
+      tl`Dicke ${z.zone.name}`,
+      `${dec(z.total.toFixed(3))} mm`,
+      z.zone.flex ? 'flex' : '',
+      z.bend !== null ? tl`Biegeradius statisch etwa ab ${dec(z.bend.toFixed(2))} mm: Richtwert nach IPC-2223 für ${z.copper} Kupferlagen (dynamisch deutlich mehr; Hersteller fragen)` : '',
+      z.bend !== null ? tl`Radius ≥ ${dec(z.bend.toFixed(1))} mm` : tl`${z.copper} Kupferlagen`,
+    ),
+  );
   metricsRow.replaceChildren(
     metric(
-      tl('Gesamtdicke'),
+      zs.length ? tl`Dicke ${zs[0].zone.name}` : tl('Gesamtdicke'),
       `${dec(m.total.toFixed(3))} mm`,
       dev === null ? '' : Math.abs(dev) <= st.doc.targetTol ? 'ok' : 'warn',
       st.doc.pressed
@@ -277,6 +302,7 @@ function renderMetrics(): void {
         : tl('Summe aller Lagen: Kupfer mit Galvanik, Prepreg ungepresst, mit Lack und Oberfläche'),
       dev === null ? (st.doc.pressed ? tl('gepresst') : '') : tl`Ziel ${dec(String(st.doc.targetH))} mm ± ${pctText(st.doc.targetTol)}: ${pctText(dev, true)}`,
     ),
+    ...zoneMetrics,
     metric(tl('Signal / Ebene'), `${m.signals} / ${m.planes}`, '', tl('Kupferlagen als Signallage und als Ebene'), tl`${m.signals + m.planes} Kupferlagen`),
     metric(tl('εr des Boards'), m.erBoard === null ? '–' : dec(fmt(m.erBoard, 3)), '', tl('Dickengewichtetes Mittel aller Isolationsschichten (Übersicht; die Werkzeuge rechnen mit den Werten zwischen den Kupferlagen)')),
     metric(
@@ -376,7 +402,8 @@ function addLayer(kind: 'copper' | 'dielectric' | 'finish'): void {
       out.splice(last + 1, 0, fin());
     }
     out.splice(first, 0, fin());
-    commit(withRows(out));
+    const fresh = new Set(out.filter((r) => !rows.some((x) => x.id === r.id)).map((r) => r.id));
+    commit(withRows(inheritZones(out, fresh, zonesOf(st.doc))));
     return;
   }
   const at0 = indexOf(selected);
@@ -395,7 +422,102 @@ function addLayer(kind: 'copper' | 'dielectric' | 'finish'): void {
     block = isCopper(below.type) ? [diel(), cu] : [cu, diel()];
   }
   const out = insertAt(rows, at + 1, block, st.doc.symmetric, ids);
-  if (commit(withRows(out))) pick(block[block.length - 1].id);
+  // new layers (and their twins) take the zones of the layers around them
+  const fresh = new Set(out.filter((r) => !rows.some((x) => x.id === r.id)).map((r) => r.id));
+  if (commit(withRows(inheritZones(out, fresh, zonesOf(st.doc))))) pick(block[block.length - 1].id);
+}
+
+// ------------------------------------------------------------------ zones (rigid-flex)
+/** the zones of the board: name, flexible or not; which layers each has the column Zonen says */
+const zoneBar = el('div', { class: 'sk-zones' });
+const zoneBtn = el('button', { type: 'button', class: 'btn small', title: tl('Bereiche mit eigenem Aufbau anlegen, z. B. starr und flexibel (Starrflex)') }, [tl('Starrflex-Zonen')]);
+zoneBtn.addEventListener('click', () => {
+  const zones: Zone[] = [{ id: 'z1', name: tl('Starr'), flex: false }, { id: 'z2', name: 'Flex', flex: true }];
+  commit(withDoc({ zones }), tl('Zonen „Starr“ und „Flex“ angelegt: in der Spalte Zonen festlegen, welche Lagen es in der Flexzone gibt'), 7000);
+});
+
+function newZoneId(zones: Zone[]): string {
+  let k = zones.length + 1;
+  while (zones.some((z) => z.id === 'z' + k)) k++;
+  return 'z' + k;
+}
+
+/** remove a zone (not the first); layers only it had go with it, and all zones with the last but one */
+function removeZone(id: string): void {
+  const zones = zonesOf(st.doc);
+  const rest = zones.filter((z) => z.id !== id);
+  const keep = (r: Row) => rest.some((z) => inZone(r, z.id));
+  let rows = st.rows.filter(keep).map((r) => ({ ...r, out: r.out?.filter((z) => z !== id) }));
+  if (rest.length < 2) rows = st.rows.filter((r) => inZone(r, rest[0].id)).map((r) => ({ ...r, out: undefined }));
+  for (const r of rows) if (!r.out?.length) delete r.out;
+  const gone = st.rows.length - rows.length;
+  const z = zones.find((x) => x.id === id)!;
+  commit(
+    { ...st, rows, doc: { ...st.doc, zones: rest.length < 2 ? undefined : rest } },
+    gone ? tl`Zone „${z.name}“ entfernt, mit ${gone} Lagen, die nur sie hatte` : tl`Zone „${z.name}“ entfernt`,
+  );
+}
+
+function renderZones(): void {
+  const zones = zonesOf(st.doc);
+  zoneBtn.hidden = zones.length > 0;
+  zoneBar.hidden = !zones.length;
+  if (!zones.length) return;
+  const sums = new Map(zoneSummaries(st).map((x) => [x.zone.id, x]));
+  const setZone = (i: number, patch: Partial<Zone>) => commit(withDoc({ zones: zones.map((z, k) => (k === i ? { ...z, ...patch } : z)) }));
+  const add = zones.length < MAX_ZONES
+    ? el('button', {
+        type: 'button',
+        class: 'btn small ghost',
+        title: tl('Weitere Zone: hat zuerst dieselben Lagen wie die erste'),
+        onclick: () => commit(withDoc({ zones: [...zones, { id: newZoneId(zones), name: `Zone ${zones.length + 1}`, flex: false }] })),
+      }, [tl('+ Zone')])
+    : el('span');
+  zoneBar.replaceChildren(
+    el('span', { class: 'sk-zones-l' }, [tl('Zonen')]),
+    ...zones.map((z, i) => {
+      const name = el('input', { type: 'text', class: 'sk-in sk-zname', value: z.name, maxlength: '24', title: i ? tl('Name der Zone') : tl('Name der ersten Zone: sie hat alle Kupferlagen, die Werkzeuge rechnen mit ihr') }) as HTMLInputElement;
+      name.addEventListener('change', () => {
+        const v = name.value.replace(/[<>&"]/g, '').trim().slice(0, 24);
+        if (!v || zones.some((x, k) => k !== i && x.name === v)) return void (toast(tl('Jede Zone braucht einen eigenen Namen'), 'err'), render());
+        setZone(i, { name: v });
+      });
+      const flex = el('input', { type: 'checkbox' }) as HTMLInputElement;
+      flex.checked = z.flex;
+      flex.addEventListener('change', () => setZone(i, { flex: flex.checked }));
+      const sum = sums.get(z.id);
+      return el('div', { class: `sk-zone${z.flex ? ' flex' : ''}${i ? '' : ' main'}` }, [
+        name,
+        el('label', { class: 'sk-zflex', title: tl('Biegbarer Bereich: Hinweise zu Glasgewebe, Coverlay und Biegeradius') }, [flex, tl('flexibel')]),
+        sum ? el('span', { class: 'sk-zsum muted small' }, [`${dec(sum.total.toFixed(3))} mm`]) : null,
+        i
+          ? el('button', { type: 'button', class: 'btn small ghost sk-zdel', title: tl('Zone entfernen'), onclick: () => removeZone(z.id) }, ['✕'])
+          : null,
+      ]);
+    }),
+    add,
+  );
+}
+
+/** the zone chips of one layer: which zones have it */
+function zoneCell(r: Row, i: number): HTMLElement {
+  const zones = zonesOf(st.doc);
+  return el('div', { class: 'sk-zchips' }, zones.map((z, k) => {
+    const on = inZone(r, z.id);
+    const locked = k === 0 && isCopper(r.type);
+    const b = el('button', {
+      type: 'button',
+      class: `sk-zchip${on ? ' on' : ''}${z.flex ? ' flex' : ''}`,
+      'aria-pressed': String(on),
+      title: locked ? tl`Kupferlagen gehören immer zur ersten Zone „${z.name}“` : on ? tl`In Zone „${z.name}“ – klicken zum Entfernen` : tl`Nicht in Zone „${z.name}“ – klicken zum Hinzufügen`,
+    }, [z.name]) as HTMLButtonElement;
+    b.disabled = locked;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      commit(withRows(setInZone(st.rows, i, z.id, !on, st.doc.symmetric)));
+    });
+    return b;
+  }));
 }
 
 /** the picked layers in list order */
@@ -431,6 +553,7 @@ const layerTable = el('table', { class: 'sk-table sk-layers' }, [
       el('th', { class: 'sk-h-drag' }),
       el('th', {}, ['Name']),
       el('th', {}, [tl('Typ')]),
+      el('th', { class: 'sk-h-zones', title: tl('Welche Zonen die Lage haben (Starrflex)') }, [tl('Zonen')]),
       el('th', {}, ['Material']),
       el('th', { class: 'num sk-h-th' }),
       el('th', { class: 'num', title: tl('Permittivität (Dk)') }, ['εr']),
@@ -529,6 +652,10 @@ function copperCell(r: Row, i: number): HTMLElement {
 function renderTable(): void {
   (layerTable.querySelector('.sk-h-th') as HTMLElement).textContent = `${tl('Dicke')} [${U()}]`;
   layerTable.classList.toggle('compact', ui.compactTable);
+  const zones = zonesOf(st.doc);
+  layerTable.classList.toggle('has-zones', zones.length > 0);
+  // rigid-flex: what the tools get is the first zone
+  const inMain = (r: Row) => !zones.length || inZone(r, zones[0].id);
   const rows = st.rows;
   const eff = effectiveRows(st);
   const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
@@ -565,6 +692,7 @@ function renderTable(): void {
         ? el('td', { 'data-label': 'Name' }, [cellInput(r.name, 'sk-in sk-in-name', tl('Name der Kupferlage'), (v) => commit(withRows(setField(st.rows, i, 'name', v.replace(/[<>&"]/g, '').trim().slice(0, 24), false))), 'name')])
         : na('Name'),
       el('td', { 'data-label': tl('Typ') }, [typeSelect(r, i)]),
+      ...(zones.length ? [el('td', { class: 'sk-c-zones', 'data-label': tl('Zonen') }, [zoneCell(r, i)])] : []),
       el('td', { 'data-label': 'Material' }, [matCell(r, i)]),
       el('td', { class: 'num', 'data-label': `${tl('Dicke')} [${unit}]` }, [hIn, built ? el('div', { class: 'sk-built' }, [built]) : null]),
     ];
@@ -595,7 +723,7 @@ function renderTable(): void {
       else cells.push(na(tl('Glasgewebe')), na(tl('Harz')));
     }
     cells.push(el('td', { class: 'sk-act' }, [del]));
-    const tr = el('tr', { class: `sk-row t-${r.type}${sel.has(r.id) ? ' sel' : ''}`, 'data-i': String(i), 'data-id': r.id }, cells);
+    const tr = el('tr', { class: `sk-row t-${r.type}${sel.has(r.id) ? ' sel' : ''}${inMain(r) ? '' : ' sk-extra'}`, 'data-i': String(i), 'data-id': r.id }, cells);
     tr.addEventListener('pointerenter', () => setHover(r.id));
     tr.addEventListener('pointerleave', () => setHover(null));
     tr.addEventListener('click', (ev) => {
@@ -627,13 +755,18 @@ function renderTable(): void {
     // after the last sheet between two copper layers: what the other tools get
     const k = cuIdx.indexOf(i + 1);
     if (k > 0) {
-      const g = gapSummary(eff, cuIdx[k - 1], cuIdx[k]);
-      const pressedGap = st.doc.pressed && rows.slice(cuIdx[k - 1] + 1, cuIdx[k]).some((x) => isPressable(x.type as PartType));
+      const a = cuIdx[k - 1], b = cuIdx[k];
+      const between = eff.slice(a + 1, b).filter(inMain);
+      const g = gapSummary([eff[a], ...between, eff[b]], 0, between.length + 1);
+      const pressedGap = st.doc.pressed && between.some((x) => isPressable(x.type as PartType));
       if (g.n > 1 || pressedGap)
         out.push(
           el('tr', { class: 'sk-eq', title: tl('Die anderen Werkzeuge rechnen zwischen diesen Kupferlagen mit einer Schicht: Summe der Dicken (gepresst, wenn eingeschaltet), εr in Reihe (H/Σ h/εr), tan δ nach Feldenergie gewichtet') }, [
             el('td', {}),
-            el('td', { colspan: '3' }, [g.n > 1 ? tl`↳ Ersatz ${rows[cuIdx[k - 1]].name}–${rows[cuIdx[k]].name} für die Berechnung (${g.n} Schichten)` : tl`↳ ${rows[cuIdx[k - 1]].name}–${rows[cuIdx[k]].name} gepresst für die Berechnung`]),
+            el('td', { colspan: zones.length ? '4' : '3' }, [
+              g.n > 1 ? tl`↳ Ersatz ${rows[a].name}–${rows[b].name} für die Berechnung (${g.n} Schichten)` : tl`↳ ${rows[a].name}–${rows[b].name} gepresst für die Berechnung`,
+              zones.length ? ` · ${zones[0].name}` : '',
+            ]),
             el('td', { class: 'num' }, [showLen(g.h)]),
             el('td', { class: 'num' }, [dec(fmt(g.er, 4))]),
             el('td', { class: 'num' }, [dec(fmt(g.tand, 3))]),
@@ -682,8 +815,40 @@ function renderBulk(): void {
     el('button', { type: 'button', class: 'btn small', onclick: () => duplicate(), title: tl('Strg+D') }, [icon('copy'), tl('Duplizieren')]),
     el('button', { type: 'button', class: 'btn small', onclick: () => removePicked(), title: tl('Entf') }, ['✕ ', tl('Entfernen')]),
     el('button', { type: 'button', class: 'btn small ghost', onclick: () => pick(null), title: 'Esc' }, [tl('Auswahl aufheben')]),
+    ...bulkZones(),
     el('div', { class: 'sk-bulk-hint muted small' }, [tl('Material aus der Bibliothek anklicken setzt es in alle gewählten Isolationsschichten.')]),
   );
+}
+
+/** rigid-flex: put all picked layers into a zone, or take them out (copper stays in the first) */
+function bulkZones(): HTMLElement[] {
+  const zones = zonesOf(st.doc);
+  if (!zones.length) return [];
+  const ids = picked();
+  return [
+    el('div', { class: 'sk-zchips sk-bulk-zones' }, [
+      el('span', { class: 'muted small' }, [tl('Zonen:')]),
+      ...zones.map((z, k) => {
+        const rows = st.rows.filter((r) => ids.includes(r.id));
+        const all = rows.every((r) => inZone(r, z.id)), some = rows.some((r) => inZone(r, z.id));
+        const b = el('button', {
+          type: 'button',
+          class: `sk-zchip${all ? ' on' : some ? ' on some' : ''}${z.flex ? ' flex' : ''}`,
+          title: all ? tl`Alle gewählten Lagen aus Zone „${z.name}“ nehmen` : tl`Alle gewählten Lagen in Zone „${z.name}“ aufnehmen`,
+        }, [z.name]);
+        b.addEventListener('click', () => {
+          let next = st.rows;
+          for (const id of ids) {
+            const i = next.findIndex((r) => r.id === id);
+            if (i < 0 || (all && k === 0 && isCopper(next[i].type))) continue;
+            next = setInZone(next, i, z.id, !all, false);
+          }
+          commit(withRows(next));
+        });
+        return b;
+      }),
+    ]),
+  ];
 }
 
 /** move a layer (its twin along when symmetric) */
@@ -1043,7 +1208,8 @@ const pressPanel = el('section', { class: 'sk-sub' }, [
 ]);
 
 const layersPanel = el('section', { class: 'sk-sub' }, [
-  el('div', { class: 'sk-sec-head' }, [densitySeg.root, pressT.root, el('div', { class: 'tb-spacer' }), dupBtn, addCu, addDiel, addFin]),
+  el('div', { class: 'sk-sec-head' }, [densitySeg.root, pressT.root, el('div', { class: 'tb-spacer' }), zoneBtn, dupBtn, addCu, addDiel, addFin]),
+  zoneBar,
   bulkBar,
   el('div', { class: 'sk-scroll' }, [layerTable]),
   el('p', { class: 'muted small sk-foot' }, [
@@ -1414,6 +1580,7 @@ function render(): void {
   mirrorBtn.hidden = !st.doc.symmetric && isSymmetric(st.rows);
   renderMetrics();
   renderAdvice();
+  renderZones();
   renderTable();
   renderVias();
   renderPress();

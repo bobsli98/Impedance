@@ -8,12 +8,12 @@ import { sanitize } from '../app/paramDefs';
 import { sanitizeVia } from '../via/store';
 import { DEFAULT_VIA } from '../via/defaults';
 import { quickStackup, type Stackup } from './stackup';
-import { applyLink, viaStack, remapLayers, type TraceProfile, type ViaProfile, type XtalkProfile } from './project';
+import { applyLink, viaStack, remapLayers, type LinkedValues, type TraceProfile, type ViaProfile, type XtalkProfile } from './project';
 import type { XParams } from '../xtalk/types';
 import { DEFAULT_X, sanitizeX } from '../xtalk/geometry';
 
 /** Parameters of a trace profile as computed: repaired, its link applied with the current stackup. */
-export function traceEffective(t: TraceProfile, shared: Stackup): { params: Params; idx: number | null; idx2?: number; error?: string } {
+export function traceEffective(t: TraceProfile, shared: Stackup): { params: Params; idx: number | null; idx2?: number; src?: LinkedValues['src']; error?: string } {
   const p: Params = { ...DEFAULT_PARAMS, ...t.params };
   sanitize(p);
   if (!t.link) return { params: p, idx: null };
@@ -29,7 +29,7 @@ export function viaEffective(v: Pick<ViaProfile, 'params' | 'mode' | 'quick' | '
 }
 
 /** Parameters of a crosstalk profile as computed: repaired, its link applied with the current stackup. */
-export function xtalkEffective(x: Pick<XtalkProfile, 'params' | 'link' | 'overrides'>, shared: Stackup): { params: XParams; idx: number | null; idx2?: number; error?: string } {
+export function xtalkEffective(x: Pick<XtalkProfile, 'params' | 'link' | 'overrides'>, shared: Stackup): { params: XParams; idx: number | null; idx2?: number; src?: LinkedValues['src']; error?: string } {
   const p = sanitizeX({ ...DEFAULT_X, ...x.params });
   // the neighbouring layer takes two layers (an older profile may link one)
   if (!x.link || (p.topology === 'broadside' && !x.link.pair)) return { params: p, idx: null };

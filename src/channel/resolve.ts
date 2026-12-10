@@ -189,10 +189,12 @@ export function resolveChannel(p: ChannelParams, prj: Pick<Project, 'traces' | '
         info.layerIn = info.layerOut = eff.idx;
         info.layerText = eff.idx2 !== undefined ? `${name(Math.min(eff.idx, eff.idx2))}/${name(Math.max(eff.idx, eff.idx2))}` : name(eff.idx);
       }
-      const lt = eff.idx !== null ? layerTand(shared, eff.idx, eff.idx2 ?? eff.idx) : null;
+      // losses from the build-up around the layer (rigid-flex: in the link's zone)
+      const src = eff.src;
+      const lt = src ? layerTand(src.stack, src.idx, src.idx2 ?? src.idx) : null;
       info.tand = lt ?? p.tand;
       info.tandFrom = lt !== null ? 'stack' : 'channel';
-      const tands = eff.idx !== null && lt !== null ? traceTands(shared, eff.params.topology, eff.idx, eff.idx2, lt) : uniformTands(info.tand);
+      const tands = src && lt !== null ? traceTands(src.stack, eff.params.topology, src.idx, src.idx2, lt) : uniformTands(info.tand);
       info.input = { kind: 'trace', key: traceKey(eff.params), params: eff.params, tand: info.tand, tands, len: el.len };
       if (el.xt) {
         const x = (prj.xtalks ?? []).find((q) => q.id === el.xt!.ref);

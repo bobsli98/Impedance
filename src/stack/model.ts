@@ -6,7 +6,7 @@
 
 import {
   partsEquivalent, sanitizeStackup, presetStackup, STACK_PRESETS, MASK_COLORS, dielTypeOf, DOC_DEFAULTS, isPressable, fillOf,
-  type Stackup, type StackPart, type PartType, type StackDoc, type StackVia, type PressCycle, type CopperLayer, type DielLayer,
+  type Stackup, type StackPart, type PartType, type StackDoc, type StackVia, type PressCycle, type CopperLayer, type DielLayer, type StackZone, type ExtraPart,
 } from '../suite/stackup';
 import { tl, dec } from '../i18n';
 
@@ -31,12 +31,17 @@ export interface Row {
   plating?: number;
   /** the library material it came from */
   matId?: string;
+  /** rigid-flex: ids of the zones that do not have this layer */
+  out?: string[];
 }
 
 /** a layer as built: copper with its plating, pressed sheets with their pressed thickness (hNom: before) */
 export type EffRow = Row & { hNom?: number };
 
-export type TabDoc = Omit<StackDoc, 'top' | 'bot'>;
+/** a zone of a rigid-flex board; which layers it has the rows say (Row.out) */
+export type Zone = Omit<StackZone, 'out'>;
+
+export type TabDoc = Omit<StackDoc, 'top' | 'bot' | 'zones' | 'extra'> & { zones?: Zone[] };
 
 export interface TabState {
   preset: string;
@@ -103,10 +108,80 @@ export function flatten(s: Stackup): TabState {
     for (const p of ps) rows.push(partRow(p, pressed));
   });
   for (const p of s.doc?.bot ?? []) rows.push(partRow(p, pressed));
-  const doc = s.doc ? { ...s.doc } : { ...emptyDoc(), symmetric: isSymmetric(rows) };
-  delete (doc as Partial<StackDoc>).top;
-  delete (doc as Partial<StackDoc>).bot;
-  return { preset: s.preset, rows, doc: doc as TabDoc };
+  // rigid-flex: the sheets of the other zones below the layer they follow, and where each layer is missing
+  const zones = s.doc?.zones && s.doc.zones.length >= 2 ? s.doc.zones : null;
+  if (zones) {
+    const extra = new Set<string>();
+    for (const e of s.doc!.extra ?? []) {
+      const k = e.after ? rows.findIndex((r) => r.id === e.after) : -1;
+      if (e.after && k < 0) continue;
+      const { after: _a, ...p } = e;
+      rows.splice(k + 1, 0, partRow(p, pressed));
+      extra.add(p.id);
+    }
+    for (const r of rows) {
+      const out = zones.filter((z, k) => (k ? z.out.includes(r.id) : extra.has(r.id))).map((z) => z.id);
+      if (out.length) r.out = out;
+    }
+  }
+  let doc: TabDoc;
+  if (s.doc) {
+    const { top: _t, bot: _b, extra: _e, zones: _z, ...rest } = s.doc;
+    doc = rest;
+  } else doc = { ...emptyDoc(), symmetric: isSymmetric(rows) };
+  if (zones) doc.zones = zones.map(({ id, name, flex }) => ({ id, name, flex }));
+  return { preset: s.preset, rows, doc };
+}
+
+// ------------------------------------------------------------------ zones (rigid-flex)
+/** the zones of a list: none for one build-up, else two or more, the first with all copper */
+export const zonesOf = (doc: { zones?: Zone[] }): Zone[] => (doc.zones && doc.zones.length >= 2 ? doc.zones : []);
+export const inZone = (r: Row, zone: string): boolean => !r.out?.includes(zone);
+/** the first zone, the one the tools compute with (null: one build-up) */
+export const mainZone = (doc: { zones?: Zone[] }): Zone | null => zonesOf(doc)[0] ?? null;
+
+/** the list of one zone as a list of its own (no zones) */
+export function zoneState(st: TabState, zone: string): TabState {
+  const rows = st.rows.filter((r) => inZone(r, zone)).map(({ out: _o, ...r }) => r);
+  const { zones: _z, ...doc } = st.doc;
+  return { ...st, rows, doc };
+}
+
+/** the build-up the tools compute with: the first zone, or the list itself */
+export function mainState(st: TabState): TabState {
+  const z = mainZone(st.doc);
+  return z ? zoneState(st, z.id) : st;
+}
+
+/**
+ * A new layer takes the zones of the layers around it: missing in a zone
+ * where the nearest layers above and below (that are not new) are both
+ * missing. Copper always belongs to the first zone.
+ */
+export function inheritZones(rows: Row[], ids: Set<string>, zones: Zone[]): Row[] {
+  if (zones.length < 2) return rows;
+  return rows.map((r, i) => {
+    if (!ids.has(r.id)) return r;
+    let a = i - 1, b = i + 1;
+    while (a >= 0 && ids.has(rows[a].id)) a--;
+    while (b < rows.length && ids.has(rows[b].id)) b++;
+    const up = rows[a]?.out ?? (rows[a] ? [] : null), dn = rows[b]?.out ?? (rows[b] ? [] : null);
+    let out = up && dn ? up.filter((z) => dn.includes(z)) : (up ?? dn ?? []);
+    if (isCopper(r.type)) out = out.filter((z) => z !== zones[0].id);
+    const n: Row = { ...r };
+    if (out.length) n.out = out;
+    else delete n.out;
+    return n;
+  });
+}
+
+/** put a layer into a zone or take it out (new list) */
+export function setInZone(rows: Row[], i: number, zone: string, on: boolean, symmetric: boolean): Row[] {
+  const out = (rows[i].out ?? []).filter((z) => z !== zone);
+  if (!on) out.push(zone);
+  const next = setField(rows, i, 'out', out.length ? out : undefined, symmetric);
+  for (const r of next) if (!r.out?.length) delete r.out;
+  return next;
 }
 
 const toPart = (r: EffRow): StackPart => {
@@ -154,8 +229,21 @@ export function pressLoss(rows: Row[]): Map<number, number> {
   return loss;
 }
 
-/** the layers as built: copper with plating; when pressing counts, prepreg and adhesive thinner (never below a fifth) */
-export function effectiveRows(st: Pick<TabState, 'rows'> & { doc: Pick<TabDoc, 'pressed'> }): EffRow[] {
+/**
+ * The layers as built: copper with plating; when pressing counts, prepreg
+ * and adhesive thinner (never below a fifth). Rigid-flex: each zone pressed
+ * as it is built; a layer of several zones as in the first of them.
+ */
+export function effectiveRows(st: Pick<TabState, 'rows'> & { doc: Pick<TabDoc, 'pressed' | 'zones'> }): EffRow[] {
+  const zones = zonesOf(st.doc);
+  if (!zones.length) return effectiveList(st.rows, st.doc.pressed);
+  const by = new Map<string, EffRow>();
+  for (const z of zones) for (const e of effectiveList(st.rows.filter((r) => inZone(r, z.id)), st.doc.pressed)) if (!by.has(e.id)) by.set(e.id, e);
+  return st.rows.map((r) => by.get(r.id) ?? { ...r });
+}
+
+function effectiveList(rows: Row[], pressed: boolean): EffRow[] {
+  const st = { rows, doc: { pressed } };
   const loss = st.doc.pressed ? pressLoss(st.rows) : new Map<number, number>();
   return st.rows.map((r, i) => {
     if (isCopper(r.type)) return { ...r, h: Math.round(cuT(r) * 1e6) / 1e6 };
@@ -176,10 +264,10 @@ export function renumberRows(rows: Row[]): void {
     }
 }
 
-/** why a list is no build-up, or null */
-export function checkRows(rows: Row[]): string | null {
+/** why a list is no build-up, or null (`minCu`: a zone of a rigid-flex board may have one copper layer) */
+export function checkRows(rows: Row[], minCu = 2): string | null {
   const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
-  if (cuIdx.length < 2) return tl('Der Aufbau braucht mindestens zwei Kupferlagen');
+  if (cuIdx.length < minCu) return minCu > 1 ? tl('Der Aufbau braucht mindestens zwei Kupferlagen') : tl('Die Zone braucht mindestens eine Kupferlage');
   if (cuIdx.length > 40) return tl('Höchstens 40 Kupferlagen');
   for (let k = 0; k + 1 < cuIdx.length; k++) {
     const between = rows.slice(cuIdx[k] + 1, cuIdx[k + 1]);
@@ -190,9 +278,27 @@ export function checkRows(rows: Row[]): string | null {
   return null;
 }
 
-/** the shared stackup of a list (call checkRows first) */
+/** why a list (with its zones) is no build-up, or null */
+export function checkState(st: Pick<TabState, 'rows' | 'doc'>): string | null {
+  const zones = zonesOf(st.doc);
+  if (!zones.length) return checkRows(st.rows);
+  const z0 = zones[0];
+  for (const [i, r] of st.rows.entries()) {
+    if (isCopper(r.type) && !inZone(r, z0.id)) return tl`${r.name}: jede Kupferlage gehört zur ersten Zone „${z0.name}“ (mit der die Werkzeuge rechnen)`;
+    if (!zones.some((z) => inZone(r, z.id))) return tl`${rowName(r, i)} gehört zu keiner Zone`;
+  }
+  for (const [k, z] of zones.entries()) {
+    const bad = checkRows(st.rows.filter((r) => inZone(r, z.id)), k ? 1 : 2);
+    if (bad) return `${z.name}: ${bad}`;
+  }
+  return null;
+}
+
+/** the shared stackup of a list (call checkState first) */
 export function unflatten(st: TabState): Stackup {
-  const rows = effectiveRows(st);
+  const zones = zonesOf(st.doc);
+  const all = effectiveRows(st);
+  const rows = zones.length ? all.filter((r) => inZone(r, zones[0].id)) : all;
   const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
   const cu: CopperLayer[] = cuIdx.map((i) => {
     const r = rows[i];
@@ -207,11 +313,17 @@ export function unflatten(st: TabState): Stackup {
     const parts = rows.slice(cuIdx[k] + 1, cuIdx[k + 1]).map(toPart);
     diel.push({ ...partsEquivalent(parts), parts });
   }
+  const { zones: _z, ...rest } = st.doc;
   const doc: StackDoc = {
-    ...st.doc,
+    ...rest,
     top: rows.slice(0, cuIdx[0]).map(toPart),
     bot: rows.slice(cuIdx[cuIdx.length - 1] + 1).map(toPart),
   };
+  if (zones.length) {
+    doc.zones = zones.map((z, k) => ({ ...z, out: k ? all.filter((r) => !inZone(r, z.id)).map((r) => r.id) : [] }));
+    // the sheets the first zone does not have, each below the layer before it in the list of all layers
+    doc.extra = all.flatMap((r, i): ExtraPart[] => (inZone(r, zones[0].id) ? [] : [{ ...toPart(r), after: i ? all[i - 1].id : '' }]));
+  }
   return sanitizeStackup({ preset: st.preset, cu, diel, doc });
 }
 
@@ -250,12 +362,12 @@ export function isSymmetric(rows: Row[]): boolean {
   const n = rows.length;
   for (let i = 0; i < Math.floor(n / 2); i++) {
     const a = rows[i], b = rows[n - 1 - i];
-    if (a.type !== b.type || Math.abs(a.h - b.h) > 0.005) return false;
+    if (a.type !== b.type || Math.abs(a.h - b.h) > 0.005 || String(a.out ?? '') !== String(b.out ?? '')) return false;
   }
   return true;
 }
 
-const MIRRORED: (keyof Row)[] = ['type', 'h', 'er', 'tand', 'material', 'cloth', 'resin', 'plating', 'matId'];
+const MIRRORED: (keyof Row)[] = ['type', 'h', 'er', 'tand', 'material', 'cloth', 'resin', 'plating', 'matId', 'out'];
 
 /** copy the upper half onto the lower half (names and ids stay) */
 export function forceSymmetry(rows: Row[]): Row[] {
@@ -265,6 +377,7 @@ export function forceSymmetry(rows: Row[]): Row[] {
     const a = out[i], b = out[n - 1 - i];
     const wasCu = isCopper(b.type);
     for (const k of MIRRORED) (b as unknown as Record<string, unknown>)[k] = a[k];
+    if (!b.out) delete b.out;
     if (!wasCu && isCopper(b.type)) b.name = '';
   }
   renumberRows(out);
@@ -487,8 +600,10 @@ export interface Metrics {
   targetDev: number | null;
 }
 
-/** aspect ratio of each via: depth through the layers as built over the drill */
-export function viaRatios(st: TabState, eff = effectiveRows(st)): { via: StackVia; ar: number; limit: number }[] {
+/** aspect ratio of each via: depth through the layers as built over the drill (rigid-flex: in the first zone) */
+export function viaRatios(st0: TabState): { via: StackVia; ar: number; limit: number }[] {
+  const st = mainState(st0);
+  const eff = effectiveRows(st);
   const out: { via: StackVia; ar: number; limit: number }[] = [];
   for (const v of st.doc.vias) {
     const a = eff.findIndex((r) => r.id === v.from), b = eff.findIndex((r) => r.id === v.to);
@@ -501,7 +616,9 @@ export function viaRatios(st: TabState, eff = effectiveRows(st)): { via: StackVi
   return out;
 }
 
-export function metrics(st: TabState): Metrics {
+/** key figures of the build-up the tools compute with (rigid-flex: the first zone) */
+export function metrics(st0: TabState): Metrics {
+  const st = mainState(st0);
   const eff = effectiveRows(st);
   let hd = 0, he = 0;
   for (const r of eff)
@@ -510,7 +627,7 @@ export function metrics(st: TabState): Metrics {
       he += r.h * r.er;
     }
   let ar: Metrics['ar'] = null, worst = -Infinity;
-  for (const x of viaRatios(st, eff))
+  for (const x of viaRatios(st))
     if (x.ar / x.limit > worst) {
       worst = x.ar / x.limit;
       ar = { ar: x.ar, limit: x.limit, ok: x.ar <= x.limit, via: x.via.name };
@@ -540,39 +657,127 @@ export interface Advice {
   text: string;
 }
 
-/** advice that never blocks an edit */
+/** usual smallest static bend radius over the flex thickness by copper layers (IPC-2223 as fabricators quote it; values differ) */
+export const bendFactor = (nCu: number): number => (nCu <= 1 ? 6 : nCu === 2 ? 12 : 24);
+
+/** what a zone is like: its thickness as built, its copper, for a flex zone the bend radius as a guide */
+export interface ZoneSummary {
+  zone: Zone;
+  total: number;
+  copper: number;
+  signals: number;
+  planes: number;
+  /** smallest static bend radius (mm), flex zones only */
+  bend: number | null;
+}
+
+export function zoneSummaries(st: TabState): ZoneSummary[] {
+  return zonesOf(st.doc).map((zone) => {
+    const eff = effectiveRows(zoneState(st, zone.id));
+    const total = eff.reduce((a, r) => a + r.h, 0);
+    const copper = eff.filter((r) => isCopper(r.type)).length;
+    return {
+      zone, total, copper,
+      signals: eff.filter((r) => r.type === 'signal').length,
+      planes: eff.filter((r) => r.type === 'plane').length,
+      bend: zone.flex ? bendFactor(copper) * total : null,
+    };
+  });
+}
+
+/** advice that never blocks an edit (rigid-flex: per zone, with its name in front) */
 export function advice(st: TabState): Advice[] {
-  const rows = st.rows, w: Advice[] = [];
-  const warn = (text: string) => w.push({ level: 'warn', text });
-  const info = (text: string) => w.push({ level: 'info', text });
-  const n = rows.length;
+  const zones = zonesOf(st.doc);
+  const pos = new Map(st.rows.map((r, i) => [r.id, i]));
+  const name = (r: Row) => rowName(r, pos.get(r.id) ?? 0);
+  const w: Advice[] = [...symmetryAdvice(st)];
+  if (!zones.length) {
+    const flex = !st.rows.some((r) => hasWeave(r.type));
+    w.push(...buildAdvice(st.rows, flex, name), ...mainAdvice(st, name));
+    if (flex) w.push(...bendAdvice(effectiveRows(st)));
+    return w;
+  }
+  zones.forEach((z, k) => {
+    const zs = zoneState(st, z.id);
+    const list = [...buildAdvice(zs.rows, z.flex, name), ...(k ? [] : mainAdvice(zs, name)), ...(z.flex ? flexAdvice(zs.rows, name) : [])];
+    if (z.flex) list.push(...bendAdvice(effectiveRows(zs)));
+    w.push(...list.map((a) => ({ ...a, text: `${z.name}: ${a.text}` })));
+  });
+  return w;
+}
+
+/** symmetric editing on although the halves do not match */
+function symmetryAdvice(st: TabState): Advice[] {
+  const rows = st.rows, n = rows.length, w: Advice[] = [];
   if (st.doc.symmetric)
     for (let i = 0; i < Math.floor(n / 2); i++) {
       const a = rows[i], b = rows[n - 1 - i];
-      if (a.type !== b.type) warn(tl`Symmetrie ist an, aber ${rowName(a, i)} (${typeLabel(a.type)}) spiegelt nicht ${rowName(b, n - 1 - i)} (${typeLabel(b.type)})`);
+      if (a.type !== b.type) w.push({ level: 'warn', text: tl`Symmetrie ist an, aber ${rowName(a, i)} (${typeLabel(a.type)}) spiegelt nicht ${rowName(b, n - 1 - i)} (${typeLabel(b.type)})` });
     }
-  for (let i = 0; i + 1 < n; i++)
+  return w;
+}
+
+/** the order of the sheets: cores next to each other, outer copper of a rigid build-up without solder mask */
+function buildAdvice(rows: Row[], flex: boolean, name: (r: Row) => string): Advice[] {
+  const w: Advice[] = [];
+  const warn = (text: string) => w.push({ level: 'warn', text });
+  for (let i = 0; i + 1 < rows.length; i++)
     if (rows[i].type === 'core' && rows[i + 1].type === 'core')
-      warn(tl`Zwei Cores aneinander: ${rowName(rows[i], i)} und ${rowName(rows[i + 1], i + 1)} (ungewöhnlich, Cores werden mit Prepreg verpresst)`);
+      warn(tl`Zwei Cores aneinander: ${name(rows[i])} und ${name(rows[i + 1])} (ungewöhnlich, Cores werden mit Prepreg verpresst)`);
   const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
-  const rigid = rows.some((r) => hasWeave(r.type));
-  if (rigid && cuIdx.length) {
+  if (!flex && rows.some((r) => hasWeave(r.type)) && cuIdx.length) {
     const first = cuIdx[0], last = cuIdx[cuIdx.length - 1];
-    if (!rows.slice(0, first).some((r) => r.type === 'mask')) warn(tl`Die äußere Kupferlage ${rowName(rows[first], first)} hat keinen Lötstopplack darüber`);
-    if (!rows.slice(last + 1).some((r) => r.type === 'mask')) warn(tl`Die äußere Kupferlage ${rowName(rows[last], last)} hat keinen Lötstopplack darunter`);
+    if (!rows.slice(0, first).some((r) => r.type === 'mask')) warn(tl`Die äußere Kupferlage ${name(rows[first])} hat keinen Lötstopplack darüber`);
+    if (!rows.slice(last + 1).some((r) => r.type === 'mask')) warn(tl`Die äußere Kupferlage ${name(rows[last])} hat keinen Lötstopplack darunter`);
   }
+  return w;
+}
+
+/** a flex zone: no glass, the outer copper covered */
+function flexAdvice(rows: Row[], name: (r: Row) => string): Advice[] {
+  const w: Advice[] = [];
+  const glass = rows.filter((r) => hasWeave(r.type));
+  if (glass.length) w.push({ level: 'warn', text: tl`Flexibel, aber mit glasverstärkten Lagen (${glass.map(name).join(', ')}): Prepreg und Core brechen beim Biegen – in der Flexzone nur Polyimid und Kleber` });
+  const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
+  if (cuIdx.length) {
+    const bare = [];
+    if (!rows.slice(0, cuIdx[0]).some((r) => isDielectric(r.type))) bare.push(rows[cuIdx[0]]);
+    const last = cuIdx[cuIdx.length - 1];
+    if (!rows.slice(last + 1).some((r) => isDielectric(r.type))) bare.push(rows[last]);
+    for (const r of new Set(bare)) w.push({ level: 'warn', text: tl`${name(r)} liegt offen: Coverlay (Polyimid mit Kleber) oder flexiblen Lötstopplack vorsehen` });
+  }
+  return w;
+}
+
+/** the bend radius a flex build-up needs, as a guide */
+function bendAdvice(eff: EffRow[]): Advice[] {
+  const n = eff.filter((r) => isCopper(r.type)).length;
+  const t = eff.reduce((a, r) => a + r.h, 0);
+  if (!n || !(t > 0)) return [];
+  const k = bendFactor(n);
+  return [{
+    level: 'info',
+    text: tl`Biegeradius statisch mindestens etwa ${k} × ${dec(t.toFixed(3))} mm = ${dec((k * t).toFixed(2))} mm (Richtwert für ${n} Kupferlagen nach IPC-2223; dynamisch deutlich mehr, Hersteller fragen)`,
+  }];
+}
+
+/** what concerns the build-up the tools compute with: vias, resin, thickness, plating, glass weave, references */
+function mainAdvice(st: TabState, name: (r: Row) => string): Advice[] {
+  const rows = st.rows, w: Advice[] = [];
+  const warn = (text: string) => w.push({ level: 'warn', text });
+  const info = (text: string) => w.push({ level: 'info', text });
+  const cuIdx = rows.map((r, i) => (isCopper(r.type) ? i : -1)).filter((i) => i >= 0);
   for (const v of st.doc.vias) if (v.from === v.to) warn(tl`Via „${v.name}“: Start- und Endlage sind gleich`);
   if (stackedMicroviaRisk(st.doc.vias, rows))
     warn(tl('Gestapelte Microvias: Risiko von Rissen an den Grenzflächen und schlechter Füllung – IPC-6012 und die Grenzen des Herstellers prüfen'));
-  const eff = effectiveRows(st);
-  for (const x of viaRatios(st, eff))
+  for (const x of viaRatios(st))
     if (x.ar > x.limit) warn(tl`Via „${x.via.name}“: Aspektverhältnis ${dec(String(Math.round(x.ar * 100) / 100))} : 1 über der üblichen Grenze ${dec(String(x.limit))} : 1`);
   // resin: the copper gaps a prepreg fills against the resin it brings
   for (const [k, l] of pressLoss(rows)) {
     const r = rows[k];
     const rc = parseFloat(r.resin) > 0 && parseFloat(r.resin) < 100 ? parseFloat(r.resin) / 100 : 0.6;
     if (l > 0.5 * rc * r.h)
-      warn(tl`Wenig Harz: ${rowName(r, k)} füllt ${µm(l)} Kupferzwischenräume mit etwa ${µm(rc * r.h)} Harz – dickeres oder harzreicheres Prepreg wählen oder beim Hersteller nachfragen`);
+      warn(tl`Wenig Harz: ${name(r)} füllt ${µm(l)} Kupferzwischenräume mit etwa ${µm(rc * r.h)} Harz – dickeres oder harzreicheres Prepreg wählen oder beim Hersteller nachfragen`);
   }
   const m = metrics(st);
   if (m.targetDev !== null && Math.abs(m.targetDev) > st.doc.targetTol)
@@ -600,7 +805,7 @@ export function advice(st: TabState): Advice[] {
     for (let k = 1; k + 2 < cuIdx.length; k++) {
       const a = cuIdx[k], b = cuIdx[k + 1];
       if (rows[a].type === 'signal' && rows[b].type === 'signal')
-        info(tl`${rowName(rows[a], a)} und ${rowName(rows[b], b)} liegen ohne Ebene dazwischen nebeneinander: Leitungen auf beiden Lagen kreuzen statt parallel führen, sonst koppeln sie stark`);
+        info(tl`${name(rows[a])} und ${name(rows[b])} liegen ohne Ebene dazwischen nebeneinander: Leitungen auf beiden Lagen kreuzen statt parallel führen, sonst koppeln sie stark`);
     }
   if (open.size)
     info(tl`Signallagen an offenem Glasgewebe (${[...open].join(', ')}): bei schnellen differentiellen Paaren kann das Gewebe Laufzeitunterschiede machen – flaches Gewebe (z. B. 1067, 1078, 1086, 3313) oder schräge Leitungsführung erwägen`);
@@ -679,10 +884,43 @@ function flex4(): TabState {
   return stateOf('flex4', rows);
 }
 
+/**
+ * A 4-layer rigid-flex: a two-layer polyimide core (L2, L3) runs through
+ * both zones; the rigid zone adds an FR-4 core and no-flow prepreg with the
+ * outer layers on each side, the flex zone has coverlay on its core.
+ */
+function rigidFlex4(): TabState {
+  const u = used0();
+  const zr: Zone = { id: 'z1', name: tl('Starr'), flex: false }, zf: Zone = { id: 'z2', name: 'Flex', flex: true };
+  const R = [zf.id], F = [zr.id];
+  const cu = (name: string, type: 'signal' | 'plane', h: number, extra: Partial<Row> = {}): Row => ({ id: freshId(u, 'c'), name, ...defaultsOf(type), h, material: '', ...extra });
+  const rows: Row[] = [
+    sheet(u, 'mask', 0.02, { out: R }),
+    cu('L1_TOP', 'signal', 0.018, { plating: 0.02, out: R }),
+    sheet(u, 'core', 0.5, { er: 4.4, tand: 0.018, material: 'FR-4', cloth: '7628', resin: '43%', out: R }),
+    sheet(u, 'prepreg', 0.1, { er: 4.0, tand: 0.02, material: 'No-Flow Prepreg', cloth: '1080', resin: '', out: R }),
+    sheet(u, 'polyimide', 0.025, { material: 'Coverlay PI', out: F }),
+    sheet(u, 'adhesive', 0.025, { material: 'Coverlay adhesive', out: F }),
+    cu('L2_GND', 'plane', 0.018),
+    sheet(u, 'polyimide', 0.05, { er: 3.4, tand: 0.004, material: 'Polyimide (adhesiveless)' }),
+    cu('L3_FLEX', 'signal', 0.018),
+    sheet(u, 'adhesive', 0.025, { material: 'Coverlay adhesive', out: F }),
+    sheet(u, 'polyimide', 0.025, { material: 'Coverlay PI', out: F }),
+    sheet(u, 'prepreg', 0.1, { er: 4.0, tand: 0.02, material: 'No-Flow Prepreg', cloth: '1080', resin: '', out: R }),
+    sheet(u, 'core', 0.5, { er: 4.4, tand: 0.018, material: 'FR-4', cloth: '7628', resin: '43%', out: R }),
+    cu('L4_BOT', 'signal', 0.018, { plating: 0.02, out: R }),
+    sheet(u, 'mask', 0.02, { out: R }),
+  ];
+  const st = stateOf('rigid-flex4', rows, { name: 'Rigid-Flex 4-Layer', zones: [zr, zf] });
+  st.doc.vias = [{ id: 'v1', name: 'TH', from: rows[1].id, to: rows[13].id, drill: 0.3, kind: 'drilled', fill: 'none', stacked: false, capped: false }];
+  return st;
+}
+
 export const TAB_PRESETS: TabPreset[] = [
   ...STACK_PRESETS.map((p) => ({ id: p.id, label: p.label, make: () => withMask(p.id) })),
   { id: '4l-std', label: tl('4 Lagen 370HR · mit Via und Presszyklus (Beispiel)'), make: fourLayerStd },
   { id: 'flex4', label: tl('Flex 4 Lagen · Polyimid mit Kleber'), make: flex4 },
+  { id: 'rigid-flex4', label: tl('Starrflex 4 Lagen · Flexkern L2–L3'), make: rigidFlex4 },
 ];
 
 /** what one dielectric between two copper layers gives the other tools (rows as built: effectiveRows) */

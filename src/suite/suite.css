@@ -896,3 +896,22 @@ a.suite-link:hover {
   font-family: var(--font-num);
   color: var(--muted);
 }
+.lp-zones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.lp-zones[hidden] {
+  display: none;
+}
+/* phone: the values of a layer get their own line under name and line type */
+@media (max-width: 560px) {
+  .lp-row {
+    grid-template-columns: auto 1fr;
+    gap: 4px 12px;
+  }
+  .lp-dims {
+    grid-column: 1 / -1;
+  }
+}
