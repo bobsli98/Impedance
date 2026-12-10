@@ -1940,4 +1940,7 @@ export const EN: Record<string, string> = {
   "Zone „{0}“ gibt es im Lagenaufbau nicht mehr": "Zone “{0}” no longer exists in the stackup",
   "Zone (Starrflex):": "Zone (rigid-flex):",
   "Die Zone hat keine zwei Kupferlagen.": "The zone does not have two copper layers.",
+  "Die Zeichnung zeigt den geladenen Aufbau, bis du ihn übernimmst oder verwirfst": "The drawing shows the loaded stackup until you accept or discard it",
+  "Vorschau: geladener Aufbau": "Preview: loaded stackup",
+  "Die Zeichnung zeigt schon den geladenen Aufbau; Tabelle und Werkzeuge erst nach „Übernehmen“.": "The drawing already shows the loaded stackup; the table and the tools only after “Apply”.",
 };

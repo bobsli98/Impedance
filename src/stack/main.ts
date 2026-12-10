@@ -1367,6 +1367,7 @@ function renderImp(): void {
 // ------------------------------------------------------------------ drawing
 const canvas = el('canvas', { class: 'sk-canvas' }) as HTMLCanvasElement;
 const viewport = el('div', { class: 'sk-viewport' }, [canvas]);
+const previewTag = el('span', { class: 'sk-preview-tag', title: tl('Die Zeichnung zeigt den geladenen Aufbau, bis du ihn übernimmst oder verwirfst') }, [tl('Vorschau: geladener Aufbau')]);
 let hits: HitBox[] = [];
 let drawQueued = false;
 function drawSoon(): void {
@@ -1378,7 +1379,12 @@ function drawSoon(): void {
   });
 }
 function draw(): void {
-  hits = drawStack(canvas, { st, view: ui.view, unit: ui.unit, hovered: hovered ?? selected, width: viewport.clientWidth });
+  // while a loaded build-up waits for "Übernehmen", the drawing previews it (not clickable)
+  if (incoming) {
+    drawStack(canvas, { st: incoming.state, view: ui.view, unit: ui.unit, hovered: null, width: viewport.clientWidth });
+    hits = [];
+  } else hits = drawStack(canvas, { st, view: ui.view, unit: ui.unit, hovered: hovered ?? selected, width: viewport.clientWidth });
+  previewTag.hidden = !incoming;
 }
 function setHover(id: string | null): void {
   if (hovered === id) return;
@@ -1513,7 +1519,7 @@ const REMARKS_TEMPLATE = () =>
 - `;
 
 const preview = el('section', { class: 'sk-preview' }, [
-  el('div', { class: 'sk-sec-head' }, [el('span', { class: 'sk-sec-title' }, [tl('Zeichnung')]), el('div', { class: 'tb-spacer' }), maskSel, fitT.root, compactT.root, lightT.root, pngBtn]),
+  el('div', { class: 'sk-sec-head' }, [el('span', { class: 'sk-sec-title' }, [tl('Zeichnung')]), previewTag, el('div', { class: 'tb-spacer' }), maskSel, fitT.root, compactT.root, lightT.root, pngBtn]),
   colBar,
   viewport,
   el('div', { class: 'sk-remarks-box' }, [
@@ -1669,7 +1675,9 @@ function acceptIncoming(): void {
   if (!incoming) return;
   const { state, imp } = incoming;
   if (imp) {
-    Object.assign(ui.view, imp.view);
+    // "Breite anpassen" belongs to this screen, not to the file
+    const { fit: _fit, ...view } = imp.view;
+    Object.assign(ui.view, view);
     if (imp.library) {
       lib = { lib: imp.library, pinned: imp.pinned ?? imp.library.slice(0, 12).map((m) => m.id) };
       saveLibrary(lib);
@@ -1690,6 +1698,7 @@ function acceptIncoming(): void {
 
 function renderCmp(): void {
   cmpPanel.hidden = !incoming;
+  drawSoon();
   if (!incoming) return;
   const c = compareStates(st, incoming.state);
   const dev = (a: number, b: number) => (a > 0 ? ((b - a) / a) * 100 : 0);
@@ -1732,6 +1741,8 @@ function renderCmp(): void {
       c.cuA === c.cuB
         ? tl('Vergleich mit dem aktuellen Aufbau: Kupfer wie gefertigt und was die Werkzeuge zwischen den Kupferlagen rechnen. Abweichungen über 2 % gelb.')
         : tl`Der geladene Aufbau hat ${c.cuB} Kupferlagen, der aktuelle ${c.cuA}: nur die Gesamtdicke ist vergleichbar.`,
+      ' ',
+      tl('Die Zeichnung zeigt schon den geladenen Aufbau; Tabelle und Werkzeuge erst nach „Übernehmen“.'),
     ]),
     el('div', { class: 'sk-scroll' }, [
       el('table', { class: 'sk-table sk-cmp-t' }, [
