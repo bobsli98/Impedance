@@ -10,7 +10,7 @@ import { ViaBottom } from './ui/bottom';
 import { openStackupEditor } from '../suite/stackupEditor';
 import { suiteNav } from '../suite/nav';
 import { DEFAULT_QUICK, layerZ, loadStackup, sanitizeQuick, STACK_STORAGE_KEY } from '../suite/stackup';
-import { newId, viaAutoName, viaKey, deviation, traceName, loadProject, PROJECT_KEY, type ViaProfile } from '../suite/project';
+import { newId, viaAutoName, viaKey, deviation, traceName, traceIsDiff, loadProject, PROJECT_KEY, type ViaProfile } from '../suite/project';
 import { takeHandoff, viaHandoff, handoffHref } from '../suite/handoff';
 import { NextSteps } from '../ui/nextSteps';
 import { ProfileBook } from '../suite/profiles';
@@ -60,8 +60,10 @@ function stateKey(st: ViaState, shared = loadStackup()): string {
   const q = sanitizeQuick(st.quick);
   return JSON.stringify([st.mode, st.mode === 'quick' ? q : null, viaEffective({ ...st, quick: q }, shared).params]);
 }
-const handoff = fromTrace ? viaHandoff(fromTrace, loadProject(), loadStackup()) : null;
-if (handoff) {
+/** a profile of this tool made from a trace profile (or the one made from it before) */
+function fromTraceProfile(traceId: string, startup: boolean): boolean {
+  const handoff = viaHandoff(traceId, loadProject(), loadStackup());
+  if (!handoff) return false;
   book.put(handoff.profile);
   loadProfile(handoff.profile);
   const name = traceName(handoff.trace, loadStackup());
@@ -73,7 +75,12 @@ if (handoff) {
         : handoff.profile.mode === 'shared'
           ? tl`Via für „${name}“: Lage, Leiterbreite und Impedanz übernommen.`
           : tl`Via für „${name}“: Leiterbreite, Impedanz und εr übernommen, auf einer Schnell-Platine. Ist die Leiterbahn mit einer Lage verknüpft, startet das Via im echten Lagenaufbau.`;
-  setTimeout(() => toast(msg, 'ok', handoff.how === 'same' ? 3000 : 7000), 400);
+  if (startup) setTimeout(() => toast(msg, 'ok', handoff.how === 'same' ? 3000 : 7000), 400);
+  else toast(msg, 'ok', handoff.how === 'same' ? 3000 : 7000);
+  return true;
+}
+if (fromTrace && fromTraceProfile(fromTrace, true)) {
+  // shown as handed over
 } else {
   const a = book.active;
   if (!a) {
@@ -351,8 +358,18 @@ const tabs = new ProfileTabs(
       else tabs.render();
     },
     openProject: () => openProject(),
+    sources: () => {
+      const s = loadStackup();
+      return loadProject().traces.map((t) => ({ id: t.id, label: traceName(t, s), sub: tl`${traceIsDiff(t.params) ? 'Diff' : 'Single'} · Ziel ${fmt(traceIsDiff(t.params) ? t.targetDiff : t.target, 4)} Ω` }));
+    },
+    fromSource: (id) => {
+      book.flush();
+      if (fromTraceProfile(id, false)) tabs.render();
+      else toast(tl('Das Leiterbahn-Profil gibt es nicht mehr'), 'err');
+    },
   },
   tl('Via-Profile'),
+  { button: tl('Aus Leiterbahn …'), title: tl('Ein Profil aus einem Leiterbahn-Profil des Projekts machen (Lage, Leiterbreite, Impedanz), oder das schon daraus gemachte öffnen'), head: tl('Leiterbahn-Profil übernehmen') },
 );
 
 /** a stored result belongs to the profile's current inputs */

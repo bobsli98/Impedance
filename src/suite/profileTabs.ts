@@ -24,6 +24,9 @@ export interface TabActions {
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
   openProject: () => void;
+  /** profiles of an earlier tool this one can start from (e.g. the trace profiles) */
+  sources?: () => { id: string; label: string; sub: string }[];
+  fromSource?: (id: string) => void;
 }
 
 export class ProfileTabs {
@@ -31,12 +34,14 @@ export class ProfileTabs {
   private strip: HTMLElement;
   private menu: HTMLElement;
   private menuFor = '';
+  private srcBtn: HTMLButtonElement | null = null;
+  private srcMenu: HTMLElement | null = null;
   private editing = '';
   /** on a phone or tablet, the result of the profile while its strip is scrolled away */
   private float: HTMLElement;
   private away = false;
 
-  constructor(private a: TabActions, what: string) {
+  constructor(private a: TabActions, what: string, source?: { button: string; title: string; head: string }) {
     this.strip = el('div', { class: 'ptabs-strip', role: 'tablist', 'aria-label': what });
     const add = el('button', { type: 'button', class: 'ptab-add', title: tl('Neues Profil (Kopie des aktuellen)'), onclick: () => a.add() }, [
       '+',
@@ -55,7 +60,34 @@ export class ProfileTabs {
     document.addEventListener('click', (e) => {
       if (!this.menu.contains(e.target as Node)) this.hideMenu();
     });
-    this.root = el('div', { class: 'ptabs' }, [el('span', { class: 'ptabs-label' }, [tl('Profile')]), this.strip, add, el('div', { class: 'tb-spacer' }), proj, this.menu]);
+    const extra: HTMLElement[] = [];
+    if (source && a.sources && a.fromSource) {
+      const pick = a.fromSource;
+      this.srcMenu = el('div', { class: 'menu ptab-menu ptab-src-menu hidden' });
+      this.srcBtn = el('button', { type: 'button', class: 'ptab-add ptab-from', title: source.title }, [el('span', { class: 'ptab-add-label' }, [source.button])]) as HTMLButtonElement;
+      const srcMenu = this.srcMenu;
+      this.srcBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!srcMenu.classList.contains('hidden')) return srcMenu.classList.add('hidden');
+        const list = a.sources!();
+        srcMenu.replaceChildren(
+          el('div', { class: 'ptab-src-head' }, [source.head]),
+          ...list.map((x) =>
+            el('button', { type: 'button', onclick: () => (srcMenu.classList.add('hidden'), pick(x.id)) }, [el('span', { class: 'ptab-src-name' }, [x.label]), el('span', { class: 'ptab-src-sub' }, [x.sub])]),
+          ),
+        );
+        const r = this.srcBtn!.getBoundingClientRect(), R = this.root.getBoundingClientRect();
+        srcMenu.style.top = `${r.bottom - R.top + 4}px`;
+        srcMenu.classList.remove('hidden');
+        // under the button, but inside the strip (phone)
+        srcMenu.style.left = `${Math.max(0, Math.min(r.left - R.left, R.width - srcMenu.offsetWidth))}px`;
+      });
+      document.addEventListener('click', (e) => {
+        if (!srcMenu.contains(e.target as Node)) srcMenu.classList.add('hidden');
+      });
+      extra.push(this.srcBtn, srcMenu);
+    }
+    this.root = el('div', { class: 'ptabs' }, [el('span', { class: 'ptabs-label' }, [tl('Profile')]), this.strip, add, ...extra, el('div', { class: 'tb-spacer' }), proj, this.menu]);
     this.float = el('button', { type: 'button', class: 'ptabs-float hidden', title: tl('Nach oben zum Ergebnis'), onclick: () => this.root.scrollIntoView({ behavior: 'smooth', block: 'start' }) });
     document.body.append(this.float);
     new IntersectionObserver(([e]) => {
@@ -66,6 +98,7 @@ export class ProfileTabs {
 
   render(): void {
     if (this.editing) return;
+    if (this.srcBtn) this.srcBtn.hidden = !this.a.sources!().length;
     const items = this.a.items();
     const active = this.a.active();
     // with one profile the strip stays quiet: who only calculates sees no tab bar

@@ -22,7 +22,7 @@ import type { Colormap } from '../app/store';
 import { suiteNav } from '../suite/nav';
 import { ProfileBook } from '../suite/profiles';
 import { ProfileTabs } from '../suite/profileTabs';
-import { newId, xtalkName, xtalkKey, traceName, loadProject, PROJECT_KEY, LINK_LABEL, linkLabel, type XtalkProfile } from '../suite/project';
+import { newId, xtalkName, xtalkKey, traceName, traceIsDiff, loadProject, PROJECT_KEY, LINK_LABEL, linkLabel, type XtalkProfile } from '../suite/project';
 import { takeHandoff, xtalkHandoff, handoffHref } from '../suite/handoff';
 import { NextSteps } from '../ui/nextSteps';
 import { xtalkSummary } from '../suite/summaries';
@@ -59,8 +59,10 @@ function loadProfile(p: XtalkProfile): void {
   store.loadState(p, p.id);
   store.setUI({ limit: p.limit, metric: p.metric });
 }
-const handoff = fromTrace ? xtalkHandoff(fromTrace, loadProject(), loadStackup()) : null;
-if (handoff) {
+/** a profile of this tool made from a trace profile (or the one made from it before) */
+function fromTraceProfile(traceId: string, startup: boolean): boolean {
+  const handoff = xtalkHandoff(traceId, loadProject(), loadStackup());
+  if (!handoff) return false;
   book.put(handoff.profile);
   loadProfile(handoff.profile);
   const name = traceName(handoff.trace, loadStackup());
@@ -70,7 +72,12 @@ if (handoff) {
       : handoff.how === 'same'
         ? tl`Crosstalk mit „${name}“`
         : tl`Crosstalk mit „${name}“ als Aggressor. Abstand D = 2·W als Start – „Abstand finden“ sucht den kleinsten für deinen Grenzwert.`;
-  setTimeout(() => toast(msg, 'ok', handoff.how === 'same' ? 3000 : 7000), 400);
+  if (startup) setTimeout(() => toast(msg, 'ok', handoff.how === 'same' ? 3000 : 7000), 400);
+  else toast(msg, 'ok', handoff.how === 'same' ? 3000 : 7000);
+  return true;
+}
+if (fromTrace && fromTraceProfile(fromTrace, true)) {
+  // shown as handed over
 } else {
   const a = book.active;
   if (!a) {
@@ -379,8 +386,18 @@ const tabs = new ProfileTabs(
       else tabs.render();
     },
     openProject: () => openProject(),
+    sources: () => {
+      const s = loadStackup();
+      return loadProject().traces.map((t) => ({ id: t.id, label: traceName(t, s), sub: tl`${traceIsDiff(t.params) ? 'Diff' : 'Single'} · Ziel ${fmt(traceIsDiff(t.params) ? t.targetDiff : t.target, 4)} Ω` }));
+    },
+    fromSource: (id) => {
+      book.flush();
+      if (fromTraceProfile(id, false)) tabs.render();
+      else toast(tl('Das Leiterbahn-Profil gibt es nicht mehr'), 'err');
+    },
   },
   tl('Crosstalk-Profile'),
+  { button: tl('Aus Leiterbahn …'), title: tl('Ein Profil aus einem Leiterbahn-Profil des Projekts machen (Lage, Leiterbreite, Impedanz), oder das schon daraus gemachte öffnen'), head: tl('Leiterbahn-Profil übernehmen') },
 );
 
 const resultFits = (x: XtalkProfile, key: string) => key === xtalkKey(xtalkEffective(x, store.stack).params);

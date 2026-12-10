@@ -1946,4 +1946,9 @@ export const EN: Record<string, string> = {
   "Art, Bohrspanne und Bohrung eines Via-Typs aus dem Reiter Lagenaufbau übernehmen; Pads und Antipad behalten ihren Ring und Abstand": "Take kind, drill span and drill of a via type from the Stackup tab; pads and antipad keep their ring and clearance",
   "Via-Typ „{0}“ aus dem Lagenaufbau übernommen": "Via type “{0}” taken from the stackup",
   "Via-Typ aus dem Lagenaufbau …": "Via type from the stackup …",
+  "{0} · Ziel {1} Ω": "{0} · target {1} Ω",
+  "Das Leiterbahn-Profil gibt es nicht mehr": "The trace profile no longer exists",
+  "Aus Leiterbahn …": "From trace …",
+  "Ein Profil aus einem Leiterbahn-Profil des Projekts machen (Lage, Leiterbreite, Impedanz), oder das schon daraus gemachte öffnen": "Make a profile from a trace profile of the project (layer, trace width, impedance), or open the one already made from it",
+  "Leiterbahn-Profil übernehmen": "Use a trace profile",
 };

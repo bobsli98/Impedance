@@ -980,6 +980,13 @@ bleiben. Steht das Werkzeug noch auf seinem unberührten Standardprofil, wird es
 ersetzt statt ergänzt. Die Übergabe läuft über die Adresse
 (`xtalk.html#from=trace:<id>`) und den gemeinsamen Projektspeicher im Browser.
 
+Dasselbe geht auch rückwärts, wenn man die Reiter von links nach rechts
+durchgeht: Via und Crosstalk haben neben „+ Profil“ den Knopf „Aus Leiterbahn …“
+mit allen Leiterbahn-Profilen des Projekts; ein Klick macht daraus ein Profil
+(oder öffnet das schon daraus gemachte). Der Kanal nimmt Leiterbahn-, Via- und
+Crosstalk-Profile ohnehin direkt in seine Kette; im Via-Reiter übernimmt
+„Via-Typ aus dem Lagenaufbau …“ die Via-Typen des Reiters Lagenaufbau.
+
 ## Profile & Export
 
 Alle Werkzeuge speichern ihre Profile im selben Projekt im Browser. In
