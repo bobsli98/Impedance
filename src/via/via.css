@@ -119,3 +119,10 @@
 .stack-card > .seg {
   margin-bottom: 4px;
 }
+/* via types of the layer stack tab: one line across the card */
+.via-type-row select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}

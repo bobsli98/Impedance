@@ -1943,4 +1943,7 @@ export const EN: Record<string, string> = {
   "Die Zeichnung zeigt den geladenen Aufbau, bis du ihn übernimmst oder verwirfst": "The drawing shows the loaded stackup until you accept or discard it",
   "Vorschau: geladener Aufbau": "Preview: loaded stackup",
   "Die Zeichnung zeigt schon den geladenen Aufbau; Tabelle und Werkzeuge erst nach „Übernehmen“.": "The drawing already shows the loaded stackup; the table and the tools only after “Apply”.",
+  "Art, Bohrspanne und Bohrung eines Via-Typs aus dem Reiter Lagenaufbau übernehmen; Pads und Antipad behalten ihren Ring und Abstand": "Take kind, drill span and drill of a via type from the Stackup tab; pads and antipad keep their ring and clearance",
+  "Via-Typ „{0}“ aus dem Lagenaufbau übernommen": "Via type “{0}” taken from the stackup",
+  "Via-Typ aus dem Lagenaufbau …": "Via type from the stackup …",
 };

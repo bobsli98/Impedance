@@ -666,3 +666,28 @@ describe('rigid-flex zones', () => {
     expect(r.patch.topology).toBe('microstrip');
   });
 });
+
+describe('via types of the build-up in the via tool', () => {
+  test('kind, span and drill; ring and clearance stay, or start fresh between drilled and laser', async () => {
+    const { viaFromStack, stackVias } = await import('../src/via/fromStack');
+    const { DEFAULT_VIA } = await import('../src/via/defaults');
+    const st = preset('4l-std');
+    const cu = st.rows.filter((r) => isCopper(r.type));
+    st.doc.vias = [
+      { id: 'th', name: 'TH', from: cu[0].id, to: cu[3].id, drill: 0.3, kind: 'auto', fill: 'none', stacked: false, capped: false },
+      { id: 'mv', name: 'µV', from: cu[0].id, to: cu[1].id, drill: 0.1, kind: 'auto', fill: 'copper', stacked: false, capped: false },
+      { id: 'bb', name: 'Buried', from: cu[2].id, to: cu[1].id, drill: 0.2, kind: 'drilled', fill: 'none', stacked: false, capped: false },
+    ];
+    const s = unflatten(st);
+    expect(stackVias(s).map((x) => [x.v.id, x.a, x.b, x.micro])).toEqual([['th', 0, 3, false], ['mv', 0, 1, true], ['bb', 1, 2, false]]);
+    const cur = { ...DEFAULT_VIA, kind: 'through' as const, drill: 0.25, pad: 0.5, antipad: 0.9 };
+    expect(viaFromStack(s, 'th', cur)).toMatchObject({ kind: 'through', from: 0, to: 3, drill: 0.3 });
+    expect(viaFromStack(s, 'th', cur)!.pad).toBeCloseTo(0.55, 9);
+    expect(viaFromStack(s, 'th', cur)!.antipad).toBeCloseTo(0.95, 9);
+    const mv = viaFromStack(s, 'mv', cur)!;
+    expect(mv).toMatchObject({ kind: 'micro', from: 0, to: 1, drill: 0.1, gndDrill: 0.1 });
+    expect(mv.pad).toBeCloseTo(0.25, 9);
+    expect(viaFromStack(s, 'bb', cur)).toMatchObject({ kind: 'blind', from: 1, to: 2 });
+    expect(viaFromStack(s, 'nope', cur)).toBeNull();
+  });
+});

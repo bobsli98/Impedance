@@ -1099,7 +1099,11 @@ Vias, Presszyklen, Exporte); die Löser der Suite bleiben unverändert.
   beidseitig; setzt Füllung und Deckel der Zeichnung), Füllung, gestapelt und
   Deckel, Aspektverhältnis je Via; Hinweis auf das Risiko gestapelter Microvias;
   Presszyklen für sequentielles Laminieren. Berechnet werden Vias weiter im
-  Reiter Via.
+  Reiter Via: dort übernimmt „Via-Typ aus dem Lagenaufbau …“ Art (durchgehend,
+  Blind/Buried, Microvia), Bohrspanne und Bohrung eines dieser Via-Typen; Pad
+  und Antipad behalten ihren Ring und Abstand (beim Wechsel zwischen gebohrt
+  und Laser übliche Startwerte), Ein- und Ausstiegslage rücken auf die nächsten
+  Signallagen in der Spanne.
 - **Impedanzen:** alle Leiterbahn-Profile, die mit einer Lage dieses Aufbaus
   verknüpft sind, mit Bezug, W, S, Ziel ± Toleranz und dem zuletzt im Reiter
   Leiterbahn berechneten Z („veraltet“, wenn sich der Aufbau seither geändert

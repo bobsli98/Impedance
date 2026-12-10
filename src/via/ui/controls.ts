@@ -6,6 +6,8 @@ import { fmtLen, UNIT_LABEL, fmt } from '../../app/units';
 import { el, segmented, toggle } from '../../ui/dom';
 import { NumRow, type NumSpec } from './numrow';
 import { tl } from '../../i18n';
+import { toast } from '../../ui/dom';
+import { stackVias, viaFromStack, stackViaLabel } from '../fromStack';
 
 const FOLD_KEY = 'via-folded';
 const DEFAULT_FOLDED = new Set(['port']);
@@ -138,7 +140,36 @@ export class ViaControls {
     const fromSel = this.layerSelect(() => viaSpan(st(), P()).from, (v) => set({ from: v }), () => allLayers().slice(0, -1), tl('Erste Lage der Bohrung'));
     const toSel = this.layerSelect(() => viaSpan(st(), P()).to, (v) => set({ to: v }), () => allLayers().slice(1), tl('Letzte Lage der Bohrung'));
     const spanRow = el('div', { class: 'subrow' }, [el('span', {}, [tl('Bohrung')]), fromSel.root, el('span', { class: 'muted' }, [tl('bis')]), toSel.root]);
+    // the via types of the layer stack tab
+    const typeSel = el('select', { class: 'via-from-stack', title: tl('Art, Bohrspanne und Bohrung eines Via-Typs aus dem Reiter Lagenaufbau übernehmen; Pads und Antipad behalten ihren Ring und Abstand') }) as HTMLSelectElement;
+    typeSel.addEventListener('change', () => {
+      const id = typeSel.value;
+      if (!id) return;
+      const patch = viaFromStack(s.shared, id, P());
+      if (!patch) return;
+      s.setStack(s.shared, patch);
+      const v = s.shared.doc?.vias?.find((x) => x.id === id);
+      toast(tl`Via-Typ „${v?.name || 'Via'}“ aus dem Lagenaufbau übernommen`);
+    });
+    const typeRow = el('div', { class: 'subrow via-type-row' }, [typeSel]);
+    const syncTypes = () => {
+      const list = stackVias(s.shared);
+      typeRow.style.display = list.length ? '' : 'none';
+      if (!list.length) return;
+      const p = P();
+      const on = s.stackMode === 'shared' ? list.find((x) => {
+        const q = viaFromStack(s.shared, x.v.id, p)!;
+        return q.kind === p.kind && q.from === viaSpan(st(), p).from && q.to === viaSpan(st(), p).to && Math.abs(q.drill! - p.drill) < 1e-6;
+      }) : undefined;
+      typeSel.replaceChildren(
+        el('option', { value: '' }, [tl('Via-Typ aus dem Lagenaufbau …')]),
+        ...list.map((x) => el('option', { value: x.v.id }, [stackViaLabel(s.shared, x, L)])),
+      );
+      typeSel.value = on?.v.id ?? '';
+      if (on) typeSel.options[0].hidden = true;
+    };
     this.syncers.push(() => {
+      syncTypes();
       modeSeg.sync();
       kindSeg.sync();
       fromSel.sync();
@@ -146,7 +177,7 @@ export class ViaControls {
       spanRow.style.display = P().kind === 'through' ? 'none' : '';
     });
     this.root.append(
-      this.section('Via', [kindSeg.root, spanRow], modeSeg.root, '', {
+      this.section('Via', [typeRow, kindSeg.root, spanRow], modeSeg.root, '', {
         id: 'type',
         summary: () => `${P().diff ? tl('Paar') : 'Single'} · ${{ through: tl('durchgehend'), blind: 'Blind/Buried', micro: 'Microvia' }[P().kind]}`,
       }),
