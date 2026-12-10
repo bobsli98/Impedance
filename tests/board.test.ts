@@ -202,6 +202,42 @@ describe('pairs by name', () => {
   });
 });
 
+describe('reference layers', () => {
+  // a trace on top over a ground strip poured on a signal layer, with a gap in it, and a ground plane below that
+  const pour = (net: string, x0: number, x1: number) => `<Set net="${net}"><Features><Location x="0" y="0"/><Contour>${rect(x0, 7, x1, 13)}</Contour></Features></Set>`;
+  const t =
+    head('MILLIMETER', lay('TOP', 'SIGNAL') + lay('IN1', 'SIGNAL') + lay('GND', 'PLANE') + lay('BOT', 'SIGNAL')) +
+    `<Step name="s"><Profile>${rect(0, 0, 40, 20)}</Profile>` +
+    `<LayerFeature layerRef="TOP">${line('SIG', 2, 10, 38, 10)}</LayerFeature>` +
+    `<LayerFeature layerRef="IN1">${pour('GND', 0, 19.5)}${pour('GND', 20.5, 40)}</LayerFeature>` +
+    `<LayerFeature layerRef="GND"><Set net="GND"><Features><Location x="0" y="0"/><Contour>${rect(0, 0, 40, 20)}</Contour></Features></Set></LayerFeature></Step>` +
+    tail;
+  const d = loadBoard(t, 't');
+  const sig = d.nets.indexOf('SIG');
+  const { stack } = stackFromFile(d.layers, d.stack);
+  const kinds = (s: typeof stack) => evaluate(d, s, DEFAULT_TARGETS).issues.filter((i) => i.net === sig);
+
+  test('a gap in copper poured on a signal layer is no reference crossed while a plane lies behind it', () => {
+    expect(stack.cu.map((c) => c.role)).toEqual(['signal', 'signal', 'plane', 'signal']);
+    const is = kinds(stack);
+    expect(is.filter((i) => ['slot', 'split', 'void', 'netchg', 'edge'].includes(i.kind))).toEqual([]);
+  });
+
+  test('marked as a reference layer, the same gap is a slot crossed', () => {
+    const s2 = { ...stack, cu: stack.cu.map((c, i) => (i === 1 ? { ...c, role: 'plane' as const } : c)) };
+    const slot = kinds(s2).filter((i) => i.kind === 'slot');
+    expect(slot).toHaveLength(1);
+    expect(slot[0].refLayer).toBe(1);
+    expect(slot[0].x).toBeGreaterThan(19);
+    expect(slot[0].x).toBeLessThan(21);
+  });
+
+  test('a stackup without planes takes every layer as a reference', () => {
+    const s3 = { ...stack, cu: stack.cu.map((c) => ({ ...c, role: 'signal' as const })) };
+    expect(kinds(s3).some((i) => i.kind === 'slot' && i.refLayer === 1)).toBe(true);
+  });
+});
+
 describe('pairs on the board', () => {
   test('a loosely coupled pair is found as a pair', () => {
     // 0.25 mm wide, 0.7 mm apart (edge to edge): the partner lies two search buckets away

@@ -53,6 +53,10 @@ export interface ViewState {
   kinds: Set<string>;
   /** only these nets (null: all) */
   netFilter: Set<number> | null;
+  /** layers whose traces, pads and findings are not drawn when all layers are shown */
+  hidden: Set<number>;
+  /** layers whose copper is drawn behind the traces, coloured by net */
+  copper: Set<number>;
 }
 
 /** colour classes of the deviation from the target */
@@ -115,7 +119,7 @@ export class BoardView {
   private data: BoardData | null = null;
   private ev: Evaluation | null = null;
   private tg = { zse: 50, zdiff: 100, tol: 0.1 };
-  st: ViewState = { layer: -1, showRefs: true, showVias: true, selNet: -1, selIssue: -1, kinds: new Set(), netFilter: null };
+  st: ViewState = { layer: -1, showRefs: true, showVias: true, selNet: -1, selIssue: -1, kinds: new Set(), netFilter: null, hidden: new Set(), copper: new Set() };
   /** view: centre (world) and scale (px per mm) */
   private cx = 0;
   private cy = 0;
@@ -289,7 +293,7 @@ export class BoardView {
       }
     }
     cx.putImageData(img, 0, 0);
-    if (this.pics.size > 6) this.pics.delete(this.pics.keys().next().value!);
+    if (this.pics.size > Math.max(6, this.st.copper.size + 2)) this.pics.delete(this.pics.keys().next().value!);
     this.pics.set(layer, c);
     return c;
   }
@@ -358,15 +362,17 @@ export class BoardView {
     }
     const L = this.st.layer;
     const nL = d.layers.length;
-    // the copper of the layers next to the one shown (its references)
-    if (this.st.showRefs && L >= 0) {
+    // the copper of the layers next to the one shown (its references), and of the layers chosen
+    const near = this.st.showRefs && L >= 0 ? (this.refLayers[L] ?? [L - 1, L + 1]).filter((x) => x >= 0 && x < nL && x !== L) : [];
+    const chosen = [...this.st.copper].filter((x) => x >= 0 && x < nL && !near.includes(x)).sort((a, b) => b - a);
+    const back = [...chosen.map((n) => [n, chosen.length > 1 ? 0.3 : 0.42] as const), ...near.map((n, i) => [n, near.length > 1 ? (i ? 0.42 : 0.3) : 0.42] as const)];
+    if (back.length) {
       c.imageSmoothingEnabled = false;
       const g = d.grid;
-      const near = (this.refLayers[L] ?? [L - 1, L + 1]).filter((x) => x >= 0 && x < nL && x !== L);
-      near.forEach((n, i) => {
+      back.forEach(([n, a]) => {
         const pic = this.picture(n);
         if (!pic) return;
-        c.globalAlpha = near.length > 1 ? (i ? 0.42 : 0.3) : 0.42;
+        c.globalAlpha = a;
         // the picture is upright: flip it back for the y-up transform
         c.save();
         c.translate(g.x0, g.y0 + g.ny * g.c);
@@ -380,7 +386,7 @@ export class BoardView {
     c.lineCap = 'round';
     c.lineJoin = 'round';
     if (this.st.selNet >= 0) this.halo(this.st.selNet, px);
-    const layers = L >= 0 ? [L] : Array.from({ length: nL }, (_, i) => nL - 1 - i);
+    const layers = Array.from({ length: nL }, (_, i) => nL - 1 - i).filter((ly) => this.shows(ly));
     for (const ly of layers) {
       for (const g of this.groups) {
         if (g.layer !== ly) continue;
@@ -408,7 +414,7 @@ export class BoardView {
     if (ev) {
       for (let i = ev.issues.length - 1; i >= 0; i--) {
         const is = ev.issues[i];
-        if (!this.st.kinds.has(is.kind) || (L >= 0 && is.layer !== L) || (this.st.netFilter ? !this.st.netFilter.has(is.net) : is.minor && i !== this.st.selIssue)) continue;
+        if (!this.st.kinds.has(is.kind) || !this.shows(is.layer) || (this.st.netFilter ? !this.st.netFilter.has(is.net) : is.minor && i !== this.st.selIssue)) continue;
         const sel = i === this.st.selIssue;
         const r = (sel ? 11 : 7) * px;
         c.beginPath();
@@ -420,15 +426,24 @@ export class BoardView {
     }
   }
 
+  /** the traces of this layer are drawn: the layer chosen, or with all layers one not hidden */
+  shows(ly: number): boolean {
+    return this.st.layer >= 0 ? ly === this.st.layer : !this.st.hidden.has(ly);
+  }
+
+  private showsAny(from: number, to: number): boolean {
+    for (let l = from; l <= to; l++) if (this.shows(l)) return true;
+    return false;
+  }
+
   /** a halo under the selected net (and its partner) on the layer shown, its route on other layers dashed */
   private halo(net: number, px: number): void {
     const d = this.data!, T = d.traces, c = this.ctx;
-    const L = this.st.layer;
     const here = new Path2D(), other = new Path2D();
     let w = 0;
     for (let s = 0; s < T.n; s++) {
       if (T.net[s] !== net && d.partner[net] !== T.net[s]) continue;
-      const p = L < 0 || T.layer[s] === L ? here : other;
+      const p = this.shows(T.layer[s]) ? here : other;
       p.moveTo(T.xy[4 * s], T.xy[4 * s + 1]);
       p.lineTo(T.xy[4 * s + 2], T.xy[4 * s + 3]);
       if (p === here) w = Math.max(w, T.w[s]);
@@ -465,17 +480,17 @@ export class BoardView {
     // a via with traces on several layers: on its drill
     for (const i of near(this.viaIndex)) {
       const v = d.disc.vias[i], h = d.holes[v.hole];
-      if ((L >= 0 && (L < v.from || L > v.to)) || (filt && !filt.has(v.net))) continue;
+      if ((L >= 0 && (L < v.from || L > v.to)) || (L < 0 && !this.showsAny(v.from, v.to)) || (filt && !filt.has(v.net))) continue;
       if (Math.hypot(x - v.x, y - v.y) <= h.d / 2 + 2 / this.k) return { net: v.net, seg: -1, run: -1, pad: -1, via: i, x, y };
     }
     // a pad of the layer shown
     for (const i of near(this.padIndex)) {
       const p = d.disc.pads[i];
-      if ((L >= 0 && p.layer !== L) || (filt && !filt.has(p.net)) || p.via) continue;
+      if (!this.shows(p.layer) || (filt && !filt.has(p.net)) || p.via) continue;
       if (inShape(p.shape, x, y, 1 / this.k)) return { net: p.net, seg: -1, run: -1, pad: i, via: -1, x, y };
     }
     for (const s of near(this.segIndex)) {
-      if (this.st.layer >= 0 && T.layer[s] !== this.st.layer) continue;
+      if (!this.shows(T.layer[s])) continue;
       if (this.st.netFilter && !this.st.netFilter.has(T.net[s])) continue;
       const [x1, y1, x2, y2] = [T.xy[4 * s], T.xy[4 * s + 1], T.xy[4 * s + 2], T.xy[4 * s + 3]];
       const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;

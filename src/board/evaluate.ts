@@ -261,22 +261,32 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
     for (const [k, v] of m) if (v > bv) [best, bv] = [k, v];
     return best;
   };
+  // reference layers: the planes of the stackup (all layers, if it marks none). Copper
+  // poured on a signal layer near a trace changes its impedance, but a gap in it is no
+  // reference crossed while a plane lies behind it.
+  const planeL = stack.cu.map((c) => c.role === 'plane');
+  const anyPlane = planeL.some(Boolean);
+  const isRefL = (k: number) => k >= 0 && (!anyPlane || !!planeL[k]);
   const zNet = new Map<number, number>();
   const nets: NetSummary[] = [];
   for (const [net, a] of byNet) {
-    const perLayer = new Map<number, { A: Map<string, number>; B: Map<string, number>; W: Map<string, number>; G: Map<string, number> }>();
+    type Tally = Map<string, number>;
+    const perLayer = new Map<number, { A: Tally; B: Tally; Ar: Tally; Br: Tally; W: Tally; G: Tally }>();
     for (const i of a.runs) {
       const L = T.layer[R.seg[i]];
       let p = perLayer.get(L);
-      if (!p) perLayer.set(L, (p = { A: new Map(), B: new Map(), W: new Map(), G: new Map() }));
+      if (!p) perLayer.set(L, (p = { A: new Map(), B: new Map(), Ar: new Map(), Br: new Map(), W: new Map(), G: new Map() }));
       const add = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + len[i]);
       add(p.A, `${R.refA[i]},${R.netA[i]}`);
       add(p.B, `${R.refB[i]},${R.netB[i]}`);
+      // the usual reference is a reference layer wherever the trace sees one on that side
+      if (isRefL(R.refA[i])) add(p.Ar, `${R.refA[i]},${R.netA[i]}`);
+      if (isRefL(R.refB[i])) add(p.Br, `${R.refB[i]},${R.netB[i]}`);
       add(p.W, String(T.w[R.seg[i]]));
       add(p.G, String(R.gap[i]));
     }
     for (const [L, p] of perLayer) {
-      const pa = mode(p.A).split(',').map(Number), pb = mode(p.B).split(',').map(Number);
+      const pa = mode(p.Ar.size ? p.Ar : p.A).split(',').map(Number), pb = mode(p.Br.size ? p.Br : p.B).split(',').map(Number);
       usual.set(`${net}|${L}`, { a: [pa[0], pa[1]], b: [pb[0], pb[1]], w: Number(mode(p.W)), gap: Number(mode(p.G)) });
     }
     const zs = a.runs.map((i) => zEff[i]), ws = a.runs.map((i) => len[i]);
@@ -347,7 +357,8 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
       [R.refA[i], R.netA[i], u.a],
       [R.refB[i], R.netB[i], u.b],
     ] as [number, number, [number, number]][]) {
-      if (ur[0] < 0 || k === 'netchg') continue;
+      // copper on a layer that is no reference layer: no gap, split or change of net in it
+      if (ur[0] < 0 || k === 'netchg' || !isRefL(ur[0])) continue;
       if (r === ur[0] && rn !== ur[1]) {
         k = 'netchg';
         ref[i] = r;
@@ -377,8 +388,8 @@ export function evaluate(d: EvalInput, stack: Stackup, tg: Targets, exact?: Read
       continue;
     }
     const v = model.get(L, T.w[s], R.refA[i], R.refB[i], R.gap[i], R.pw[i], cpw[i]);
-    const eA = R.refA[i] >= 0 && R.edgeA[i] < FAR && R.edgeA[i] < 2 * v.hA;
-    const eB = R.refB[i] >= 0 && R.edgeB[i] < FAR && R.edgeB[i] < 2 * v.hB;
+    const eA = isRefL(R.refA[i]) && R.edgeA[i] < FAR && R.edgeA[i] < 2 * v.hA;
+    const eB = isRefL(R.refB[i]) && R.edgeB[i] < FAR && R.edgeB[i] < 2 * v.hB;
     // the edge of an antipad next to the trace is no plane edge
     if ((eA || eB) && !nearHole(...point(i), eA ? R.refA[i] : R.refB[i])) {
       kind[i] = 'edge';

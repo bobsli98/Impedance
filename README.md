@@ -682,6 +682,19 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   Lage) als neues Profil im Leiterbahn-Tool, mit Breite, Paarabstand,
   Abständen und εr aus dem Lagenaufbau, mit derselben Flankenätzung und auf
   Außenlagen demselben Lötstopplack wie im Layout-Check.
+- **Lagen** (Knopf neben der Lagenwahl): je Kupferlage ein Haken für
+  *sichtbar* (Leiterbahnen, Pads und Befunde; die Befundliste und die Netze
+  folgen), für *Kupfer* (das Kupfer der Lage nach Netz gefärbt hinter den
+  Leiterbahnen, auch bei „Alle Lagen“) und für *Referenz*. Dazu Knöpfe für
+  alle Lagen, nur die Signallagen und kein Kupfer.
+- **Referenzlagen:** die Lagen, in denen Lücken, Splits, Wechsel des Netzes
+  und Flächenkanten gesucht werden. Vorbelegt sind die Lagen, die die Datei
+  als Plane führt, und Lagen, die zu mehr als 40 % aus Kupfer bestehen; im
+  Lagen-Fenster lässt sich das je Lage umstellen (gespeichert mit dem
+  Lagenaufbau des Boards). Kupferflächen auf Signallagen zählen weiter für die
+  Impedanz, wo sie näher an der Leiterbahn liegen. Eine Lücke darin ist aber
+  keine überquerte Referenz, solange dahinter eine Referenzlage liegt.
+  Markiert der Aufbau keine Lage als Referenz, gilt jede Lage als Referenz.
 - **TDR im Kanal-Tool:** Die Karte des gewählten Netzes nennt seinen Pfad
   (Länge, Vias, wie viel davon abseits in Abzweigen und Stubs liegt) und
   öffnet ihn als neuen Kanal im Kanal-Tool, von jedem der beiden Enden aus
@@ -887,7 +900,8 @@ Browser gelesen (in einem Worker) und nirgends hochgeladen.
   ohne Pad, Via oder Fläche seines Netzes ist offen. λ/4 mit dem εeff der Lage
   (Microstrip-Näherung außen, εr innen).
 - **Befunde:** jedes Stück wird mit der üblichen Referenz seines Netzes auf
-  dieser Lage verglichen (die über die Länge häufigste), Stücke derselben Art
+  dieser Lage verglichen (die über die Länge häufigste unter den
+  Referenzlagen, sonst die häufigste überhaupt), Stücke derselben Art
   werden entlang der Leiterbahn zusammengefasst. Eine Lücke mit derselben
   Fläche auf beiden Seiten ist ein Schlitz, mit verschiedenen Netzen ein Split.
   Fehlende Fläche in der Nähe einer Bohrung, die durch diese Lage geht, gilt als

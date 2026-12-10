@@ -150,6 +150,8 @@ function opened(d: BoardData, ms: number): void {
   view.st.selNet = -1;
   view.st.selIssue = -1;
   view.st.layer = firstSignalLayer(d);
+  view.st.hidden = new Set();
+  view.st.copper = new Set();
   // the search text stays; its nets are looked up again in the new file
   netFilterFor(d);
   const stored = loadJSON<Stackup>(stackKey(d.name, d.layers.length));
@@ -386,7 +388,7 @@ function renderStack(): void {
       el('tr', { class: 'cu' + (i === view.st.layer ? ' on' : '') }, [
         el('td', { class: 'nm', title: data!.layers[i].name }, [c.name]),
         el('td', { class: 'num' }, [L(c.t)]),
-        el('td', { class: 'muted' }, [data!.layers[i].negative ? tl('negativ') : c.role === 'plane' ? tl('Fläche') : '']),
+        el('td', { class: 'muted' }, [data!.layers[i].negative ? tl('negativ') : c.role === 'plane' ? tl('Referenz') : '']),
       ]),
     );
     if (i < s.diel.length)
@@ -485,12 +487,103 @@ function renderSolver(): void {
 const layerSel = el('select', { class: 'bd-layer-sel' }) as HTMLSelectElement;
 layerSel.addEventListener('change', () => {
   view.st.layer = Number(layerSel.value);
+  layersChanged();
+});
+function layersChanged(): void {
   view.draw();
   renderStack();
+  renderLayerPanel();
   renderLists();
   renderSelection();
   syncTitle();
+}
+
+/** which layers are drawn, whose copper lies behind them, which are reference layers */
+const layerSummary = el('summary', { class: 'btn small', title: tl('Lagen ein- und ausblenden, Kupfer zeigen, Referenzlagen festlegen') });
+const layerPop = el('div', { class: 'bd-layers-pop' });
+const layerPanel = el('details', { class: 'bd-layers' }, [layerSummary, layerPop]) as HTMLDetailsElement;
+// keep the panel inside the window (on a phone the button sits far right)
+layerPanel.addEventListener('toggle', () => {
+  if (!layerPanel.open) return;
+  layerPop.style.left = '0px';
+  const r = layerPop.getBoundingClientRect();
+  const over = r.right - (document.documentElement.clientWidth - 8);
+  if (over > 0) layerPop.style.left = `${-Math.min(over, r.left - 8)}px`;
 });
+document.addEventListener('pointerdown', (e) => {
+  if (layerPanel.open && !layerPanel.contains(e.target as Node)) layerPanel.open = false;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && layerPanel.open) layerPanel.open = false;
+});
+function setRef(i: number, on: boolean): void {
+  if (!data || !stack) return;
+  stack = sanitizeStackup({ ...stack, cu: stack.cu.map((c, k) => (k === i ? { ...c, role: on ? ('plane' as const) : ('signal' as const) } : c)) });
+  stackNote.edited = true;
+  saveJSON(stackKey(data.name, data.layers.length), stack);
+  recompute();
+  renderAll();
+}
+function renderLayerPanel(): void {
+  const d = data;
+  layerPanel.classList.toggle('hidden', !d);
+  if (!d) {
+    layerPanel.open = false;
+    return;
+  }
+  const nL = d.layers.length;
+  const st = view.st;
+  const shown = Array.from({ length: nL }, (_, i) => view.shows(i)).filter(Boolean).length;
+  layerSummary.replaceChildren(tl('Lagen'), el('span', { class: 'muted' }, [` ${shown}/${nL} ▾`]));
+  /** show only these layers' traces (all layers, the ones not hidden) */
+  const showOnly = (vis: (i: number) => boolean) => {
+    st.hidden = new Set(Array.from({ length: nL }, (_, i) => i).filter((i) => !vis(i)));
+    st.layer = -1;
+    layerSel.value = '-1';
+    layersChanged();
+  };
+  const cb = (on: boolean, title: string, set: (v: boolean) => void, disabled = false) => {
+    const i = el('input', { type: 'checkbox', title, ...(disabled ? { disabled: true } : {}) }) as HTMLInputElement;
+    i.checked = on;
+    i.addEventListener('change', () => set(i.checked));
+    return el('td', { class: 'c' }, [i]);
+  };
+  const rows = d.layers.map((l, i) =>
+    el('tr', { class: i === st.layer ? 'on' : '' }, [
+      el('td', { class: 'nm', title: l.name }, [el('span', { class: 'muted' }, [`${i + 1} · `]), stack?.cu[i]?.name ?? l.name]),
+      cb(view.shows(i), tl('Leiterbahnen, Pads und Befunde dieser Lage zeigen'), (v) => {
+        const vis = new Set(Array.from({ length: nL }, (_, k) => k).filter((k) => view.shows(k)));
+        if (v) vis.add(i);
+        else vis.delete(i);
+        showOnly((k) => vis.has(k));
+      }),
+      cb(st.copper.has(i), tl('Das Kupfer dieser Lage hinter den Leiterbahnen zeigen, nach Netz gefärbt'), (v) => {
+        if (v) st.copper.add(i);
+        else st.copper.delete(i);
+        view.draw();
+      }),
+      cb(stack?.cu[i]?.role === 'plane', tl('Referenzlage: Lücken, Splits und Kanten im Kupfer dieser Lage werden als Befund gemeldet. Kupferflächen auf anderen Lagen zählen nur für die Impedanz.'), (v) => setRef(i, v), !stack),
+    ]),
+  );
+  const all = el('button', { type: 'button', class: 'btn small ghost' }, [tl('alle')]);
+  all.addEventListener('click', () => showOnly(() => true));
+  const sig = el('button', { type: 'button', class: 'btn small ghost', title: tl('Nur Lagen zeigen, die keine Referenzlagen sind') }, [tl('Signallagen')]);
+  sig.addEventListener('click', () => showOnly((i) => stack?.cu[i]?.role !== 'plane'));
+  const noCu = el('button', { type: 'button', class: 'btn small ghost' }, [tl('kein Kupfer')]);
+  noCu.addEventListener('click', () => {
+    st.copper.clear();
+    renderLayerPanel();
+    view.draw();
+  });
+  layerPop.replaceChildren(
+    el('table', { class: 'bd-layers-table' }, [
+      el('thead', {}, [el('tr', {}, [el('th', {}, [tl('Lage')]), el('th', {}, [tl('sichtbar')]), el('th', {}, [tl('Kupfer')]), el('th', {}, [tl('Referenz')])])]),
+      el('tbody', {}, rows),
+    ]),
+    el('div', { class: 'bd-row' }, [all, sig, noCu]),
+    el('p', { class: 'muted small' }, [tl('Referenzlagen: Lücken und Splits werden nur in ihnen gesucht. Kupferflächen auf Signallagen ändern die Impedanz, eine Lücke darin ist aber keine überquerte Referenz, solange dahinter eine Referenzlage liegt.')]),
+  );
+}
 const refsToggle = toggle(
   tl('Referenzlagen zeigen'),
   () => view.st.showRefs,
@@ -553,6 +646,7 @@ const fitBtn = el('button', { type: 'button', class: 'btn icon-only', title: tl(
 fitBtn.addEventListener('click', () => view.fit());
 const toolbar = el('div', { class: 'view-toolbar bd-toolbar' }, [
   el('label', { class: 'bd-layer' }, [el('span', { class: 'muted' }, [tl('Lage')]), layerSel]),
+  layerPanel,
   refsToggle.root,
   viasToggle.root,
   el('div', { class: 'tb-spacer' }),
@@ -725,10 +819,9 @@ function renderLists(): void {
   }
   const nm = names();
   const filt = view.st.netFilter;
-  const layer = view.st.layer;
   if (tab === 'issues') {
     // pads, stubs and tees of single-ended nets only when the nets are filtered
-    const here = (is: Issue) => (!filt || filt.has(is.net)) && (layer < 0 || is.layer === layer);
+    const here = (is: Issue) => (!filt || filt.has(is.net)) && view.shows(is.layer);
     const minor = filt ? 0 : ev.issues.filter((is) => is.minor && here(is)).length;
     const counts = new Map<IssueKind, number>();
     for (const is of ev.issues) if (here(is) && (filt || !is.minor)) counts.set(is.kind, (counts.get(is.kind) ?? 0) + 1);
@@ -788,7 +881,7 @@ function renderLists(): void {
   } else {
     chips.hidden = true;
     const rows = ev.nets
-      .filter((s) => (!filt || filt.has(s.net)) && (layer < 0 || s.layers.includes(layer)))
+      .filter((s) => (!filt || filt.has(s.net)) && s.layers.some((l) => view.shows(l)))
       .map((s) => ({ s, dev: Math.abs(s.zMed / (s.diff ? targets.zdiff : targets.zse) - 1) }))
       .sort((a, b) => b.s.issues - a.s.issues || (isFinite(b.dev) ? b.dev : 9) - (isFinite(a.dev) ? a.dev : 9));
     list.replaceChildren(
@@ -815,10 +908,13 @@ function pickIssue(i: number): void {
   const is = ev.issues[i];
   view.st.selIssue = i;
   view.st.selNet = is.net;
-  if (view.st.layer >= 0 && view.st.layer !== is.layer) {
-    view.st.layer = is.layer;
-    layerSel.value = String(is.layer);
+  if (!view.shows(is.layer)) {
+    if (view.st.layer >= 0) {
+      view.st.layer = is.layer;
+      layerSel.value = String(is.layer);
+    } else view.st.hidden.delete(is.layer);
     renderStack();
+    renderLayerPanel();
   }
   view.focus(is.box);
   renderLists();
@@ -1065,6 +1161,7 @@ function renderAll(): void {
   csvBtn.disabled = reportBtn.disabled = !data;
   renderStack();
   renderLayerSel();
+  renderLayerPanel();
   renderLegend();
   syncTitle();
   renderLists();
