@@ -14,6 +14,7 @@ import { loadProject, updateProject, saveProject, projectFile, parseProjectFile,
 import { reportModel, inReport, isUntouched, viaEffective, channelRow, type ReportModel } from './reportData';
 import { chainText, channelAutoName, channelLength } from '../channel/resolve';
 import { reportHTML } from './report';
+import type { StackPicture } from './stackPicture';
 import { ReportRunner } from './reportClient';
 import './suite.css';
 import { tl, dec } from '../i18n';
@@ -59,7 +60,22 @@ export function openProjectDialog(o: ProjectDialogOptions): void {
   });
 
   const count = (n: number, what: string) => (!n ? '' : n === 1 ? tl`${n} ${what}-Profil` : tl`${n} ${what}-Profile`);
-  const html = () => reportHTML(model, { unit: o.unit, date: new Date(), pending: busy });
+  // the drawing of the layer stack tab, made once the drawing code is loaded (and again for a loaded project)
+  let pic: StackPicture | undefined;
+  let picFor = '';
+  const html = () => {
+    const key = JSON.stringify(model.shared);
+    if (model.sharedUsed && picFor !== key) {
+      picFor = key;
+      pic = undefined;
+      void import('./stackPicture').then((m) => {
+        if (picFor !== key) return;
+        pic = m.stackPicture(model.shared, o.unit);
+        render();
+      });
+    }
+    return reportHTML(model, { unit: o.unit, date: new Date(), pending: busy, stack: pic });
+  };
   function render(): void {
     frame.srcdoc = html();
     const n = model.traces.length + model.vias.length + model.xtalks.length + model.channels.length;

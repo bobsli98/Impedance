@@ -28,6 +28,8 @@ export interface ReportOptions {
   date: Date;
   /** results still being computed */
   pending: boolean;
+  /** the drawing of the layer stack tab and its remarks (browser only; else a simple sketch) */
+  stack?: { src: string; width: number; remarks: string };
 }
 
 export function reportHTML(m: ReportModel, o: ReportOptions): string {
@@ -247,7 +249,14 @@ export function reportHTML(m: ReportModel, o: ReportOptions): string {
     : '';
 
   // ------------------------------------------------------------ stackup
-  const stackSec = m.sharedUsed ? tl`<h2>Lagenaufbau</h2><div class="stack">${stackSVG(m.shared, m.traces, m.xtalks)}${stackTable(m.shared, m.traces, m.vias, m.xtalks, u)}</div>` : '';
+  const pic = o.stack;
+  const stackSec = !m.sharedUsed
+    ? ''
+    : pic
+      ? `<h2>${tl('Lagenaufbau')}</h2><img class="stk-img" src="${pic.src}" style="width:${pic.width}px" alt="${esc(tl('Zeichnung des Lagenaufbaus'))}">${stackTable(m.shared, m.traces, m.vias, m.xtalks, u)}${
+          pic.remarks ? `<div class="stk-remarks"><h3>${tl('Bemerkungen')}</h3>${pic.remarks}</div>` : ''
+        }`
+      : tl`<h2>Lagenaufbau</h2><div class="stack">${stackSVG(m.shared, m.traces, m.xtalks)}${stackTable(m.shared, m.traces, m.vias, m.xtalks, u)}</div>`;
 
   const empty = !m.traces.length && !m.vias.length && !m.xtalks.length && !m.channels.length ? tl('<p>Noch keine Profile.</p>') : '';
   const nOf = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -294,9 +303,8 @@ function stackTable(s: Stackup, traces: TraceRow[], vias: ViaRow[], xtalks: Xtal
     if (!d) return;
     const parts = d.parts ?? [];
     if (parts.length > 1) {
-      // the sheets, then what the solvers use for them
-      for (const p of parts) rows.push(partRow(p, 'part'));
-      rows.push(`<tr class="diel eq"><td></td><td>${tl`Ersatz (${parts.length} Schichten)`}</td><td class="num">${fmtLen(d.h, u, 4)}</td><td class="num">${fmt(d.er, 3)}</td><td class="num">${fmt(d.tand, 3)}</td><td></td></tr>`);
+      // the sheets as built
+      for (const p of parts) rows.push(partRow(p, 'diel'));
     } else {
       const m = parts[0]?.material ? ` · ${esc(parts[0].material)}` : '';
       const label = parts[0] ? partLabel(parts[0].type) : d.type === 'core' ? 'Core' : 'Prepreg';

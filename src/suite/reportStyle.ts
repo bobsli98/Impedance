@@ -31,6 +31,11 @@ sup { color: #b45309; }
 .method { color: #5b6878; font-size: 9.5px; margin-top: 16px; border-top: 1px solid #e1e7ed; padding-top: 6px; }
 .disclaimer { border: 1px solid #e0b25c; background: #fdf6e7; color: #6b4b12; font-size: 10px; padding: 5px 8px; border-radius: 4px; margin: 0 0 12px; }
 .disclaimer-full { color: #5b6878; font-size: 9px; margin-top: 6px; }
+.stk-img { display: block; max-width: 100%; height: auto; margin: 4px 0 12px; break-inside: avoid; }
+.stk-remarks { margin-top: 10px; font-size: 11px; break-inside: avoid; }
+.stk-remarks h3 { font-size: 12px; margin: 0 0 4px; }
+.stk-remarks ul { margin: 2px 0 6px 18px; padding: 0; }
+.stk-remarks p { margin: 2px 0 6px; }
 .stack { display: flex; gap: 22px; align-items: flex-start; break-inside: avoid; }
 .stk-svg text { font-size: 9px; fill: #334155; }
 .stk-svg text.b { font-weight: 700; fill: #0e7490; }

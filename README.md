@@ -1145,7 +1145,8 @@ Vias, Presszyklen, Exporte); die Löser der Suite bleiben unverändert.
   gepresst“ und Galvanik stehen die Dicken wie gefertigt darin), Suite-JSON des Stackup-Werkzeugs laden und
   speichern (mit gepressten Dicken für das alte Werkzeug und einer Kopie des
   vollständigen Aufbaus für dieses). Der Bericht unter „Profile & Export“
-  listet die Schichten mit Material und Ersatzwerten.
+  zeigt die Zeichnung des Reiters (hell), die Schichten mit Material und die
+  Bemerkungen.
 - **Laden und vergleichen:** Ein Aufbau aus einer Suite-JSON- oder
   IPC-2581-Datei (z. B. vom Hersteller oder aus dem Layout) erscheint erst neben
   dem aktuellen: je Kupferlage und je Abstand Dicke, εr und tan δ mit
